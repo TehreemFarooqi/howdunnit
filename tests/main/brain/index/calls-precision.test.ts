@@ -7,6 +7,7 @@ import { extractFacts } from '../../../../src/main/brain/index/facts';
 import { Store, type CallEdgeRow } from '../../../../src/main/brain/index/store';
 import { regexUses } from '../../../../src/main/brain/index/uses-regex';
 import { regexSymbols } from '../../../../src/main/brain/index/symbols-regex';
+import { REGEX_BACKTRACK_CEILING_MS } from '../../../helpers/regex-ceiling';
 
 const made: string[] = [];
 afterEach(() => {
@@ -250,6 +251,17 @@ describe('token scan: only call-shaped occurrences count', () => {
   it('reads a function with one very long line of call-shaped names in well under a second', () => {
     const text = 'func run() {\n  ' + 'call(1) '.repeat(25_000) + '\n  after()\n}\n';
     expect(uses(text)).toEqual(['|after']);
+  });
+
+  it('a call after a long chain of receivers that ends in a bracket is read without backtracking', () => {
+    // Each call follows a chain the receiver pattern cannot match (the dot before the name follows a bracket), 30 times over.
+    const chain = 'A\t.'.repeat(20) + ').';
+    const body = Array.from({ length: 30 }, (_, i) => `  ${chain}step${i}(1)`).join('\n');
+    const started = performance.now();
+    const found = uses('func run() {\n' + body + '\n  after()\n}\n');
+    expect(performance.now() - started).toBeLessThan(REGEX_BACKTRACK_CEILING_MS);
+    expect(found).toContain('|after');
+    expect(found).toContain('?|step0');
   });
 
   it('at most 300 names are looked at per function, repeats included', () => {

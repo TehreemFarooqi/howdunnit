@@ -19,8 +19,8 @@ const TYPE_MEMBER = /^\.[A-Za-z_]\w*(?![\w(<])/;
 /** A keyword before a name means the name is being declared there, not used. */
 const DECLARES =
   /(?:\b(?:func|fun|def|fn|function|sub|proc|init|class|struct|enum|protocol|extension|actor|interface|object|trait|typealias|var|let|val|const|case)\s+)$/;
-/** The path before a `.` that comes right before a name: `a.b` in `a.b.name(`. */
-const QUALIFIER = /((?:[A-Za-z_]\w*\s*[?!]?\s*\.\s*)*[A-Za-z_]\w*)\s*[?!]?\s*\.\s*$/;
+/** The path before a `.` that comes right before a name: `a.b` in `a.b.name(`. Space after a name is matched in one place only, so a chain the pattern cannot match is given up in linear time. */
+const QUALIFIER = /((?:[A-Za-z_]\w*\s*(?:[?!]\s*)?\.\s*)*[A-Za-z_]\w*)\s*(?:[?!]\s*)?\.\s*$/;
 /** A line that starts a type or an extension; it ends the function above it when it is not indented deeper. */
 const TYPE_HEADER =
   /^\s*(?:(?:public|private|internal|fileprivate|open|final|abstract|sealed|data|static|@\w+(?:\([^)]*\))?)\s+)*(?:extension|class|struct|enum|protocol|actor|interface|object|trait|impl)\b/;
