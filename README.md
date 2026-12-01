@@ -47,14 +47,14 @@ Type a question about how a feature works or why a decision was made. Get an ans
 
 ## Install on Windows
 
-**0.1.0** installs from source on Windows 10 or 11 (x64). You’ll need [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/dist/latest-v24.x/), version 24.22.1 or later. Node 25 and newer are refused, because Electron 45 runs on Node 24.
+**0.1.1** installs from source on Windows 10 or 11 (x64). You’ll need [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/dist/latest-v24.x/), version 24.22.1 or later. Node 25 and newer are refused, because Electron 45 runs on Node 24.
 
 In PowerShell, run these one at a time, and stop if one fails:
 
 ```powershell
 git clone https://github.com/TehreemFarooqi/howdunnit
 cd howdunnit
-git checkout v0.1.0
+git checkout v0.1.1
 npm ci
 npm run setup
 ```

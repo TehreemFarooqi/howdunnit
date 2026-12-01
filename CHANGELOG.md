@@ -2,6 +2,12 @@
 
 All notable changes to Howdunnit are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.1] - 2026-12-01 · Faster indexing of long call chains
+
+### Fixed
+
+- **A long chain before a call no longer slows indexing.** In files read without a syntax tree, a line with a long chain of names and dots before a call (`a.b.c.name(`) could take seconds for each name, so a file written that way could stall **Prepare project**. Such a line is now read at once.
+
 ## [0.1.0] - 2026-12-01 · First public release for Windows
 
 Howdunnit's first public release brings project Q&A and a live meeting bar to Windows. Build project notes from your code, Git history, and Claude Code sessions, then ask how something works or why it changed.

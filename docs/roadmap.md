@@ -1,6 +1,6 @@
 # Roadmap
 
-Howdunnit 0.1.0 answers typed questions about a project and questions heard live in meetings, on Windows. These are the improvements planned next.
+Howdunnit answers typed questions about a project and questions heard live in meetings, on Windows. These are the improvements planned next.
 
 ## Top priority
 
