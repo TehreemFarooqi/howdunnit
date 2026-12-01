@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { answerShape } from '../../../../src/main/brain/answer/shape';
+
+const CASES: Array<['brief' | 'steps' | 'why', string]> = [
+  ['brief', 'Where is claimJobs defined?'],
+  ['brief', 'What port does the server listen on?'],
+  ['brief', 'which file holds the retry limit'],
+  ['brief', 'is the cache on by default'],
+  ['brief', 'what does parseConfig return'],
+  ['brief', 'who owns the billing module'],
+  ['brief', 'what version of node do we use'],
+  ['brief', 'does the worker retry failed jobs'],
+  ['brief', 'where do the logs go'],
+  ['brief', 'how is the cache keyed?'],
+  ['brief', 'what are the retry limits?'],
+  ['brief', 'which modules all touch the database'],
+  ['brief', 'how does the cache pick what to evict'],
+  ['brief', 'list the config files'],
+  ['brief', 'how are jobs ordered'],
+  // "how does it work" is answered as spoken sentences; numbered steps only when steps are asked for.
+  ['brief', 'How does the login flow work?'],
+  ['brief', 'how does the retry work'],
+  ['brief', 'how do jobs get claimed'],
+  ['brief', 'what happens when a query is too big'],
+  ['brief', 'what happens when a payment fails'],
+  ['brief', 'explain how the pipeline runs'],
+  ['brief', 'explain how the indexer syncs'],
+  ['brief', 'what is the flow for refunds'],
+  ['brief', 'what is the request flow from the overlay to the model'],
+  ['brief', 'what are the stages of the pipeline'],
+  ['brief', 'how do the workers run in parallel'],
+  ['brief', 'what happens after the build succeeds'],
+  ['brief', 'what is the process for a release'],
+  ['steps', 'walk me through the build'],
+  ['steps', 'Walk us through the release.'],
+  ['steps', 'can you walk me through how refunds work'],
+  ['steps', 'how do we deploy, step by step'],
+  ['steps', 'give me the Step-By-Step for onboarding'],
+  ['steps', 'what are the steps to release'],
+  ['steps', 'what are the steps for onboarding a project'],
+  ['steps', 'the steps of the release'],
+  ['steps', 'list the migration steps'],
+  ['steps', 'list the steps'],
+  ['steps', 'in what order do the jobs run'],
+  ['steps', 'can you go through the steps for the release'],
+  ['steps', 'go through the steps'],
+  ['steps', 'step me through the build'],
+  ['steps', 'Step us through the deploy'],
+  ['steps', "what's the order of the jobs"],
+  ['steps', 'what is the order they run in'],
+  ['steps', 'what’s the order for a release'],
+  ['why', 'Why did we pick SQLite?'],
+  ['why', 'why is the cache keyed by hash'],
+  ['why', 'what was the reason for the queue'],
+  ['why', 'how come retries stop at three'],
+  ['why', 'what alternatives did we consider for auth'],
+  ['why', 'who decided on Electron'],
+  ['why', 'did we try websockets first'],
+  ['why', 'why does the login flow work this way'],
+  ['why', 'what made us drop the watcher'],
+];
+
+describe('answerShape', () => {
+  it.each(CASES)('%s: %s', (shape, question) => {
+    expect(answerShape(question)).toBe(shape);
+  });
+});

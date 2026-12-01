@@ -1,0 +1,62 @@
+import type { CaptureSource } from '../../../src/shared/types';
+import type { ServiceOverrides } from '../../../src/main/services/registry';
+import type { InstallDeps } from '../../../src/main/test-loader';
+import { answerGate, fakeProvider } from './fake-llm';
+import { FAKE_STT_ID, fakeSttProvider } from './fake-stt';
+import { scriptedNotes } from './notes-scripted';
+
+// The end-to-end test build. electron.vite.config.ts builds it to out/main/testing/install.js, which the installer leaves out. The loader
+// (src/main/test-loader.ts) checks the gate, so nothing here does: it is reached only in an unpackaged run with HOWDUNNIT_E2E=1. It imports
+// types only from the app, so the bundle holds none of the app's modules.
+
+/** Chromium gets a fake audio device and a fake permission prompt: a test has no microphone and nobody to click. */
+const MEDIA_SWITCHES = ['use-fake-device-for-media-stream', 'use-fake-ui-for-media-stream'];
+
+/** `HOWDUNNIT_E2E_AUDIO` picks the audio: `synthetic` (a tone, the default), `silent`, or `loopback` (real system audio, for a check on a real PC). */
+function captureSourceOf(audio: string | undefined): CaptureSource {
+  return audio === 'loopback' || audio === 'silent' ? audio : 'synthetic';
+}
+
+/** The paid acceptance check must not let the SDK retry a call (a retry could bill twice). Anything but a whole number from 0 to 5 is ignored. */
+function maxRetriesOf(raw: string | undefined): number | undefined {
+  return raw !== undefined && /^[0-5]$/.test(raw) ? Number(raw) : undefined;
+}
+
+/** What a test reaches on the main process global when the answer gate is on. */
+export interface E2EHandle {
+  releaseAnswer(): void;
+  releaseAll(): void;
+  questionCalls(): number;
+}
+
+/** Registers the fakes and returns what the services use in place of the real thing (the loader hands it to `configureServices`). */
+export function install({
+  env,
+  registerLlmProvider,
+  registerSttProvider,
+  appendSwitch,
+}: InstallDeps): ServiceOverrides {
+  for (const name of MEDIA_SWITCHES) appendSwitch(name);
+  registerLlmProvider(fakeProvider);
+  registerSttProvider(fakeSttProvider);
+  const overrides: ServiceOverrides = {
+    sttProviderId: FAKE_STT_ID,
+    captureSource: captureSourceOf(env.HOWDUNNIT_E2E_AUDIO),
+  };
+  const folder = env.HOWDUNNIT_E2E_PICK_FOLDER;
+  if (folder) overrides.pickFolder = () => folder;
+  const maxRetries = maxRetriesOf(env.HOWDUNNIT_E2E_MAX_RETRIES);
+  if (maxRetries !== undefined) overrides.maxRetries = maxRetries;
+  if (env.HOWDUNNIT_E2E_NOTES === 'scripted') overrides.notes = scriptedNotes();
+  // With the gate on, a test reaches it from the main process: app.evaluate(() => globalThis.__howdunnitE2E.releaseAnswer()).
+  answerGate.reset(env.HOWDUNNIT_E2E_ANSWER_GATE === '1');
+  if (answerGate.enabled) {
+    const e2e: E2EHandle = {
+      releaseAnswer: () => answerGate.releaseAnswer(),
+      releaseAll: () => answerGate.releaseAll(),
+      questionCalls: () => answerGate.questionCalls,
+    };
+    (globalThis as { __howdunnitE2E?: E2EHandle }).__howdunnitE2E = e2e;
+  }
+  return overrides;
+}

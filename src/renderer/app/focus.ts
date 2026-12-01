@@ -1,0 +1,65 @@
+import type { AppView } from '../../shared/types';
+import type { MeetingStartState } from './meeting/meeting-start';
+
+export type ConfirmKind = 'remove';
+
+/**
+ * Where focus goes after a confirmed question on a card. A removal that
+ * worked leaves no card, so focus goes to the connect button ("Connect another project", or "Connect a project" when the list is empty).
+ */
+export function afterConfirm(kind: ConfirmKind, ok: boolean): 'menu-button' | 'connect-project' {
+  return kind === 'remove' && ok ? 'connect-project' : 'menu-button';
+}
+
+/** Where focus goes when the prepare sheet closes. A menu item no longer exists then, so its card's menu button stands in for it. */
+export function afterSheetClose(opened: {
+  from: 'menu-item' | 'control' | 'none';
+  openerConnected: boolean;
+}): 'menu-button' | 'opener' | 'page' {
+  if (opened.from === 'menu-item') return 'menu-button';
+  return opened.from === 'control' && opened.openerConnected ? 'opener' : 'page';
+}
+
+/**
+ * Where focus goes when a card's Stop button changes. Stop is one element that stays while its kind changes; when it goes away
+ * (the build or the read ended) and it had focus, focus moves to the card's heading so the keyboard user is not dropped to the page.
+ */
+export function afterStopChange(
+  previous: 'index' | 'build' | null,
+  next: 'index' | 'build' | null,
+  hadFocus: boolean,
+): 'heading' | 'none' {
+  return hadFocus && previous !== null && next === null ? 'heading' : 'none';
+}
+
+/** A change of view moves focus to the new view's top heading; the first load does not, and a request that brings its own target keeps it. */
+export function afterViewChange(previous: AppView | null, next: AppView, ownTarget: boolean): 'heading' | 'none' {
+  if (previous === null || previous === next || ownTarget) return 'none';
+  return 'heading';
+}
+
+/** Focus the first view heading that is on screen. A view that is still loading has none yet, so this tries again for a short while. */
+export function focusViewHeading(): void {
+  let tries = 0;
+  const attempt = (): void => {
+    const heading = Array.from(document.querySelectorAll<HTMLElement>('[data-view-heading]')).find(
+      (el) => el.closest('[hidden]') === null,
+    );
+    if (heading) {
+      heading.focus();
+      return;
+    }
+    if (++tries < 30) requestAnimationFrame(attempt);
+  };
+  attempt();
+}
+
+/**
+ * Where focus goes on the before-you-start screen. After a refusal (the words were read again) it moves to Start meeting once that is
+ * enabled; a switch, the first load and a retry leave it where it is.
+ */
+export function afterMeetingStartChange(previous: MeetingStartState, next: MeetingStartState): 'start' | 'none' {
+  if (previous.step !== 'ready' || next.step !== 'ready') return 'none';
+  if (next.busy !== null) return 'none';
+  return previous.busy?.kind === 'reading' && next.error !== null ? 'start' : 'none';
+}

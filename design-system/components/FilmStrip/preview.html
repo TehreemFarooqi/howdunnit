@@ -1,0 +1,54 @@
+<!-- @dsCard group="Contact sheet" height=280 width=1100 subtitle="Strip with edge print, sprocket holes and frame numbers" -->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&amp;family=Martian+Mono:wdth,wght@87.5,400;87.5,500;87.5,600&amp;family=Doto:wght@700;900&amp;family=Permanent+Marker&amp;display=swap"
+    />
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: var(--ground);
+      }
+      body {
+        padding: 0 24px;
+      }
+    </style>
+  </head>
+  <body>
+    <div style="padding: 30px 0 50px; overflow: hidden">
+      <div class="hd-strip hd-strip--tilt" style="width: 1180px; margin-left: -20px">
+        <div class="hd-strip__edge">
+          <span>HDN 400</span><span>▸ 12</span><span>▸ 12A</span><span>▸ 13</span><span>▸ 13A</span>
+        </div>
+        <div class="hd-strip__holes"></div>
+        <div class="hd-strip__frames" style="padding-bottom: 22px">
+          <div class="hd-frame">
+            <span class="hd-frame__meta">$ git log --oneline</span><span>a3f9c1e fix: thundering herd</span
+            ><span class="hd-frame__num">▸ 12</span>
+          </div>
+          <div class="hd-frame">
+            <span class="hd-frame__meta">claude code, 21 oct</span><span>&gt; why does the queue die</span
+            ><span class="hd-frame__num">▸ 12A</span>
+          </div>
+          <div class="hd-frame hd-frame--selected">
+            <span class="hd-frame__meta">src/queue/retry.ts</span><span>const BACKOFF_MS = 7000;</span
+            ><span class="hd-stamp hd-frame__stamp">’26 10 21</span
+            ><svg class="hd-loop" viewBox="0 0 300 120" preserveAspectRatio="none" aria-hidden="true">
+              <path
+                d="M34 70 C 26 26, 140 6, 232 16 C 296 24, 298 84, 238 102 C 168 122, 48 114, 20 82 C 6 62, 44 36, 96 30"
+              ></path></svg
+            ><span class="hd-frame__num">▸ 13</span>
+          </div>
+          <div class="hd-frame">
+            <span>429 Too Many Requests</span><span>retry-after: 6</span><span class="hd-frame__num">▸ 13A</span>
+          </div>
+        </div>
+        <div class="hd-strip__holes"></div>
+      </div>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,41 @@
+# Providers
+
+Choose an answer provider in **Settings → Answers**. For typed questions, that is the only service you need. Anthropic is the default, and the provider Howdunnit is developed and measured on.
+
+| Provider | Setup |
+|---|---|
+| Anthropic (default) | Enter an Anthropic API key. |
+| OpenAI | Enter an OpenAI API key. |
+| Google Gemini | Enter a Gemini API key. |
+| Ollama | Set the address and choose a model you have pulled. The default address is `http://localhost:11434`. |
+| OpenAI-compatible endpoint | Enter the base URL, the model ID, and a key if the endpoint needs one. Changing the URL removes the stored key. |
+
+Each answer goes to the one provider chosen in Settings. If it fails, the answer shows the error and no other provider is tried. Changing the provider changes where your prepared projects' data goes, under the agreement you already gave. [Preparing a project](privacy-and-consent.md#preparing-a-project)
+
+An answer cut short by the model's output limit keeps its text, with a notice under it. When the provider declines or filters an answer, Howdunnit says so and keeps none of its text. A connection that drops before the provider finishes is a network error, and the partial text is not kept.
+
+## Default models
+
+| Role | Anthropic | OpenAI | Gemini |
+|---|---|---|---|
+| Write the project notes | `claude-sonnet-5-5` | `gpt-6.2-sol` | `gemini-4-hydrogen` |
+| Answer questions | `claude-sonnet-5-5` | `gpt-6.1-terra` | `gemini-4-hydrogen` |
+| Rewrite heard questions and extract decisions | `claude-haiku-5-5` | `gpt-6-luna` | `gemini-3.5-flash-lite` |
+
+You can change the answer model in Settings; the other roles are fixed per provider. Ollama and an OpenAI-compatible endpoint use the model you choose for every role. Preparing a project needs a model that can call tools.
+
+Answers and the question rewrite ask each model for as little reasoning as it allows, so live answers come quickly. Writing project notes uses each model's default.
+
+## Costs
+
+The prepare sheet names who bills you and gives a typical time. It gives no dollar total in advance, because the cost grows with the number of features, which is known only once the project is mapped. For priced models, the card shows the spend as the build runs. Preparing has no spending cap, and your provider's bill is the final figure.
+
+Spend for Anthropic, OpenAI and Gemini is estimated from the [price table](../src/main/services/llm/prices.ts). Gemini's thinking tokens count at the output rate. An OpenAI-compatible endpoint's prices are unknown to Howdunnit, so no spend is shown; ask its operator. Ollama on your PC has no model charge.
+
+## Transcription
+
+Live meetings use **Deepgram Flux**, English only. Add a Deepgram key in **Settings → Transcription**. Deepgram bills for audio separately from your answer provider. With the microphone on, there are two audio streams.
+
+## Keys
+
+Enter keys in Settings. Windows encrypts them, and the app's pages never receive them. For running from source, see [Contributing](../CONTRIBUTING.md#set-up).

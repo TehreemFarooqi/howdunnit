@@ -1,0 +1,73 @@
+import type { CatchUpResult, IndexProgress, NotesStatus } from '../../../shared/types';
+import { IndexCancelledError, UserFacingError } from '../../ipc/user-facing-error';
+import { BUILD_RUNNING, type RefreshReport } from './notes';
+
+// "Catch up on changes": read the project again, run the free staleness pass, and, under the consent already given, rewrite the stale
+// pages and write the missing ones. It never asks for or writes consent, and builds nothing for a project whose agreement is not on record or not on, or whose build is blocked.
+// No Electron imports: the indexer and the notes service come in as deps.
+
+export interface CatchUpDeps {
+  knows(id: string): boolean;
+  /** A notes build of this project is running. */
+  building(id: string): boolean;
+  /** Index the project; resolves when the job is done and rejects when it fails. */
+  index(id: string, onProgress: (p: IndexProgress) => void): Promise<void>;
+  /** The staleness pass. `autoStart: false` is always passed: this service is the one place that decides whether to build. */
+  onIndexed(id: string, opts: { autoStart: boolean }): RefreshReport | null;
+  status(id: string): NotesStatus;
+  /** Start the build in the background (it returns once the job has started). */
+  build(id: string): Promise<void>;
+  /** The catch-up is starting: drop an earlier "nothing started" sentence. */
+  clearProblem(id: string): void;
+}
+
+export type { CatchUpResult };
+
+export const CHECK_FAILED = 'Could not check the project notes for changes. Try again.';
+
+export class CatchUp {
+  /**
+   * One catch-up at a time over all projects: a catch-up starts with a re-read of the folder, and the indexer reads one project at a
+   * time (indexer.ts), so a second project's catch-up could not start its read; the prepare and remove channels ask this one flag.
+   */
+  private busy = false;
+
+  constructor(private readonly deps: CatchUpDeps) {}
+
+  /** True from the call until the re-read and the hand-off to the build end; a removal must wait. */
+  get inFlight(): boolean {
+    return this.busy;
+  }
+
+  async run(id: string, onProgress: (p: IndexProgress) => void): Promise<CatchUpResult> {
+    if (!this.deps.knows(id)) throw new UserFacingError('Unknown project.');
+    if (this.deps.building(id)) throw new UserFacingError(BUILD_RUNNING);
+    if (this.busy) throw new UserFacingError('Already catching up.');
+    this.busy = true;
+    try {
+      this.deps.clearProblem(id);
+      try {
+        await this.deps.index(id, onProgress);
+      } catch (err) {
+        // A read the user stopped has nothing to say: no error, no check, no build.
+        if (err instanceof IndexCancelledError)
+          return { changedFiles: 0, stalePages: 0, started: false, off: false, blocked: null, cancelled: true };
+        throw err;
+      }
+      const report = this.deps.onIndexed(id, { autoStart: false });
+      if (!report) throw new UserFacingError(CHECK_FAILED);
+      const base = { changedFiles: report.changedFiles, stalePages: report.stalePages };
+      const notes = this.deps.status(id);
+      if (notes.consent?.on !== true) return { ...base, started: false, off: true, blocked: null };
+      if (notes.blocked !== null) return { ...base, started: false, off: false, blocked: notes.blocked };
+      // Missing pages, and important files the map has not seen, are built even when nothing went stale.
+      if (notes.notes.some((n) => n.status === 'stale') || notes.missing > 0 || report.newImportantFiles > 0) {
+        await this.deps.build(id);
+        return { ...base, started: true, off: false, blocked: null };
+      }
+      return { ...base, started: false, off: false, blocked: null };
+    } finally {
+      this.busy = false;
+    }
+  }
+}

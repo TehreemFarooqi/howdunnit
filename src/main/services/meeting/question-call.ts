@@ -1,0 +1,80 @@
+import { questionModelFor } from '../../../shared/models';
+import type { LlmRequest, Settings } from '../../../shared/types';
+import {
+  QUESTION_CALL_MAX_TOKENS,
+  buildQuestionCall,
+  parseQuestionCall,
+  type QuestionCallInput,
+  type QuestionCallResult,
+} from '../../brain/meeting/question-call';
+import type { LlmProvider, ProviderContext } from '../llm/provider';
+import { getLlmProvider } from '../llm/registry';
+import { providerContext } from '../config/provider-context';
+import { settings } from '../config/settings';
+
+// The question call, made in main through the same provider layer and key handling an answer uses. One attempt, to the answers provider:
+// no retry. What it is given (turns of speech, topic titles, earlier questions) and what it returns are held in memory by the
+// caller and are never stored or logged here, errors included: a failure is a reason code and nothing else.
+
+/** The reply was never read: `no-model` (nothing to call), `aborted` (a newer turn, a time limit or the end of the meeting) or `failed` (the provider or its key). */
+export type QuestionCallFailure = 'no-model' | 'aborted' | 'failed';
+export type QuestionCallOutcome = { ok: true; result: QuestionCallResult } | { ok: false; reason: QuestionCallFailure };
+
+export interface QuestionCallDeps {
+  /** The provider and model the call goes to, or null when there is none. */
+  target(): { providerId: string; model: string } | null;
+  getProvider(id: string): LlmProvider;
+  contextFor(id: string): Omit<ProviderContext, 'signal'>;
+}
+
+/** The answers provider, on its fast model (fixed per provider in the code, else its answer model). */
+export function questionCallTarget(s: {
+  llm: Pick<Settings['llm'], 'provider' | 'model'>;
+}): { providerId: string; model: string } | null {
+  const model = questionModelFor(s.llm.provider, s.llm.model);
+  return model === null ? null : { providerId: s.llm.provider, model };
+}
+
+export function defaultQuestionCallDeps(): QuestionCallDeps {
+  return {
+    target: () => questionCallTarget(settings().get()),
+    getProvider: getLlmProvider,
+    contextFor: (id) => providerContext(id, settings().get()),
+  };
+}
+
+/** A reply is one line; this is far more than any reply that can count, so a model that runs on cannot grow a string without bound. */
+const MAX_REPLY_READ = 2_000;
+
+export async function askQuestionCall(
+  deps: QuestionCallDeps,
+  input: QuestionCallInput,
+  signal: AbortSignal,
+): Promise<QuestionCallOutcome> {
+  if (signal.aborted) return { ok: false, reason: 'aborted' };
+  try {
+    const target = deps.target();
+    if (!target) return { ok: false, reason: 'no-model' };
+    const provider = deps.getProvider(target.providerId);
+    const { system, user } = buildQuestionCall(input);
+    const req: LlmRequest = {
+      system: [{ text: system }],
+      messages: [{ role: 'user', content: user }],
+      model: target.model,
+      maxTokens: QUESTION_CALL_MAX_TOKENS,
+      purpose: 'question-call',
+    };
+    // maxRetries 0: the SDK would otherwise try again on its own, and this call is one attempt.
+    const ctx: ProviderContext = { ...deps.contextFor(target.providerId), maxRetries: 0, signal };
+    let reply = '';
+    for await (const event of provider.stream(req, ctx)) {
+      if (signal.aborted) return { ok: false, reason: 'aborted' };
+      if (event.type === 'delta' && reply.length < MAX_REPLY_READ) reply += event.text;
+    }
+    if (signal.aborted) return { ok: false, reason: 'aborted' };
+    return { ok: true, result: parseQuestionCall(reply) };
+  } catch {
+    // Nothing of the error is kept: its text can hold the request. An abort is told apart from a failure by the signal alone.
+    return { ok: false, reason: signal.aborted ? 'aborted' : 'failed' };
+  }
+}

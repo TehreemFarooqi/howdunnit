@@ -1,0 +1,29 @@
+import type { VerifyResult } from '../../../shared/types';
+import { DEEPGRAM } from '../../../shared/stt-providers';
+import type { SttProvider } from './provider';
+import { getSecret } from '../config/secrets';
+import { verifyByGet } from '../llm/verify-http';
+import { openFluxSession } from './flux-session';
+import { DEEPGRAM_API } from './hosts';
+
+export const deepgramProvider: SttProvider = {
+  id: DEEPGRAM.id,
+  name: DEEPGRAM.name,
+  displayName: DEEPGRAM.displayName,
+  needsApiKey: DEEPGRAM.needsKey,
+
+  async verify(): Promise<VerifyResult> {
+    const key = getSecret(DEEPGRAM.id);
+    return verifyByGet({
+      url: `${DEEPGRAM_API}/v1/auth/token`,
+      headers: { Authorization: `Token ${key ?? ''}` },
+      hasKey: !!key,
+    });
+  },
+
+  open(handlers) {
+    const key = getSecret(DEEPGRAM.id);
+    if (!key) return Promise.reject(new Error('no-key'));
+    return openFluxSession(key, handlers);
+  },
+};

@@ -1,0 +1,1 @@
+# False positives only. Each line is a gitleaks fingerprint (commit:file:rule:line) with a reason.

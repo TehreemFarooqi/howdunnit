@@ -1,0 +1,7 @@
+{
+  "region": "westeurope",
+  "currency": "EUR",
+  "invoiceDay": 1,
+  "webhookMaxAttempts": 5,
+  "alertLogicApp": "la-billing-alerts"
+}

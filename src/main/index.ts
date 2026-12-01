@@ -1,0 +1,120 @@
+import { app, nativeTheme, session } from 'electron';
+import { registerIpc } from './ipc';
+import { defaultSenderPolicy } from './ipc/handle';
+import { barWatch, configureServices, getMeeting, overlayGone } from './services/registry';
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { registerLlmProvider } from './services/llm/registry';
+import { registerSttProvider } from './services/stt/registry';
+import { loadTestBuild, type TestBuild } from './test-loader';
+import {
+  registerCollapseShortcut,
+  registerShortcuts,
+  unregisterCollapseShortcut,
+  unregisterShortcuts,
+} from './shortcuts';
+import { installDisplayMediaHandler, electronDisplayMedia } from './windows/display-media';
+import { configureWindows } from './windows/open-overlay';
+import { audioTest, captureGate } from './windows/audio-test';
+import { installPermissionPolicy } from './windows/permissions';
+import { mainWindowId, markQuitting, openMainWindow, showMainWindow, syncMainWindowTheme } from './windows/main-window';
+import { getOverlay } from './windows/overlay';
+import { claimSingleInstance } from './windows/single-instance';
+import { applyAppIdentity } from './windows/app-identity';
+import { initSecrets, loadDevEnvFile } from './services/config/secrets';
+import { onStartupFailure } from './startup-failure';
+import { terminateAllIndexing } from './services/project/indexer';
+import { settings } from './services/config/settings';
+import { warmSemantic } from './services/notes/semantic';
+import { preloadPreparation } from './services/notes/preparation-preload';
+
+// One copy only (the lock is per user-data folder). A second launch quits at once and starts nothing; the first comes forward.
+const primary = claimSingleInstance(app, { showMain: () => showMainWindow(), overlay: getOverlay });
+
+// The taskbar groups the windows under the product's icon only when the app has its own id; set it before any window is made.
+if (primary) applyAppIdentity();
+
+// The end-to-end test build (never packaged) registers its fakes and adds Chromium's fake-audio switches, which only count before the app
+// is ready, and hands back what the services use in place of the real thing; a normal run loads nothing and configures nothing.
+if (primary) {
+  const overrides = loadTestBuild({
+    env: process.env,
+    isPackaged: app.isPackaged,
+    dir: __dirname,
+    require: (p) => createRequire(__filename)(p) as TestBuild,
+    exists: existsSync,
+    registerLlmProvider,
+    registerSttProvider,
+    appendSwitch: (name) => app.commandLine.appendSwitch(name),
+  });
+  if (overrides) configureServices(overrides);
+}
+
+app
+  .whenReady()
+  .then(async () => {
+    if (!primary) return;
+    loadDevEnvFile(app.isPackaged);
+    await initSecrets();
+
+    // Capture (display capture for loopback audio, and the microphone) is granted to two windows only: the bar, while a meeting listens, and the
+    // hidden audio test window, while it exists (a check never runs during a meeting). The main window is never granted capture; its check for audio media answers yes (names of microphones only, T30). Nothing else is ever granted.
+    const gate = captureGate(
+      { allowed: (id) => getMeeting().isCaptureAllowed(id) },
+      { allowed: (id) => audioTest().allowed(id) },
+    );
+    // Both also require one of our own pages: without the policy nothing is granted, so pass it explicitly.
+    const pages = defaultSenderPolicy();
+    installPermissionPolicy(session.defaultSession, gate, pages, {
+      allowed: (id) => id !== null && id === mainWindowId(),
+    });
+    installDisplayMediaHandler(session.defaultSession, electronDisplayMedia(gate.allowed, pages));
+
+    registerIpc();
+    // A meeting ends whenever the overlay goes away or reloads: closed, crashed, or navigated. The overlay is created on demand.
+    configureWindows({
+      onOverlayGone: overlayGone,
+      barWatch,
+      collapseKey: { register: registerCollapseShortcut, unregister: unregisterCollapseShortcut },
+    });
+    // The app opens on the main window; the page itself decides between first-run setup and the home screen.
+    // Preparation's libraries (the AI SDK, which is ESM-only, and the secret scan) load once the window's page has loaded, in the background, so the first
+    // Prepare press does not wait for them. One line says whether they loaded in this build, packaged or not. No project data.
+    openMainWindow(
+      () =>
+        void preloadPreparation().then((ok) =>
+          console.log(`[startup] preparation libraries ${ok ? 'loaded' : 'not loaded'}`),
+        ),
+    );
+    registerShortcuts();
+
+    // Matching by meaning is an extra: warm the local model and the vectors of the active project's notes shortly after start (so start-up is not
+    // slowed) and whenever the active project changes.
+    let warmedFor = settings().get().activeProjectId;
+    if (warmedFor !== null) setTimeout(() => warmSemantic(warmedFor), 2_000);
+    settings().subscribe((s) => {
+      syncMainWindowTheme(s.appearance.theme);
+      if (s.activeProjectId === warmedFor) return;
+      warmedFor = s.activeProjectId;
+      if (warmedFor !== null) warmSemantic(warmedFor);
+    });
+    // The theme "system" follows Windows.
+    nativeTheme.on('updated', () => syncMainWindowTheme(settings().get().appearance.theme));
+  })
+  .catch((err: unknown) => onStartupFailure(err, () => app.quit()));
+
+app.on('before-quit', () => {
+  markQuitting();
+  getMeeting().stop();
+  terminateAllIndexing();
+});
+
+app.on('will-quit', () => {
+  getMeeting().stop();
+  terminateAllIndexing();
+  unregisterShortcuts();
+});
+
+app.on('window-all-closed', () => {
+  app.quit();
+});

@@ -1,0 +1,72 @@
+import type { AskOutcome } from '../../../shared/types';
+import { IPC } from '../../../shared/ipc-contract';
+import { cancelAnswer } from './answer-runner';
+import { askQuestion } from './ask';
+import { askTracker, type AskTarget, type AskTracker } from './ask-tracker';
+
+export const ASK_FAILED = 'Something went wrong answering this question.';
+
+/**
+ * Streams one answer to the window that asked. Every event carries this request's id, and nothing is sent once a
+ * newer request has replaced this one. Resolves when the answer has ended, with how it ended, so the window gets a
+ * deterministic end whichever of the reply and the event arrives first. Normally that is the terminal event it sent;
+ * when `ask` returns without any terminal call (a user cancel; the window has already dropped the request) the reply
+ * says error and no extra event is sent. A window that is destroyed while its request is current cancels the answer.
+ */
+export async function streamAsk(
+  wc: AskTarget,
+  o: {
+    projectId: string;
+    question: string;
+    heard?: string[];
+    written?: boolean;
+    workingContext?: string[];
+    requestId: number;
+  },
+  deps: { tracker: AskTracker; ask: typeof askQuestion; cancel?: () => void } = {
+    tracker: askTracker,
+    ask: askQuestion,
+  },
+): Promise<AskOutcome> {
+  const { requestId, ...question } = o;
+  const token = deps.tracker.begin(wc, IPC.evAnswerError, (message) => ({ requestId, message }), requestId);
+  const send = (channel: string, payload: Record<string, unknown>): void => {
+    if (deps.tracker.isCurrent(token) && !wc.isDestroyed()) wc.send(channel, { requestId, ...payload });
+  };
+  let outcome: AskOutcome | null = null;
+  let stillCurrent: boolean;
+  // A closed window can never show the answer, so stop spending on it (React cleanup does not run on unload).
+  const onDestroyed = (): void => {
+    if (deps.tracker.isCurrent(token)) (deps.cancel ?? cancelAnswer)();
+  };
+  wc.once?.('destroyed', onDestroyed);
+  try {
+    await deps.ask({
+      ...question,
+      sink: {
+        delta: (text) => send(IPC.evAnswerDelta, { text }),
+        reference: (reference) => send(IPC.evAnswerReference, { reference }),
+        done: (done) => {
+          outcome ??= { kind: 'done', done };
+          send(IPC.evAnswerDone, { done });
+        },
+        error: (message, reason) => {
+          outcome ??= { kind: 'error', message, ...(reason ? { reason } : {}) };
+          send(IPC.evAnswerError, { message, ...(reason ? { reason } : {}) });
+        },
+      },
+    });
+  } catch {
+    // A throw after the answer already ended changes nothing; otherwise never the error's own text, which can hold paths or provider output.
+    if (outcome === null) {
+      outcome = { kind: 'error', message: ASK_FAILED };
+      send(IPC.evAnswerError, { message: ASK_FAILED });
+    }
+  } finally {
+    wc.removeListener?.('destroyed', onDestroyed);
+    stillCurrent = deps.tracker.isCurrent(token) && !wc.isDestroyed();
+    deps.tracker.end(token);
+  }
+  if (!stillCurrent) return { kind: 'superseded' };
+  return outcome ?? { kind: 'error', message: ASK_FAILED };
+}

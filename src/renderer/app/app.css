@@ -1,0 +1,1219 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+html,
+body,
+#root {
+  height: 100%;
+  /* The page itself never scrolls: each view scrolls in its own container below, so there is one scroll bar and not two. */
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--ground);
+}
+.field {
+  margin-bottom: 14px;
+  max-width: 460px;
+}
+.field label {
+  display: block;
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+}
+.field label.hd-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  font-size: 13px;
+}
+.field .hint {
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-top: 4px;
+}
+input.hd-field:disabled {
+  opacity: 0.5;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.row input {
+  flex: 1;
+}
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.shell__view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.app-fatal {
+  flex: 1;
+  padding: 24px 28px;
+  overflow-y: auto;
+}
+.app-fatal__title {
+  font-size: 16px;
+  margin-bottom: 16px;
+}
+.app-fatal__error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.app-fatal__error-text {
+  min-width: 0;
+}
+.app-fatal__error .hd-mark {
+  flex: none;
+  margin-top: 3px;
+}
+.app-fatal__hint {
+  margin: var(--space-2) 0 0;
+}
+
+.app-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: max(40px, env(titlebar-area-height, 32px));
+  padding-left: calc(env(titlebar-area-x, 0px) + var(--space-4, 16px));
+  /* Leaves the native caption buttons clear: the width left of them comes from the title bar overlay. */
+  padding-right: calc(100vw - env(titlebar-area-width, calc(100vw - 138px)) + var(--space-2, 8px));
+  background: var(--ground);
+  -webkit-app-region: drag;
+}
+.app-header button {
+  -webkit-app-region: no-drag;
+}
+.app-header__home {
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  border: none;
+  padding: 4px 6px;
+  border-radius: var(--radius-s, 6px);
+  color: var(--ink);
+  cursor: pointer;
+}
+.app-header__home:focus-visible {
+  outline: var(--stroke-crop) solid var(--focus);
+  outline-offset: 2px;
+}
+
+.shell__view:has(> .app-setup) {
+  overflow-y: auto;
+}
+.shell__view > .app-setup {
+  flex: none;
+}
+.app-setup {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.app-setup .field {
+  max-width: none;
+  margin-bottom: 0;
+}
+.app-setup .hd-btn--sm {
+  align-self: flex-start;
+}
+.app-setup__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+}
+.app-setup__buttons {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-3, 12px);
+  margin-top: 0;
+}
+.app-steps {
+  list-style: none;
+  display: flex;
+  gap: var(--space-5, 24px);
+  padding-bottom: var(--space-3, 12px);
+  border-bottom: 1px solid var(--hairline);
+}
+.app-steps__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  color: var(--ink-muted);
+}
+.app-steps__item[aria-current='step'] {
+  color: var(--ink);
+}
+.app-steps__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--grey-card);
+  font-size: 13px;
+  font-weight: 600;
+}
+.app-steps__num--current {
+  background: var(--safelight);
+  border: 1px solid var(--safelight);
+  color: var(--on-safelight);
+}
+.verify-result {
+  margin-top: var(--space-2, 8px);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+.verify-result .hd-mark {
+  flex: none;
+}
+
+/* Home: the empty state and the project cards. Tokens only. */
+/* position: relative makes Home the containing block of the visually hidden status lines in every card (position: absolute): without it they are
+   placed against the page, so with enough cards their lines sit below the window and the page gets a scroll bar of its own beside Home's. */
+.shell__view > .home {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.home {
+  padding: var(--space-5) var(--space-5) var(--space-7);
+}
+.home__list {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.home__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.home__heading {
+  margin: 0;
+  min-width: 0;
+  font-size: 32px;
+}
+.home__heading:focus {
+  outline: none;
+}
+.home__error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home__error-text {
+  min-width: 0;
+}
+.home__error .hd-mark {
+  flex: none;
+  margin-top: 3px;
+}
+.home-empty__text .home__error {
+  margin: 0;
+}
+/* The one banner for a missing answers key: the sentence, and its button to the right. */
+.home__key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.home__key-text {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home__key-text .hd-mark {
+  flex: none;
+  margin-top: 3px;
+}
+/* Why the last meeting ended: a card above the project cards, with Dismiss. */
+.home__ended {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+.home__ended--floating {
+  margin: var(--space-4) var(--space-5) 0;
+}
+.home__ended-text {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.home__ended-text .hd-mark {
+  flex: none;
+  margin-top: 3px;
+}
+/* The banner over Settings, Transcription when Start meeting was pressed with no Deepgram key: the sentence and the project, or the added line and the way back. */
+.app-key-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.app-key-banner__text {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+div.app-key-banner__text {
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.app-key-banner__line {
+  margin: 0;
+}
+.app-key-banner .hd-mark {
+  flex: none;
+  margin-top: 3px;
+}
+/* The before-you-start screen: one column that scrolls inside the window, so the Start button is reached by scrolling at the smallest size. */
+.shell__view > .meeting-start {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--space-5) var(--space-5) var(--space-7);
+}
+.meeting-start__inner {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.meeting-start__top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.meeting-start__title {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.meeting-start__title:focus {
+  outline: none;
+}
+.meeting-start__switches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.meeting-start .app-setting {
+  margin: 0;
+}
+.meeting-start .audio-check {
+  padding-top: var(--space-4);
+  border-top: var(--stroke-hairline) solid var(--hairline);
+}
+.meeting-start__rule {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: var(--stroke-hairline) solid var(--hairline);
+}
+/* The map of what goes where: the destination on the left, what it gets on the right; one column on a narrow window. */
+.meeting-start__map {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: var(--space-4);
+  row-gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.meeting-start__row {
+  display: contents;
+}
+.meeting-start__where {
+  margin: 0;
+  font-weight: 600;
+  color: var(--ink);
+}
+.meeting-start__what {
+  margin: 0;
+}
+.meeting-start__note {
+  margin: 0;
+}
+/* While a new map is read after a switch changed, the old text is muted so it is not read as current. */
+.meeting-start__map--busy,
+.meeting-start__map--busy .meeting-start__where {
+  color: var(--ink-muted);
+}
+@media (max-width: 480px) {
+  .meeting-start__map {
+    grid-template-columns: 1fr;
+    row-gap: 0;
+  }
+  .meeting-start__what {
+    margin-bottom: var(--space-2);
+  }
+}
+.key-error {
+  margin: var(--space-2) 0 0;
+}
+.provider-notice {
+  margin: var(--space-2) 0 0;
+}
+.key-saved .hd-success {
+  display: flex;
+  margin: var(--space-2) 0 0;
+}
+.meeting-start__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.meeting-start__error {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.meeting-start__error .hd-mark {
+  flex: none;
+  margin-top: 3px;
+}
+/* The prepare sheet: a card over a dimmed layer inside the window. The dim colour is the film token, thinned.
+   Layout at 980 by 700: the sheet is at most 640 wide and 700 - 2 * 24 = 652 high; heading, summary, closed details and footer sum to about 565. */
+.home:focus,
+.home-empty:focus {
+  outline: none;
+}
+.prepare-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: color-mix(in srgb, var(--film) 70%, transparent);
+}
+.prepare-sheet {
+  width: min(640px, 100%);
+  max-height: calc(100vh - 2 * var(--space-5));
+  box-sizing: border-box;
+  overflow: hidden; /* the scrollbar belongs to the body only */
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  box-shadow: var(--shadow-film);
+}
+.prepare-sheet__title {
+  flex: none;
+  margin: 0;
+}
+.prepare-sheet__title:focus {
+  outline: none;
+}
+.prepare-sheet__section {
+  margin: 20px 0 8px;
+}
+.prepare-sheet__body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.prepare-sheet__body:focus-visible {
+  outline: var(--stroke-crop) solid var(--focus);
+  outline-offset: 2px;
+}
+.prepare-sheet__summary,
+.prepare-sheet__lines {
+  margin: 0;
+  padding-left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.prepare-sheet__lines {
+  padding-top: var(--space-2);
+  gap: var(--space-2);
+}
+/* The fold-out looks like the app's link buttons, with a chevron that turns when it is open. */
+.prepare-sheet__details summary {
+  cursor: pointer;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  list-style: none;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--grey-card);
+  text-underline-offset: 6px;
+}
+.prepare-sheet__details summary::-webkit-details-marker {
+  display: none;
+}
+.prepare-sheet__details summary svg {
+  flex: none;
+}
+.prepare-sheet__details[open] summary svg {
+  transform: rotate(180deg);
+}
+.prepare-sheet__details summary:focus-visible {
+  outline: var(--stroke-crop) solid var(--focus);
+  outline-offset: 2px;
+}
+.prepare-sheet__footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  border-top: 1px solid var(--hairline);
+  padding-top: var(--space-3);
+}
+.prepare-sheet__facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.prepare-sheet__facts p {
+  margin: 0;
+}
+.prepare-sheet__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.prepare-sheet__footer > p {
+  margin: 0;
+}
+.prepare-sheet__error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.prepare-sheet__error .hd-mark {
+  flex: none;
+  margin-top: 3px;
+}
+
+.project-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.project-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 36px;
+}
+.project-card .title {
+  margin: 0;
+  font-size: 24px;
+}
+.project-card .hd-path {
+  overflow-wrap: anywhere;
+}
+.project-card__error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.project-card__error .hd-mark {
+  flex: none;
+  margin-top: 3px;
+}
+.project-card__stopped {
+  overflow-wrap: anywhere;
+}
+.catch-up-result {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.catch-up-result .hd-mark {
+  flex: none;
+  margin-top: 2px;
+}
+.project-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.project-card__confirm {
+  margin-top: var(--space-3);
+}
+.project-card__menu {
+  position: relative;
+}
+.project-card__list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--space-1));
+  z-index: 5;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1);
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-print);
+}
+.project-card__list button {
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  cursor: pointer;
+}
+.project-card__list button:hover {
+  background: var(--ground-sunken);
+}
+.project-card__list button:focus-visible {
+  outline: var(--stroke-crop) solid var(--focus);
+  outline-offset: -2px;
+}
+.project-card__coverage {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-muted);
+}
+
+/* The progress rows of a card: the mark, the step, its count and one time cell line up in columns. The count column shrinks and wraps before the label does; the time cell is the time taken of a finished step or the time left of the others. */
+.progress-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.progress-rows__left {
+  margin: 0;
+  text-align: left;
+}
+.progress-rows__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 16px max-content minmax(0, 1fr) max-content;
+  column-gap: var(--space-3);
+  row-gap: var(--space-2);
+}
+.progress-rows__row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
+}
+.progress-rows__row--waiting .progress-rows__label {
+  color: var(--ink-muted);
+}
+.progress-rows__mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+}
+.progress-rows__picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+.progress-rows__square {
+  display: block;
+  width: 10px;
+  height: 10px;
+  background: var(--safelight);
+}
+.progress-rows__label {
+  margin: 0;
+}
+.progress-rows__figure {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.progress-rows__count {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.progress-rows__time {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.progress-rows__note {
+  margin: 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--hairline);
+}
+.project-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+}
+.project-card__foot-text {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.project-card__stop {
+  margin-left: auto;
+}
+
+.home-empty {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  padding: var(--space-6) var(--space-7);
+}
+.home-empty__text {
+  position: relative;
+  z-index: 2;
+  width: min(42%, 420px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+.home-empty__text .display-l {
+  font-size: 64px;
+}
+.home-empty__strip {
+  position: absolute;
+  z-index: 1;
+  left: 47%;
+  top: 50%;
+  margin-top: -100px;
+  width: 960px;
+}
+.home-empty__strip .hd-strip__frames,
+.home-empty__strip .hd-strip__edge {
+  padding-left: var(--space-3);
+}
+.home-empty__strip .hd-strip__frames {
+  padding-bottom: 22px;
+} /* room for the frame numbers under the sprocket holes, as in the design system preview */
+.home-empty__strip .hd-strip {
+  width: 100%;
+}
+.home-empty__note {
+  position: absolute;
+  left: 290px;
+  bottom: -64px;
+}
+@media (max-width: 900px) {
+  .home-empty {
+    align-items: flex-start;
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .home-empty__text {
+    width: 100%;
+    max-width: 520px;
+  }
+  .home-empty__text .display-l {
+    font-size: 52px;
+  }
+  .home-empty__strip {
+    position: relative;
+    left: 0;
+    top: 0;
+    margin-top: var(--space-5);
+    margin-bottom: var(--space-7);
+    flex: none;
+  }
+}
+
+/* The Ask view. Tokens only. */
+.shell__view > .app-ask {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.app-ask[hidden] {
+  display: none;
+}
+/* The section is the full-width scroller, so its scroll bar sits at the window's edge; the centred column is inside it. */
+.app-ask {
+  padding: var(--space-5) var(--space-5) var(--space-7);
+}
+.app-ask__column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.app-ask__project {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.app-ask__project .hd-field {
+  width: auto;
+  min-width: 220px;
+  max-width: 360px;
+}
+.app-ask__name {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+.app-ask__hint {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.app-ask .hd-ask,
+.app-ask .hd-answer {
+  max-width: 720px;
+  width: 100%;
+}
+.app-ask .hd-ask input:disabled {
+  opacity: 0.5;
+}
+
+/* The Settings view: sections down the left, the open one on the right. Tokens only. */
+.shell__view > .app-settings {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.app-settings .app-settings__nav {
+  width: 168px;
+  flex: none;
+  overflow-y: auto;
+  background: var(--ground-sunken);
+  border-right: 1px solid var(--hairline);
+  padding: 16px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.app-settings .app-settings__navbtn {
+  background: none;
+  border: none;
+  color: var(--ink-muted);
+  text-align: left;
+  padding: 8px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  font-family: var(--font-sans);
+}
+.app-settings .app-settings__navbtn:hover {
+  background: var(--surface);
+}
+.app-settings .app-settings__navbtn[aria-current='page'] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: inset 2px 0 0 var(--ink);
+}
+.app-settings .app-settings__navbtn:focus-visible {
+  outline: var(--stroke-crop) solid var(--focus);
+  outline-offset: -2px;
+}
+.app-settings__content {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-5);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.app-settings__content > section {
+  max-width: 640px;
+}
+/* A section is a heading over groups. Each group is a stack of rows with one space between rows and a hairline above the next group. */
+.app-settings__heading {
+  margin: 0 0 var(--space-2);
+}
+.app-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5) 0;
+  border-top: var(--stroke-hairline) solid var(--hairline);
+}
+.app-group__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.app-group__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+/* Rows: the name on the left (with its help directly under it, muted), the control on the right. */
+.app-group .field {
+  display: grid;
+  grid-template-columns: minmax(96px, 180px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  max-width: none;
+  margin: 0;
+}
+.app-group .field > label {
+  margin: 0;
+}
+.app-group .field > :not(label) {
+  grid-column: 2;
+  min-width: 0;
+}
+.app-group .field > label + * {
+  grid-row: 1;
+}
+.app-group .field .hint {
+  margin-top: 0;
+}
+/* A button in the control column keeps its own width, as buttons do everywhere else. */
+.app-group .field > .hd-btn {
+  justify-self: start;
+}
+.app-group .app-setting {
+  margin: 0;
+}
+.app-group .app-range {
+  margin: 0;
+}
+.app-settings__subheading {
+  margin: var(--space-5) 0 var(--space-2);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.app-settings__error {
+  margin-bottom: var(--space-3);
+}
+.app-settings__lead {
+  margin: 0 0 var(--space-4);
+}
+.app-settings__list {
+  margin: 0;
+  padding-left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--ink-muted);
+  line-height: 1.5;
+}
+.app-setting {
+  margin-bottom: var(--space-5);
+}
+.app-setting__help {
+  max-width: 52ch;
+}
+.app-setting__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.app-setting__label {
+  font-size: 14px;
+  color: var(--ink);
+}
+.app-setting__help {
+  margin: var(--space-1) 0 0;
+  line-height: 1.5;
+}
+.app-theme {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.app-theme__choice[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+/* The unfilled part of a range: the hairline on the dark theme; on the light theme the muted ink, which is at least 3 to 1 against the accent fill (the hairline is 1.04 to 1). The bar's own range is always dark and keeps the hairline. */
+.app-range {
+  --fill: 0%;
+  --range-track: var(--hairline);
+  margin-bottom: var(--space-5);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.app-range > .hd-label {
+  flex: none;
+  min-width: 96px;
+  margin: 0;
+}
+:root[data-theme='light'] .app-range {
+  --range-track: var(--ink-muted);
+}
+.app-range__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 0 1 60%;
+  min-width: 0;
+}
+.app-range__value {
+  min-width: 48px;
+  text-align: right;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.app-range input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  height: 20px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.app-range input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--radius-s);
+  background: linear-gradient(to right, var(--safelight) var(--fill), var(--range-track) var(--fill));
+}
+.app-range input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  border: 0;
+}
+.app-range input[type='range']:focus-visible {
+  outline: var(--stroke-crop) solid var(--focus);
+  outline-offset: 2px;
+}
+.app-shortcuts {
+  border-collapse: collapse;
+}
+.app-shortcuts th {
+  text-align: left;
+  font-weight: 400;
+  padding: var(--space-2) var(--space-5) var(--space-2) 0;
+  color: var(--ink);
+}
+.app-shortcuts .hd-kbd {
+  border: 1px solid var(--grey-card);
+}
+.app-shortcuts td {
+  padding: var(--space-2) 0;
+}
+
+/* The audio check block: the before-you-start screen and Settings, Meetings. */
+.audio-check {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.audio-check__heading {
+  margin: 0;
+}
+.audio-check__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.audio-check__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.audio-check__row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 240px) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.audio-check__label {
+  min-width: 96px;
+  color: var(--ink);
+}
+.audio-check__result {
+  min-height: 20px;
+}
+.audio-check__error {
+  margin: 0;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.audio-check__error .hd-mark {
+  flex: none;
+  margin-top: 3px;
+}
+/* Three small blocks; green fills only the lit ones. */
+.audio-check__meter {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+.audio-check__block {
+  box-sizing: border-box;
+  width: 4px;
+  border-radius: var(--radius-s);
+  background: var(--hairline);
+}
+.audio-check__block:nth-child(1) {
+  height: 6px;
+}
+.audio-check__block:nth-child(2) {
+  height: 10px;
+}
+.audio-check__block:nth-child(3) {
+  height: 14px;
+}
+.audio-check__block.is-lit {
+  background: var(--safelight);
+}
+/* Settings groups: one heading, then rows (label left, control right), help directly under its label. */
+.app-setting__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.key-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: var(--space-2);
+  font-weight: 400;
+}
+.key-status .hd-mark {
+  flex: none;
+}
+.hd-infotip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.hd-infotip__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--ink-muted);
+  cursor: pointer;
+  border-radius: var(--radius-s);
+}
+.hd-infotip__btn:hover {
+  color: var(--ink);
+}
+.hd-infotip__btn:focus-visible {
+  outline: var(--stroke-crop) solid var(--focus);
+  outline-offset: 2px;
+}
+.hd-infotip__bubble {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  top: calc(100% + var(--space-2));
+  width: 280px;
+  max-width: 70vw;
+  padding: var(--space-3);
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: var(--stroke-hairline) solid var(--hairline);
+  border-radius: var(--radius-s);
+  box-shadow: var(--shadow-print);
+  line-height: 1.5;
+  visibility: hidden;
+  opacity: 0;
+}
+.hd-infotip:hover .hd-infotip__bubble,
+.hd-infotip:focus-within .hd-infotip__bubble {
+  visibility: visible;
+  opacity: 1;
+}

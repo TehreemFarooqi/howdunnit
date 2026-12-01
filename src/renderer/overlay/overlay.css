@@ -1,0 +1,467 @@
+/*
+ * The meeting bar's page. Classes only, apart from the two page roots. Every colour, space, radius and typeface comes from the
+ * tokens. The bar and the answer card paint their own see-through backgrounds from --bar-alpha and --card-alpha, which the page
+ * sets on .bar-root from the opacity setting; text, buttons and tags are never made see-through.
+ */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+/* The pointer never changes over the bar: no hand, no text cursor, no move cursor. One rule, on every element, over the shared design files. */
+/* Everything in the bar is inside .bar-root. */
+.bar-root,
+.bar-root *,
+.bar-root *::before,
+.bar-root *::after {
+  cursor: default !important;
+}
+
+/* As tall as its content: the page reports this height and main sizes the window to it. */
+.bar-root {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  /* One soft halo in the film colour for text on the bar, the heard row and the notes: it keeps the words apart from a busy or white page behind a see-through plate. */
+  --bar-text-shadow: 0 0 2px var(--film), 0 1px 3px var(--film);
+}
+.bar-top {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The bar's body is the drag region; every control inside it opts out. */
+.bar {
+  -webkit-app-region: drag;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: color-mix(in srgb, var(--film) calc(var(--bar-alpha) * 100%), transparent);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-m);
+  color: var(--ink);
+  text-shadow: var(--bar-text-shadow);
+  user-select: none;
+}
+/* Buttons draw their own fills and inks. */
+.bar .hd-btn,
+.bar-notes .hd-btn {
+  text-shadow: none;
+}
+.bar-nodrag {
+  -webkit-app-region: no-drag;
+}
+
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.bar-row__gap {
+  flex: 1 1 auto;
+}
+.bar-state {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* The two audio controls: the source's own button, and a small one on its right that opens the device menu. Off and unavailable are drawn crossed and quieter. */
+.bar-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.bar-source .bar-source__more {
+  width: 20px;
+  height: 32px;
+  border-color: transparent;
+  border-radius: var(--radius-s);
+}
+.bar-source .bar-source__more:hover {
+  border-color: var(--ink);
+}
+.bar-source__main[data-state='off'],
+.bar-source__main[data-state='unavailable'] {
+  color: var(--frame-ink);
+}
+.bar-source .hd-iconbtn:disabled {
+  color: var(--frame-ink);
+}
+.bar-elapsed {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--frame-ink);
+  white-space: nowrap;
+}
+.bar-answer {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.bar-btn {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  font-size: 13px;
+}
+.bar .hd-iconbtn {
+  width: 32px;
+  height: 32px;
+}
+
+/* The collapsed bar: one button the size of the window (main sets 132 by 44), on the same see-through film as the bar. */
+.bar-tile {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0 var(--space-3);
+  font: inherit;
+  background: color-mix(in srgb, var(--film) calc(var(--bar-alpha) * 100%), transparent);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-m);
+  color: var(--ink);
+}
+.bar-tile:focus-visible {
+  outline: var(--stroke-crop) solid var(--focus);
+  outline-offset: -4px;
+}
+
+/* Three small blocks; green fills only the lit ones. */
+.bar-level {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+.bar-level__block {
+  box-sizing: border-box;
+  width: 4px;
+  border-radius: var(--radius-s);
+  background: var(--hairline);
+}
+.bar-level__block:nth-child(1) {
+  height: 6px;
+}
+.bar-level__block:nth-child(2) {
+  height: 10px;
+}
+.bar-level__block:nth-child(3) {
+  height: 14px;
+}
+.bar-level__block.is-lit {
+  background: var(--safelight);
+}
+/* The listening dot: a steady green fill while audio is captured. No animation: it must not pull the eye from the call. */
+.bar-live {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--safelight);
+}
+
+.bar-ask {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.bar-ask .hd-label {
+  color: var(--frame-ink);
+}
+.bar .hd-ask input::placeholder {
+  color: var(--frame-ink);
+}
+.bar-ask__field {
+  flex: 1 1 auto;
+  max-width: none;
+  padding: 2px 2px 2px var(--space-4);
+}
+.bar-ask .bar-ask__field input {
+  height: 32px;
+  font-size: 14px;
+  user-select: text;
+}
+
+.bar-heard {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.bar-heard__lines {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.bar-heard__empty {
+  color: var(--frame-ink);
+}
+/* One line: the words sit right after the speaker when they fit; when they are too long they show their end, clipped at their left. */
+.bar-turn {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.bar-turn__who {
+  flex: none;
+  font-weight: 600;
+  color: var(--frame-ink);
+}
+.bar-turn__text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+.bar-turn__words {
+  flex: none;
+}
+.bar-turn.is-interim {
+  color: var(--frame-ink);
+}
+.bar-heard__lines.is-expanded .bar-turn {
+  align-items: flex-start;
+}
+.bar-heard__lines.is-expanded .bar-turn__text {
+  display: block;
+  overflow: visible;
+  white-space: normal;
+}
+.bar-heard__lines.is-expanded .bar-turn__words {
+  white-space: normal;
+}
+.bar-heard__expand.hd-iconbtn {
+  flex: none;
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+}
+.bar-heard__expand.is-open {
+  transform: rotate(180deg);
+}
+
+/* The small lines under the bar sit on the same see-through film, so they stay readable over a light window. */
+.bar-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  text-shadow: var(--bar-text-shadow);
+}
+.bar-note {
+  padding: 2px var(--space-3);
+  background: color-mix(in srgb, var(--film) calc(var(--bar-alpha) * 100%), transparent);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-s);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.bar-menu {
+  /* Lies over whatever is under the bar's right end; the page makes the window tall enough for it while it is open. */
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 1;
+  margin-top: var(--space-2);
+  box-sizing: border-box;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--film);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-m);
+  color: var(--ink);
+}
+.bar-menu--left {
+  right: auto;
+  left: var(--space-3);
+}
+.bar-menu__text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.bar-menu__text + .bar-menu__text {
+  color: var(--frame-ink);
+}
+.bar-menu__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bar-menu__choice {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: var(--radius-s);
+  overflow-wrap: anywhere;
+}
+.bar-menu__choice:hover {
+  background: var(--hairline);
+}
+.bar-menu__choice.is-current {
+  border-left-color: var(--safelight);
+  font-weight: 600;
+}
+.bar-menu__choice:focus-visible {
+  outline: var(--stroke-crop) solid var(--focus);
+  outline-offset: 1px;
+}
+.bar-menu .hd-label,
+.bar-menu .bar-range__value {
+  color: var(--frame-ink);
+}
+.bar-menu .hd-switch[aria-checked='false']::after {
+  background: var(--frame-ink);
+}
+.bar-menu__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.bar-menu__label {
+  flex: 1 1 auto;
+  font-size: 14px;
+}
+.bar-menu__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.bar-range {
+  --fill: 0%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.bar-range__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.bar-range__value {
+  min-width: 48px;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.bar-range__input {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 20px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+.bar-range__input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--radius-s);
+  background: linear-gradient(to right, var(--safelight) var(--fill), var(--hairline) var(--fill));
+}
+.bar-range__input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  border: 0;
+}
+.bar-range__input:focus-visible {
+  outline: var(--stroke-crop) solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The card scrolls inside itself when main limits the window's height. */
+.bar-card {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--film) calc(var(--card-alpha) * 100%), transparent);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-m);
+  color: var(--ink);
+  font-size: var(--answer-font-size, 13px);
+  user-select: text;
+}
+.bar-card .hd-answer {
+  max-width: none;
+  padding: 0 var(--space-5) 0 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.bar-card .hd-answer__a {
+  font-size: inherit;
+}
+/* Secondary text on the card uses the film's own ink: the page theme's muted ink is unreadable over a white page. */
+.bar-card .hd-answer__q,
+.bar-card .hd-label {
+  color: var(--frame-ink);
+}
+.bar-card__close.hd-iconbtn {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  width: 28px;
+  height: 28px;
+}
+.bar-card::-webkit-scrollbar {
+  width: 6px;
+}
+.bar-card::-webkit-scrollbar-thumb {
+  background: var(--hairline);
+  border-radius: var(--radius-s);
+}

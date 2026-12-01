@@ -1,0 +1,17 @@
+out/
+release/
+node_modules/
+package-lock.json
+resources/
+design-system/components/bundle.css
+src/renderer/common/design/tokens.css
+src/renderer/common/design/components.css
+scripts/sample/
+# Local folders that are not in the repository
+.claude/
+.superpowers/
+eval/
+# Markdown is hand-edited; Prettier does not touch it
+*.md
+# Third-party text that stays as published
+LICENSE

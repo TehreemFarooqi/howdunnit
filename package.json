@@ -1,0 +1,126 @@
+{
+  "name": "howdunnit",
+  "version": "0.1.0",
+  "description": "Meeting sidekick that answers questions about your project from its code, Git history and Claude Code sessions. Local-first, bring your own keys.",
+  "license": "MIT",
+  "private": true,
+  "author": {
+    "name": "howdunnit contributors"
+  },
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "design:tokens": "node scripts/design-tokens.mjs",
+    "build": "electron-vite build && node scripts/copy-grammars.mjs && node scripts/notices.mjs",
+    "start": "electron-vite preview",
+    "dist": "npm run build && electron-builder",
+    "setup": "node scripts/setup.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "sample": "node scripts/make-sample.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:built": "vitest run --config vitest.built.config.mts",
+    "test:e2e": "playwright test",
+    "check:licenses": "node scripts/check-licenses.mjs",
+    "design:icon": "electron scripts/build-icon.mjs",
+    "brain": "tsx src/main/brain/cli.ts"
+  },
+  "build": {
+    "appId": "dev.howdunnit.app",
+    "productName": "howdunnit",
+    "artifactName": "howdunnit-Setup-${version}.${ext}",
+    "files": [
+      "out/**",
+      "!out/THIRD_PARTY_NOTICES.txt",
+      "!out/main/testing/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/darwin/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/linux/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/x64/DirectML.dll",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/x64/dxcompiler.dll",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/x64/dxil.dll"
+    ],
+    "asarUnpack": [
+      "node_modules/onnxruntime-node/**"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/models",
+        "to": "models"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      },
+      {
+        "from": "out/THIRD_PARTY_NOTICES.txt",
+        "to": "THIRD_PARTY_NOTICES.txt"
+      }
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "4.0.99",
+    "@ai-sdk/google": "4.0.114",
+    "@ai-sdk/openai": "4.0.111",
+    "@ai-sdk/openai-compatible": "3.0.87",
+    "@anthropic-ai/sdk": "^1.4.0",
+    "@google/genai": "^2.32.0",
+    "@huggingface/tokenizers": "0.2.0",
+    "@secretlint/core": "^13.1.0",
+    "@secretlint/secretlint-rule-preset-recommend": "^13.1.0",
+    "ai": "7.0.165",
+    "onnxruntime-node": "1.30.0",
+    "openai": "^7.47.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "web-tree-sitter": "0.26.13",
+    "zod": "^4.6.7",
+    "zustand": "^5.0.16"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.0",
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "@vscode/tree-sitter-wasm": "0.3.1",
+    "electron": "^45.2.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "eslint": "^10.15.0",
+    "prettier": "3.10.1",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.73.0",
+    "vite": "^7.3.7",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=24.22.1 <25"
+  },
+  "allowScripts": {
+    "@google/genai": false,
+    "electron-winstaller": false,
+    "esbuild": false,
+    "onnxruntime-node": false,
+    "protobufjs": false
+  }
+}

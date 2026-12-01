@@ -1,0 +1,457 @@
+import type { CatchUpResult, IndexProgress, NotesStatus, ProjectInfo } from '../../../shared/types';
+import { plural } from '../../common/format';
+import { backgroundLine, progressView, type ProgressView } from './progress-rows';
+
+export type CardStatus =
+  | 'loading'
+  | 'ready'
+  | 'preparing'
+  | 'reading'
+  | 'stopped'
+  | 'folder-missing'
+  | 'out-of-date'
+  | 'not-finished'
+  | 'not-prepared'
+  | 'not-read'
+  | 'unavailable';
+
+export type FixKind = 'catch-up' | 'continue' | 'prepare' | 'read';
+
+/**
+ * What a fix does. The ones that need consent that has not been given open the prepare sheet; the card never writes consent itself.
+ * `continue` only carries on a build under consent that was already given, and `catch-up` is the one catch-up action (read again, then rewrite
+ * what went out of date under the consent already given).
+ */
+export const FIX_ACTION: Readonly<Record<FixKind, 'sheet' | 'build' | 'catch-up'>> = {
+  prepare: 'sheet',
+  read: 'sheet',
+  continue: 'build',
+  'catch-up': 'catch-up',
+};
+
+export interface CardMenu {
+  whatWasRead: boolean;
+  /** Always offered; main refuses with a fixed sentence while the project is being read or prepared. */
+  remove: boolean;
+}
+
+export interface CardView {
+  status: CardStatus;
+  statusText: string;
+  facts: string | null;
+  /** The rows of a read or a build before the project is ready, shown with data-testid="connect-progress". Null when nothing is running. */
+  progress: ProgressView | null;
+  /** The quiet line for a build still running after the project is ready, or null. */
+  background: string | null;
+  /** NotesStatus.blocked when it matters for the action shown. */
+  blocked: string | null;
+  /** Why the last prepare did not start (main stored it with reason 'not-started'); shown in a prepare state until the next action. Null otherwise. */
+  reason: string | null;
+  /** How the last run of a stopped card ended: the sentence main wrote, drawn under the facts line. `error` is decided from the reason code. Null on every card that is not stopped. */
+  stoppedLine: { text: string; error: boolean } | null;
+  /** Start meeting, for every project that has a finished index (active or not), or nothing. A project being read or prepared for the first time has none yet. */
+  start: 'start' | 'none';
+  startDisabled: boolean;
+  fix: null | { kind: FixKind; label: string; disabled: boolean };
+  /** The "Ask a question" link. */
+  ask: boolean;
+  askDisabled: boolean;
+  /** The display name of the AI provider when no answers key is usable and something on this card needs one; the card says so and disables what needs it. Null otherwise. */
+  keyMissing: string | null;
+  /** What is missing when `keyMissing` is set: a stored key, or a model. Null with it. */
+  keyNeeds: 'key' | 'model' | null;
+  /** Which Stop is offered: the one that ends the reading of the folder, the one that ends a running build (it keeps what was written), or none. */
+  stop: 'index' | 'build' | null;
+  menu: CardMenu;
+}
+
+const NO_MENU: CardMenu = { whatWasRead: false, remove: true };
+
+const TOPIC_KINDS = ['feature'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** `D Mon`, with the year added when it is not the current one. Written by hand: the short form of September differs between locales. */
+function dateText(ms: number, now: Date): string {
+  const d = new Date(ms);
+  const base = `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  return d.getFullYear() === now.getFullYear() ? base : `${base} ${d.getFullYear()}`;
+}
+
+/** The one sentence under the path: what the notes hold and when they were written, or what the index read. */
+export function factsLine(p: ProjectInfo, n: NotesStatus | null, now: Date = new Date()): string | null {
+  // Pages without an agreement on record (none, off, a record that cannot be read, or one that does not cover the history) are not project notes that answers can use: say only what was read.
+  if (n && n.notes.length > 0 && n.consent?.on === true) {
+    const topics = n.notes.filter((x) => TOPIC_KINDS.includes(x.kind)).length;
+    const newest = Math.max(...n.notes.map((x) => x.updatedAt));
+    const from = p.summary ? ` from ${plural(p.summary.codeFiles, 'file')}` : '';
+    return `${plural(topics, 'feature')}${from}. Project notes written ${dateText(newest, now)}.`;
+  }
+  if (p.summary) return `${plural(p.summary.codeFiles, 'file')} read.`;
+  return null;
+}
+
+/** The date part of the facts line ("13 Nov"), or null when the line has none. */
+export const builtDateOf = (facts: string | null): string | null =>
+  facts?.match(/Project notes written (.+)\.$/)?.[1] ?? null;
+
+const changedFiles = (n: number): string => plural(n, 'changed file');
+
+/** What the card remembers from the moment of the click: the last build result then. A status that still holds it is older than the click. */
+export interface CatchUpClick {
+  last: NotesStatus['last'];
+}
+
+/** True when the status is newer than the click: a build is running, or its last result is not the one the click saw. No click given means no guard. */
+const statusIsNew = (n: NotesStatus | null, click: CatchUpClick | undefined): boolean => {
+  if (n === null) return false;
+  if (click === undefined || n.running) return true;
+  return JSON.stringify(n.last) !== JSON.stringify(click.last);
+};
+
+const finishedWell = (n: NotesStatus): boolean =>
+  n.last !== null && (n.last.reason === 'finished' || n.last.reason === 'nothing-to-do');
+
+/**
+ * The one result line of a catch-up, from the result main built and the notes status now. Null before any catch-up. After a build was
+ * started the line says only what was read until a status newer than the click (`click`) has arrived, so the previous build's page count
+ * is never shown; the progress line shows while the build runs. The page count is what the build reports it stored.
+ */
+export function catchUpLine(
+  r: CatchUpResult | null,
+  n: NotesStatus | null,
+  builtDate: string | null,
+  click?: CatchUpClick,
+): string | null {
+  if (r === null || r.cancelled === true) return null;
+  const nothing = builtDate ? `Nothing changed since ${builtDate}.` : 'Nothing changed.';
+  if (r.blocked !== null) return `Read ${changedFiles(r.changedFiles)}. ${r.blocked}`;
+  if (r.off) return r.changedFiles === 0 ? nothing : `Read ${changedFiles(r.changedFiles)}. No pages were rewritten.`;
+  if (!r.started) return r.changedFiles === 0 ? nothing : `Read ${changedFiles(r.changedFiles)}.`;
+  const read = `Read ${changedFiles(r.changedFiles)}.`;
+  if (n === null || n.running || n.last === null || !statusIsNew(n, click)) return read;
+  const pages = `Rewrote ${plural(n.last.written, 'page')}`;
+  return `${read} ${pages}${finishedWell(n) ? '' : ' before it stopped'}.`;
+}
+
+/** The finished tick: only for a started catch-up whose new status is not running and whose build finished or had nothing to do. */
+export function catchUpTick(r: CatchUpResult | null, n: NotesStatus | null, click?: CatchUpClick): boolean {
+  if (r === null || !r.started || r.off || r.blocked !== null || n === null || n.running) return false;
+  return statusIsNew(n, click) && finishedWell(n);
+}
+
+function menuFor(p: ProjectInfo): CardMenu {
+  return {
+    whatWasRead: p.summary !== null,
+    remove: true,
+  };
+}
+
+/** Everything a card shows, from the project entry and its notes status. Pure: the card only draws this. */
+export const STATUS_UNAVAILABLE = "Howdunnit could not read this project's status. Restart Howdunnit to try again.";
+
+/** `statusFailed`: the notes status of this project failed to load on several polls in a row. `now` is epoch milliseconds, for the time left. */
+export function cardView(
+  p: ProjectInfo,
+  n: NotesStatus | null,
+  progress: IndexProgress | null,
+  statusFailed = false,
+  now: number = Date.now(),
+): CardView {
+  return withKeyRule(cardViewBase(p, n, progress, statusFailed, now), n);
+}
+
+/**
+ * No usable answers key: what needs one (Start meeting, Ask a question, the fix, whatever the sheet it opens) is disabled and the card says why
+ * in a short line (Home's banner names the provider). That line replaces the blocked sentence and a stored did-not-start reason, which would
+ * say the same thing or a stale one. Only when something on the card is disabled by it.
+ */
+function withKeyRule(v: CardView, n: NotesStatus | null): CardView {
+  if (n === null || !n.needsKey || (v.start === 'none' && v.fix === null && !v.ask)) return v;
+  return {
+    ...v,
+    keyMissing: n.keyProvider,
+    keyNeeds: n.needs,
+    blocked: null,
+    reason: null,
+    stoppedLine: null,
+    startDisabled: v.startDisabled || v.start === 'start',
+    askDisabled: v.ask,
+    fix: v.fix === null ? null : { ...v.fix, disabled: true },
+  };
+}
+
+/** The short red lines of a card that cannot work without an answers key or model; the sentence that names the provider is the banner on Home. */
+export const KEY_NEEDED_LINE = 'Needs an API key.';
+export const MODEL_NEEDED_LINE = 'Needs a model.';
+export const needsCardLine = (needs: 'key' | 'model'): string =>
+  needs === 'key' ? KEY_NEEDED_LINE : MODEL_NEEDED_LINE;
+
+/** The one sentence on Home (and on the Ask view) when no answers provider is usable. */
+export const needsBannerLine = (needs: 'key' | 'model', provider: string): string =>
+  needs === 'key'
+    ? `Add an API key for ${provider} to use your projects.`
+    : `Choose a model for ${provider} to use your projects.`;
+
+/** What the banner says is missing and for which provider, or null when it shows nothing. The flag is the same for every project, so any loaded status answers; statuses still loading (null) are skipped. */
+export function homeKeyBanner(
+  statuses: ReadonlyArray<NotesStatus | null>,
+): { needs: 'key' | 'model'; provider: string } | null {
+  const n = statuses.find((s) => s !== null && s.needs !== null);
+  return n && n.needs ? { needs: n.needs, provider: n.keyProvider } : null;
+}
+
+/**
+ * The stop reasons that are something went wrong or something is missing, so the line under a stopped card is an error. Decided from the
+ * code, never from the sentence. `consent` is one: a stopped card is drawn only under an agreement that is on, so the stop is seen there
+ * when the agreement no longer covers the history, and the user has to agree again. The others are an end the user chose or a limit that was set (a stop
+ * for a meeting, a change of provider, the project being read), and read as ordinary text.
+ */
+export const ERROR_STOP_REASONS: ReadonlySet<string> = new Set([
+  'error',
+  'key',
+  'no-tools',
+  'no-model',
+  'not-indexed',
+  'not-started',
+  'consent',
+]);
+
+/** The line under a stopped card's facts, or null when the run said nothing worth a line (the user stopped it: the word Stopped says it). */
+export function stoppedLine(last: NonNullable<NotesStatus['last']>): CardView['stoppedLine'] {
+  if (last.reason === 'cancelled' || !last.message) return null;
+  return { text: last.message, error: ERROR_STOP_REASONS.has(last.reason) };
+}
+
+/** The stored reason a prepare did not start, or null. */
+const notStartedReason = (n: NotesStatus): string | null =>
+  n.last?.reason === 'not-started' && n.last.message ? n.last.message : null;
+
+/** The project notes can be used, as main decides it (`NotesStatus.usable`), so Start meeting stays on its card while a later run adds to it. */
+const hasNotes = (n: NotesStatus | null): boolean => n?.usable === true;
+
+/**
+ * The facts line while progress rows are shown. A project with usable notes keeps it, because it says what a meeting would use right now.
+ * Otherwise it would hold only the file count, which the first progress row already carries, so it is left out.
+ */
+const factsDuringRun = (facts: string | null): string | null => (builtDateOf(facts) !== null ? facts : null);
+
+function cardViewBase(
+  p: ProjectInfo,
+  n: NotesStatus | null,
+  progress: IndexProgress | null,
+  statusFailed: boolean,
+  now: number,
+): CardView {
+  const base = {
+    facts: factsLine(p, n),
+    progress: null,
+    background: null,
+    blocked: null,
+    reason: null,
+    stoppedLine: null,
+    startDisabled: false,
+    fix: null,
+    ask: false,
+    askDisabled: false,
+    keyMissing: null,
+    keyNeeds: null,
+    stop: null,
+  };
+  if (!p.folderExists) {
+    return {
+      ...base,
+      status: 'folder-missing',
+      statusText: 'Folder not found',
+      facts: null,
+      start: 'none',
+      menu: NO_MENU,
+    };
+  }
+  // A running build wins over a reading flag from an older list: the list and the status are read in separate calls.
+  if (p.indexing && n?.running !== true) {
+    return {
+      ...base,
+      status: 'reading',
+      statusText: 'Reading the project',
+      progress: progressView(p, n, progress, now),
+      // The rows carry the file count, so a line of only that is left out; the line about usable notes stays (see factsDuringRun).
+      facts: factsDuringRun(base.facts),
+      // A meeting has nothing to use until notes exist: a first read has no Start meeting. A later read of a project with notes keeps it, disabled.
+      start: hasNotes(n) ? 'start' : 'none',
+      startDisabled: true,
+      stop: 'index',
+      menu: NO_MENU,
+    };
+  }
+  if (n === null && statusFailed) {
+    return {
+      ...base,
+      status: 'unavailable',
+      statusText: 'Not available',
+      blocked: STATUS_UNAVAILABLE,
+      start: 'none',
+      menu: { ...NO_MENU, whatWasRead: p.summary !== null },
+    };
+  }
+  if (n === null) return { ...base, status: 'loading', statusText: '', start: 'none', menu: NO_MENU };
+  const menu = menuFor(p);
+  if (n.running && n.progress?.ready === true && n.notes.length > 0) {
+    // The system page is stored: the project is ready while the rest of the history keeps being read.
+    return {
+      ...base,
+      status: 'ready',
+      statusText: 'Ready',
+      background: backgroundLine(n),
+      start: 'start',
+      ask: true,
+      stop: 'build',
+      menu,
+    };
+  }
+  if (n.running) {
+    return {
+      ...base,
+      status: 'preparing',
+      statusText: 'Preparing',
+      progress: progressView(p, n, null, now),
+      facts: factsDuringRun(base.facts),
+      start: hasNotes(n) ? 'start' : 'none',
+      startDisabled: true,
+      stop: 'build',
+      menu,
+    };
+  }
+  if (!p.indexed) {
+    return {
+      ...base,
+      status: 'not-read',
+      statusText: p.hasIndexFile ? 'Reading did not finish' : 'Not read yet',
+      reason: notStartedReason(n),
+      start: 'none',
+      // Interim label: the action is completed by the prepare sheet.
+      fix: { kind: 'read', label: 'Prepare project', disabled: false },
+      menu,
+    };
+  }
+  const blocked = n.blocked;
+  const fix = (kind: Exclude<FixKind, 'read'>, label: string): NonNullable<CardView['fix']> => ({
+    kind,
+    label,
+    disabled: blocked !== null,
+  });
+  // Asking and Start meeting only where the project notes can be used (main's rule, `usable`): the agreement is on and a page exists.
+  const common = { ...base, start: n.usable ? ('start' as const) : ('none' as const), ask: n.usable, blocked, menu };
+  // No usable agreement on record (never given, off, unreadable, or one that does not cover the history), with pages or without: read, not prepared. The sheet is the way in.
+  if (n.consent?.on !== true)
+    return {
+      ...common,
+      reason: notStartedReason(n),
+      status: 'not-prepared',
+      statusText: 'Not prepared',
+      fix: fix('prepare', 'Prepare project'),
+    };
+  if (n.last && n.last.reason !== 'finished' && n.last.reason !== 'nothing-to-do') {
+    return {
+      ...common,
+      status: 'stopped',
+      statusText: 'Stopped',
+      stoppedLine: stoppedLine(n.last),
+      fix: fix('continue', 'Continue preparing'),
+    };
+  }
+  if (n.notes.length === 0) {
+    // Consent is on but there are no notes (deleted, never written, or lost): not Ready. The build starts with the consent already given.
+    const read = p.summary ? `${plural(p.summary.codeFiles, 'file')} read. ` : '';
+    return {
+      ...common,
+      status: 'not-prepared',
+      statusText: 'Not prepared',
+      facts: `${read}No project notes yet.`,
+      fix: fix('continue', 'Prepare project'),
+    };
+  }
+  if (n.notes.some((x) => x.status === 'stale')) {
+    return { ...common, status: 'out-of-date', statusText: 'Out of date', fix: fix('catch-up', 'Catch up on changes') };
+  }
+  // Pages missing, no page stale and no stop record: a build that was cut off (a crash, a closed app). It is not out of date; it was never finished.
+  if (n.missing > 0)
+    return {
+      ...common,
+      status: 'not-finished',
+      statusText: 'Not finished',
+      fix: fix('continue', 'Continue preparing'),
+    };
+  return { ...common, status: 'ready', statusText: 'Ready', fix: fix('catch-up', 'Catch up on changes') };
+}
+
+export type StopKind = 'index' | 'build';
+
+/** The two calls a Stop can make: the build stop and the read stop. */
+export interface StopApi {
+  notesStop(id: string): Promise<unknown>;
+  projectIndexCancel(id: string): Promise<unknown>;
+}
+
+/** The call a Stop makes. It is its own call: it does not go through the card's shared action runner. */
+export function stopCall(kind: StopKind, id: string, api: StopApi): Promise<unknown> {
+  return kind === 'build' ? api.notesStop(id) : api.projectIndexCancel(id);
+}
+
+export interface StopButtonView {
+  label: string;
+  ariaLabel: string;
+  disabled: boolean;
+}
+
+/** What Stop shows: the word Stop with an accessible name that says what it stops, or, once pressed, a disabled Stopping. */
+export function stopButton(kind: StopKind, projectName: string, pressed: boolean): StopButtonView {
+  if (pressed) return { label: 'Stopping…', ariaLabel: 'Stopping', disabled: true };
+  return {
+    label: 'Stop',
+    ariaLabel: kind === 'index' ? `Stop reading ${projectName}` : `Stop preparing ${projectName}`,
+    disabled: false,
+  };
+}
+
+/**
+ * What the card's status region announces: the status word, then the catch-up result or the reason line. The progress line is left out
+ * on purpose: it changes every second and would be read out each time.
+ */
+export function liveText(
+  view: Pick<CardView, 'statusText' | 'reason'> & { stoppedLine?: CardView['stoppedLine'] },
+  catchUpText: string | null,
+): string {
+  const extra = catchUpText ?? view.reason ?? view.stoppedLine?.text ?? null;
+  if (!extra) return view.statusText;
+  if (!view.statusText) return extra;
+  return `${view.statusText}${view.statusText.endsWith('.') ? '' : '.'} ${extra}`;
+}
+
+/** What a card's Start meeting does: it asks the page to open the before-you-start screen, with the project's id and name and nothing else. */
+export function startMeetingFromCard(
+  project: { id: string; name: string },
+  open: (projectId: string, projectName: string) => void,
+): void {
+  open(project.id, project.name);
+}
+
+export type ConfirmState = 'idle' | 'remove';
+export type ConfirmAction = { type: 'ask-remove' } | { type: 'keep' } | { type: 'escape' };
+
+/** Which destructive step the card is asking about. A new question replaces the old one; Keep and Escape go back to idle. */
+export function confirmReducer(_state: ConfirmState, action: ConfirmAction): ConfirmState {
+  switch (action.type) {
+    case 'ask-remove':
+      return 'remove';
+    case 'keep':
+    case 'escape':
+      return 'idle';
+  }
+}
+
+/** What Escape closes, innermost first. Each one hands focus back to the menu button. */
+export function escapeTarget(open: { confirm: ConfirmState; menu: boolean }): 'confirm' | 'menu' | null {
+  if (open.confirm !== 'idle') return 'confirm';
+  if (open.menu) return 'menu';
+  return null;
+}

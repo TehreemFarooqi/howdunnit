@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and first impressions
+    url: https://github.com/TehreemFarooqi/howdunnit/discussions
+    about: Ask a question or tell us how it went in Discussions, not as an issue.
+  - name: Report a security vulnerability
+    url: https://github.com/TehreemFarooqi/howdunnit/security/advisories/new
+    about: Report security problems privately, not as a public issue.

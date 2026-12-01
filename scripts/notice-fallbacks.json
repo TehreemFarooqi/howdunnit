@@ -1,0 +1,39 @@
+[
+  {
+    "name": "@ai-sdk/provider-utils",
+    "version": "5.0.76",
+    "license": "Apache-2.0",
+    "reason": "Ships no licence file; package.json declares Apache-2.0.",
+    "approved": "2026-11-09"
+  },
+  {
+    "name": "data-uri-to-buffer",
+    "version": "4.0.1",
+    "license": "MIT",
+    "reason": "Ships no licence file; package.json declares MIT.",
+    "approved": "2026-11-09"
+  },
+  {
+    "name": "standardwebhooks",
+    "version": "1.0.0",
+    "license": "MIT",
+    "reason": "Ships no licence file; package.json declares MIT.",
+    "approved": "2026-11-09"
+  },
+  {
+    "name": "onnxruntime-common",
+    "version": "1.30.0",
+    "license": "MIT",
+    "holder": "Microsoft Corporation",
+    "reason": "Ships no licence file; package.json declares MIT. The upstream repository (microsoft/onnxruntime) is MIT licensed, copyright Microsoft Corporation.",
+    "approved": "2026-11-13"
+  },
+  {
+    "name": "onnxruntime-node",
+    "version": "1.30.0",
+    "license": "MIT",
+    "holder": "Microsoft Corporation",
+    "reason": "Ships no licence file; package.json declares MIT. The upstream repository (microsoft/onnxruntime) is MIT licensed, copyright Microsoft Corporation.",
+    "approved": "2026-11-13"
+  }
+]

@@ -1,0 +1,55 @@
+import type { BarWatch } from '../windows/open-overlay';
+import { setMaxRetries } from './config/provider-context';
+import { MeetingService } from './meeting/meeting';
+import { barWatchFor, overlayGoneFor, realMeetingDeps, type MeetingOverrides } from './meeting/meeting-wiring';
+import { NotesService } from './notes/notes';
+import { realNotesDeps, type NotesOverrides } from './notes/notes-wiring';
+
+// The one instance of each long-lived service of the main process. The ipc files, the bootstrap and the shortcuts take them from here, so
+// no ipc file imports another. The wiring files get these as functions and never import this file, so the imports have no cycle.
+
+export { askTracker } from './ask/ask-tracker';
+
+/**
+ * What the end-to-end test build may put in place of real dependencies (src/main/test-loader.ts hands it to `configureServices`). The app
+ * gives none, and an unset field means the real thing.
+ */
+export interface ServiceOverrides extends MeetingOverrides, NotesOverrides {
+  /** Stands in for the folder dialog whenever it returns a folder. */
+  pickFolder?: () => string | null;
+}
+
+let overrides: Readonly<ServiceOverrides> = {};
+let meeting: MeetingService | null = null;
+let notes: NotesService | null = null;
+
+/** Takes the overrides. Called at most once, before the services are built and before IPC is registered. */
+export function configureServices(o: ServiceOverrides): void {
+  if (meeting || notes) throw new Error('The services are built already: configure them before first use.');
+  overrides = { ...o };
+  setMaxRetries(o.maxRetries);
+}
+
+/** The overrides the services were configured with, for the IPC registrations that build real dependencies of their own. */
+export function serviceOverrides(): Readonly<ServiceOverrides> {
+  return overrides;
+}
+
+/** Built on first use; nothing touches Electron until a meeting is started. */
+export function getMeeting(): MeetingService {
+  meeting ??= new MeetingService(realMeetingDeps({ meeting: getMeeting, notes: getNotes }, overrides));
+  return meeting;
+}
+
+export function getNotes(): NotesService {
+  notes ??= new NotesService(realNotesDeps({ meeting: getMeeting }, overrides));
+  return notes;
+}
+
+/** What the bar's start limit asks of the meeting (see open-overlay.ts). */
+export const barWatch: BarWatch = barWatchFor(getMeeting);
+
+/** The bar is gone (closed, crashed, navigated, or closed by an end): drop the note, then end any meeting still on. */
+export function overlayGone(): void {
+  overlayGoneFor(getMeeting());
+}

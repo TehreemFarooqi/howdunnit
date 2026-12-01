@@ -1,0 +1,218 @@
+/* App-wide base styles and the small controls later slices build on. Every colour, space and radius comes from tokens.css. */
+html,
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+::selection {
+  background: var(--safelight);
+  color: var(--on-safelight);
+}
+
+.hd-field {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 var(--space-3);
+  background: var(--ground-sunken);
+  border: 1px solid var(--grey-card);
+  border-radius: var(--radius-s);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+}
+textarea.hd-field {
+  height: auto;
+  padding: var(--space-2) var(--space-3);
+}
+.hd-muted {
+  color: var(--ink-muted);
+}
+.hd-field::placeholder {
+  color: var(--ink-muted);
+}
+
+.hd-switch {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  padding: 0;
+  background: var(--ground-sunken);
+  border: 1px solid var(--grey-card);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+/* A switch that ignores a press is drawn as one: dimmed, with the not-allowed cursor. Every switch that ignores a press carries disabled or aria-disabled. */
+.hd-switch:disabled,
+.hd-switch[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.hd-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-muted);
+  transition: transform 0.15s;
+}
+.hd-switch[aria-checked='true'] {
+  background: var(--safelight);
+  border-color: var(--safelight);
+}
+.hd-switch[aria-checked='true']::after {
+  background: var(--on-safelight);
+  transform: translateX(20px);
+}
+
+.hd-card {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-m);
+  padding: var(--space-5);
+}
+
+.hd-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--grey-card);
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+  cursor: pointer;
+}
+.hd-iconbtn:hover {
+  border-color: var(--ink);
+}
+
+.hd-kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  color: var(--ink);
+}
+
+/* This app's rule: a primary button that cannot be pressed is outlined, never a dimmer green. No fill (a fill darker than a dark card reads as a hole), muted words and a grey edge, at full opacity so the label stays readable (muted ink straight on --ground, --surface and --ground-sunken reaches 4.5 to 1 in both themes, tests/e2e/interface.spec.ts). The generated components.css only lowers opacity, which leaves it green. Secondary and link buttons keep that dimming. */
+.hd-btn--primary[disabled],
+.hd-btn--primary[aria-disabled='true'],
+.hd-btn--primary[disabled]:hover,
+.hd-btn--primary[aria-disabled='true']:hover {
+  background: transparent;
+  border-color: var(--grey-card);
+  color: var(--ink-muted);
+  opacity: 1;
+  filter: none;
+  cursor: not-allowed;
+}
+
+/* This app's colour rule, which replaces the design system's where they differ: green (--safelight) is the accent, and red (--marker) is for error messages (this class and the cross) and for the empty Home's illustration pieces in components.css. Nothing else. */
+/* The words are the red mixed with a little ink so they reach 4.5 to 1 on every ground in both themes (64% red is the most that does, tests/e2e/interface.spec.ts); the cross beside them stays the pure red. */
+.hd-error {
+  color: color-mix(in srgb, var(--marker) 64%, var(--ink));
+  font-weight: 600;
+}
+
+/* The focus ring is the accent in both themes. A green ring alone cannot be seen on the light grounds (1.2 to 1.5), so there it has a dark ink edge, drawn below. */
+:root {
+  --focus: var(--safelight);
+}
+
+.hd-field:focus-visible,
+.hd-switch:focus-visible,
+.hd-iconbtn:focus-visible {
+  outline: var(--stroke-crop) solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* Light theme: an ink band fills the gap between the control and the accent ring (the gap is the ring's outline-offset). Each selector here has an outline in components.css, base.css, app.css or overlay.css; a test keeps the lists in step. Dark theme: the plain accent ring. */
+:root[data-theme='light'] .hd-btn:focus-visible,
+:root[data-theme='light'] .hd-focus:focus-visible,
+:root[data-theme='light'] .hd-tag:focus-visible,
+:root[data-theme='light'] .hd-ask:focus-within,
+:root[data-theme='light'] .hd-field:focus-visible,
+:root[data-theme='light'] .hd-switch:focus-visible,
+:root[data-theme='light'] .hd-iconbtn:focus-visible {
+  box-shadow: 0 0 0 3px var(--ink);
+}
+:root[data-theme='light'] .app-header__home:focus-visible,
+:root[data-theme='light'] .prepare-sheet__body:focus-visible,
+:root[data-theme='light'] .prepare-sheet__details summary:focus-visible,
+:root[data-theme='light'] .app-range input[type='range']:focus-visible,
+:root[data-theme='light'] .hd-infotip__btn:focus-visible,
+:root[data-theme='light'] .bar-range__input:focus-visible {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+:root[data-theme='light'] .bar-tile:focus-visible,
+:root[data-theme='light'] .bar-menu__choice:focus-visible {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+/* These two rings sit inside the control (outline-offset: -2px), so the ink edge is drawn just inside the ring. */
+:root[data-theme='light'] .project-card__list button:focus-visible,
+:root[data-theme='light'] .app-settings .app-settings__navbtn:focus-visible {
+  box-shadow: inset 0 0 0 3px var(--ink);
+}
+/* A control that draws its own state with a shadow keeps it while it has focus: the focus rule above would replace it, so these carry both (the control's own is the second). */
+:root[data-theme='light'] .app-theme__choice[aria-pressed='true']:focus-visible {
+  box-shadow:
+    0 0 0 3px var(--ink),
+    inset 0 0 0 2px var(--ink);
+}
+:root[data-theme='light'] .app-settings .app-settings__navbtn[aria-current='page']:focus-visible {
+  box-shadow:
+    inset 0 0 0 3px var(--ink),
+    inset 2px 0 0 var(--ink);
+}
+
+/* Links keep their ink; the line under one on hover is the accent, not the design system's red. */
+.hd-btn--link:hover {
+  text-decoration-color: var(--safelight);
+}
+/* On the light theme the accent line is fainter than the resting grey one (1.2 to 1.6 to 1), so there it is the ink. */
+:root[data-theme='light'] .hd-btn--link:hover {
+  text-decoration-color: var(--ink);
+}
+
+/* A tick is a green badge (the accent as a fill, the dark ink that sits on green as the stroke), a cross is red and goes with an error. */
+.hd-mark path {
+  fill: none;
+  stroke-width: 2.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.hd-mark--lg path {
+  stroke-width: var(--stroke-marker);
+}
+.hd-mark--tick rect {
+  fill: var(--safelight);
+  stroke: none;
+}
+.hd-mark--tick path {
+  stroke: var(--on-safelight);
+}
+.hd-mark--cross path {
+  stroke: var(--marker);
+}
+
+/* Present for assistive technology, not drawn. */
+.hd-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

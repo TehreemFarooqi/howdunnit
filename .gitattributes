@@ -1,0 +1,10 @@
+* text=auto eol=lf
+
+# Binaries, models, fonts and fixtures are kept byte-exact.
+*.png binary
+*.ico binary
+*.ttf binary
+*.onnx binary
+resources/models/** -text
+src/renderer/common/design/fonts/** -text
+build/icon.* -text

@@ -1,0 +1,128 @@
+.ask-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--ink);
+  font-size: 13px;
+}
+.ask-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ask-bar {
+  width: 100%;
+}
+.hd-answer .ask-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.hd-answer .ask-body code {
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  padding: 1px 4px;
+  border-radius: var(--radius-s);
+}
+/* Lists in an answer. The markers are the ink colour; the container keeps pre-wrap, so the renderer writes no newline between items. */
+.hd-answer .ask-body .md-list {
+  margin: 0;
+  padding-left: var(--space-5);
+  white-space: normal;
+}
+.hd-answer .ask-body .md-list > li {
+  padding-left: var(--space-1);
+}
+.hd-answer .ask-body .md-list > li::marker {
+  color: var(--ink);
+}
+.ask-notfound {
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--ink);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.hd-answer .ask-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: 14px;
+}
+.hd-answer .ask-error .hd-mark {
+  flex: none;
+  margin-top: 2px;
+}
+/* Sources: a small label and a plain list of lines under the answer. This app's rule replaces the design system's source tag here, as the colour rule does elsewhere. */
+.ask-sources__label {
+  padding-top: var(--space-3);
+}
+.ask-sources {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1) 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.ask-sources > li {
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+/* A file link is the design system's text link at the list's own size and height. */
+.ask-source-link {
+  min-height: 0;
+  padding: 0;
+  justify-content: flex-start;
+  font-size: inherit;
+  font-weight: 400;
+  line-height: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.ask-source-error {
+  padding-top: var(--space-1);
+  font-size: 12px;
+}
+.ask-copy-actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+/* The global input rules in app.css load first and tie on specificity: the bar's own ring is the one focus indicator. */
+.hd-ask input,
+.hd-ask input:focus-visible {
+  padding: 0;
+  width: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  outline: 0;
+  box-shadow: none;
+}
+/* .hd-btn--sm comes after .hd-btn--link in the component styles and would indent a link button. */
+.hd-btn--link.hd-btn--sm {
+  padding: 0 var(--space-1);
+}
+.ask-actions > .hd-btn--link:first-child,
+.ask-copy-actions > .hd-btn--link:first-child,
+.app-ask__back {
+  margin-left: calc(-1 * var(--space-1));
+}
+/* Success: the green tick and a sentence in the normal ink, the counterpart of an error's cross. */
+.hd-success {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink);
+}
+.hd-success .hd-mark {
+  flex: none;
+}
+.ask-copy-button {
+  min-width: 40px;
+  justify-content: center;
+}

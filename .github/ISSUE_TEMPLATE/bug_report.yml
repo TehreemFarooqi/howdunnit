@@ -1,0 +1,90 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Don't paste API keys, transcripts or private code: remove them first.
+        Security problems: use private vulnerability reporting (see SECURITY.md) instead of opening an issue.
+  - type: input
+    id: version
+    attributes:
+      label: Howdunnit version
+      description: Shown in Settings, About, and as `version` in package.json.
+      placeholder: e.g. 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and edition
+      placeholder: e.g. Windows 11 Home 24H2
+    validations:
+      required: true
+  - type: dropdown
+    id: cpu
+    attributes:
+      label: CPU
+      description: Howdunnit 0.1.0 is built for x64 only. Tell us if yours is something else.
+      options:
+        - x64 (Intel or AMD)
+        - arm64
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How it was installed
+      options:
+        - '`npm run setup` from a tag'
+        - '`npm run dev`'
+        - Something else (say how below)
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Answer provider and model
+      placeholder: e.g. Anthropic, claude-sonnet-5-5
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it happened
+      options:
+        - A typed question
+        - In a meeting
+        - Setting up or preparing a project
+        - Somewhere else
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: What did you see? Add the message the app or the terminal showed, with keys and private text removed.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I removed private code, transcripts, keys and project names.
+          required: true

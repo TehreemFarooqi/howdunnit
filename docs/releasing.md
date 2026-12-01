@@ -1,0 +1,23 @@
+# Releasing
+
+Users build and install Howdunnit from a release tag with `npm run setup`, so the installer is made on their own PC and is unsigned. The release workflow checks the tagged commit, packs the installer once to prove it still packs, and creates a draft GitHub release. It never publishes.
+
+Versions follow semantic versioning. A version with a hyphen, such as `0.2.0-beta.1`, is marked a prerelease.
+
+## Steps
+
+1. **Write the release notes.** In [CHANGELOG.md](../CHANGELOG.md), add a section headed `## [x.y.z] - YYYY-MM-DD · Title`, dated for the release. Describe what users will notice and the limitations that affect them. The draft release takes its title and notes from this section, and the workflow fails without it.
+2. **Set the version.** `npm version x.y.z --no-git-tag-version` updates `package.json` and `package-lock.json` without a commit or tag.
+3. **Pass the local gate** on the Node in `.nvmrc`:
+   ```powershell
+   npm run typecheck && npm run lint && npm run format:check && npm test && npm run build && npm run test:built
+   npm run check:licenses
+   ```
+   Then run `npm run test:e2e` with `HOWDUNNIT_REQUIRE_KEYSTORE=1` set, as CI does, so a missing key store fails the run instead of skipping tests.
+4. **Merge to `main` and check CI** on that exact commit. If the push skipped CI, run the CI workflow by hand on `main`.
+5. **Tag the commit and push the tag**, for example `git tag v0.1.0 && git push origin v0.1.0`. The workflow refuses a tag that is not `v` plus the `package.json` version, and a tagged commit that is not on `main`.
+6. **Let the release workflow run** (`.github/workflows/release.yml`). On a clean Windows runner it reruns the checks of the CI Windows job, `npm audit` and the end-to-end tests among them, packs the installer, checks the packed app's contents with `scripts/check-package.mjs`, and creates the draft release.
+7. **Verify the release** with [the manual checks](manual-checks.md) on a clean Windows account or VM, and record the results.
+8. **Publish the draft** on GitHub once the checks pass. If something fails, fix it on `main` and cut a new version. Never move a tag that has been pushed; if the draft's notes are wrong, fix the changelog heading and tag a new version.
+
+For the first public release, also check that the install and issue links work for a visitor, the images in the README load, and private vulnerability reporting is turned on for the repository.

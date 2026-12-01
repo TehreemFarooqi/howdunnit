@@ -1,0 +1,44 @@
+// The one registry of LLM providers. Every union, list and table about providers elsewhere is derived from here.
+import { anthropicSpec } from './provider-specs/anthropic';
+import { openaiSpec } from './provider-specs/openai';
+import { geminiSpec } from './provider-specs/gemini';
+import { ollamaSpec } from './provider-specs/ollama';
+import { openaiCompatibleSpec } from './provider-specs/openai-compatible';
+import type { HostedSpec, ProviderSpec } from './provider-specs/types';
+
+/** Every provider the app can send a model call to, in the order the settings list them. */
+export const PROVIDER_SPECS = [
+  anthropicSpec,
+  openaiSpec,
+  geminiSpec,
+  ollamaSpec,
+  openaiCompatibleSpec,
+] as const satisfies readonly ProviderSpec[];
+
+export type ProviderId = (typeof PROVIDER_SPECS)[number]['id'];
+/** The hosted providers: a fixed host and a key, no address the user types. */
+export type CloudProviderId = Extract<(typeof PROVIDER_SPECS)[number], { kind: 'hosted' }>['id'];
+/** Providers whose destination is an address the user types. */
+export type CustomAddressProviderId = Extract<(typeof PROVIDER_SPECS)[number], { kind: 'address' }>['id'];
+
+/** The provider a fresh install answers with. Its answer model is the default model. */
+export const DEFAULT_PROVIDER: CloudProviderId = anthropicSpec.id;
+
+export const PROVIDER_IDS: readonly ProviderId[] = PROVIDER_SPECS.map((s) => s.id);
+export const CLOUD_PROVIDER_IDS: readonly CloudProviderId[] = PROVIDER_SPECS.flatMap((s) =>
+  s.kind === 'hosted' ? [s.id] : [],
+);
+
+/** The spec of a provider id, or undefined for a string that is not one (a test double's id, for instance). */
+export function specOf(id: string): ProviderSpec | undefined {
+  return (PROVIDER_SPECS as readonly ProviderSpec[]).find((s) => s.id === id);
+}
+
+export function hostedSpec(id: CloudProviderId): HostedSpec {
+  const spec = specOf(id);
+  if (spec?.kind !== 'hosted') throw new Error(`not a hosted provider: ${id}`);
+  return spec;
+}
+
+export const isProviderId = (id: string): id is ProviderId => specOf(id) !== undefined;
+export const isCloudProviderId = (id: string): id is CloudProviderId => specOf(id)?.kind === 'hosted';

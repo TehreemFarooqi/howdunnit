@@ -1,0 +1,158 @@
+import type { LlmEvent, LlmRequest, ModelInfo, StreamEnd, VerifyResult } from '../../../shared/types';
+import { ollamaUrls } from '../../../shared/provider-endpoints';
+import { ollamaSpec } from '../../../shared/provider-specs/ollama';
+import { logListFailure, logListStatus } from './verify-http';
+import {
+  ConnectionClosedError,
+  joinSystem,
+  messagesWithEvidence,
+  STREAM_ENDED_EARLY,
+  type LlmProvider,
+  type ProviderContext,
+} from './provider';
+
+export const OLLAMA_ERROR_RECORD = 'Ollama stopped with an error';
+export const OLLAMA_BAD_RECORD = 'Ollama sent a record that is not JSON';
+export const OLLAMA_READ_FAILED = 'The connection to Ollama closed before the answer was complete';
+
+/**
+ * How an Ollama answer ended, from the `done_reason` of its final record: `stop` is normal, `length` the token limit. A server too old to
+ * send a reason (the field is absent) ended on its final record and has nothing more to say, so that is normal. Any other value (`load`, `unload`, one added later) is `length`.
+ */
+export function ollamaEnd(doneReason: unknown): StreamEnd {
+  if (doneReason === undefined || doneReason === 'stop') return 'complete';
+  return 'length';
+}
+
+// Local Ollama server — no API key, fully offline. Streams NDJSON from /api/chat.
+
+/** The server address for Ollama's own API, without a trailing slash or a /v1 the user may have typed. The context carries the default when none is set. */
+const serverUrl = (ctx: { baseURL?: string }): string => ollamaUrls(ctx.baseURL ?? '').native;
+
+export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
+  id: ollamaSpec.id,
+  displayName: ollamaSpec.displayName,
+  needsApiKey: false,
+  capabilities: {
+    nativeCitations: false,
+    promptCaching: false,
+    streaming: true,
+    toolUse: 'per-model',
+    strictTools: false,
+    cachedAgentSteps: false,
+    storeOptOut: false,
+  },
+
+  async listModels(ctx): Promise<ModelInfo[]> {
+    try {
+      const res = await fetch(`${serverUrl(ctx)}/api/tags`);
+      if (!res.ok) {
+        logListStatus(ollamaSpec.id, res.status);
+        return [];
+      }
+      const body = (await res.json().catch(() => null)) as { models?: { name: string }[] } | null;
+      if (!body) {
+        console.warn('[models] ollama list unreadable');
+        return [];
+      }
+      return (body.models ?? []).map((m) => ({ id: m.name }));
+    } catch (err) {
+      logListFailure(ollamaSpec.id, err);
+      return [];
+    }
+  },
+
+  async verify(ctx): Promise<VerifyResult> {
+    const url = serverUrl(ctx);
+    try {
+      const res = await fetch(`${url}/api/version`);
+      if (!res.ok) return { ok: false, message: `Ollama responded HTTP ${res.status}` };
+      const body = (await res.json()) as { version?: string };
+      return { ok: true, message: `Ollama ${body.version ?? ''} at ${url}` };
+    } catch {
+      return {
+        ok: false,
+        message: `Cannot reach Ollama at ${url}. Is it running? Install: https://ollama.com — then \`ollama pull llama3.2\`.`,
+      };
+    }
+  },
+
+  async *stream(req: LlmRequest, ctx: ProviderContext): AsyncIterable<LlmEvent> {
+    const url = serverUrl(ctx);
+    const res = await fetch(`${url}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal: ctx.signal,
+      body: JSON.stringify({
+        model: req.model,
+        stream: true,
+        messages: [{ role: 'system', content: joinSystem(req) }, ...messagesWithEvidence(req)],
+        options: {
+          num_predict: req.maxTokens,
+        },
+      }),
+    });
+    if (!res.ok || !res.body) {
+      throw new Error(`Ollama HTTP ${res.status} — is the model pulled? (ollama pull ${req.model})`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let finished = false;
+    let doneReason: unknown;
+
+    const read = function* (line: string): Generator<LlmEvent> {
+      if (!line.trim()) return;
+      type OllamaRecord = {
+        message?: { content?: string };
+        done?: boolean;
+        done_reason?: unknown;
+        error?: unknown;
+        prompt_eval_count?: number;
+        eval_count?: number;
+      };
+      let j: OllamaRecord;
+      try {
+        j = JSON.parse(line) as OllamaRecord;
+      } catch {
+        // The parse error quotes the start of the line; a fixed message keeps upstream text out of every error.
+        throw new Error(OLLAMA_BAD_RECORD);
+      }
+      // Ollama streams an error record when a generation fails part-way; the text so far is not an answer.
+      if (j.error !== undefined) throw new Error(OLLAMA_ERROR_RECORD);
+      if (j.message?.content) yield { type: 'delta', text: j.message.content };
+      if (j.done) {
+        finished = true;
+        doneReason = j.done_reason;
+        inputTokens = j.prompt_eval_count ?? 0;
+        outputTokens = j.eval_count ?? 0;
+      }
+    };
+
+    for (;;) {
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await reader.read();
+      } catch (err) {
+        // A cancel by the caller stays what it is; any other failed read means the connection dropped (undici says `terminated`).
+        if (ctx.signal.aborted) throw err;
+        throw new ConnectionClosedError(OLLAMA_READ_FAILED);
+      }
+      const { done, value } = chunk;
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) yield* read(line);
+    }
+    buffer += decoder.decode();
+    yield* read(buffer);
+    // The answer is complete only when Ollama sent its final record; a connection that closed early is a failure, not a short answer.
+    if (!finished) throw new ConnectionClosedError(STREAM_ENDED_EARLY);
+    yield { type: 'usage', inputTokens, outputTokens };
+    yield { type: 'done', end: ollamaEnd(doneReason) };
+  },
+};

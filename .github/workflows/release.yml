@@ -1,0 +1,67 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    # Only this job drafts the release, so only it may write.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - name: Guard the tag (matches package.json, is on main)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          if ($env:GITHUB_REF_NAME -ne "v$($pkg.version)") {
+            Write-Error "Tag $env:GITHUB_REF_NAME does not match package.json version v$($pkg.version). Refusing to release."
+            exit 1
+          }
+          git fetch --no-tags origin main
+          if ($LASTEXITCODE -ne 0) { Write-Error "Could not fetch origin/main."; exit 1 }
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "The tagged commit is not on main. Refusing to release."
+            exit 1
+          }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      # The committed stylesheets must be what the sources generate.
+      - run: npm run design:tokens
+      - run: git diff --exit-code -- src/renderer/common/design
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run check:licenses
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run build
+      # The tests of the built output (out/): npm test leaves them out, so they run here, after the build.
+      - run: npm run test:built
+      - run: npm run test:e2e
+        env:
+          HOWDUNNIT_REQUIRE_KEYSTORE: '1'
+      # Packs the installer as npm run setup does on a user's PC, to prove it still packs. It is not attached to the release:
+      # users build and install from source, so there is no downloaded exe for SmartScreen to warn about.
+      - run: npx electron-builder --win nsis --publish never
+      # The package holds the model, the licence and the ONNX runtime, and none of the files it must not ship.
+      - run: node scripts/check-package.mjs
+      # A draft release: the title and the notes are that version's section of CHANGELOG.md (the step fails when there is none),
+      # and only a version with a "-" in it (an alpha, say) is marked a pre-release.
+      - shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          $ErrorActionPreference = "Stop"
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $OutputEncoding = [System.Text.Encoding]::UTF8
+          $title = node scripts/release-notes.mjs $env:GITHUB_REF_NAME --out release-notes.md
+          if ($LASTEXITCODE -ne 0) { Write-Error "CHANGELOG.md has no section for $env:GITHUB_REF_NAME."; exit 1 }
+          $flags = @()
+          if ($env:GITHUB_REF_NAME.Contains("-")) { $flags += "--prerelease" }
+          gh release create "$env:GITHUB_REF_NAME" --draft @flags --title "$title" --notes-file release-notes.md

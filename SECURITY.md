@@ -1,0 +1,25 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Please do not open a public issue for a security problem. Use GitHub's private vulnerability reporting instead: **Report a vulnerability** under this repository's Security tab, or <https://github.com/TehreemFarooqi/howdunnit/security/advisories/new>. We aim to respond within a week.
+
+Describe the problem and how to reproduce it with a synthetic project. Do not include private code, Claude Code transcripts, meeting recordings, keys or project names.
+
+## Supported versions
+
+The latest 0.1.x release.
+
+## What to report
+
+Report any failure of these protections:
+
+- Keys are encrypted by Windows (DPAPI, through Electron safeStorage), and the app's pages never receive one.
+- Project files, Claude Code history and meeting speech are untrusted data. A source under an answer is shown in its folder only after Howdunnit checks that it is inside the project.
+- Preparing a project and listening to a meeting each need their own agreement. The audio check stays on your PC. In a meeting, audio goes to Deepgram and the transcript stays in memory until the meeting ends.
+
+For example: traffic to a provider you did not choose, a window reaching what it should not, a key in plain text, a transcript written to disk, or a bar that shows in a capture that respects Windows capture exclusion while **Hide the meeting bar from screen shares** is on. [Privacy and consent](docs/privacy-and-consent.md) describes the data flows and [the threat model](docs/threat-model.md) the controls.
+
+## Known dependency advisories
+
+- **minimatch in the packaging toolchain.** electron-builder uses affected versions with file patterns from this repository. They are development dependencies and do not ship in the app. [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)

@@ -1,0 +1,13 @@
+{
+  "name": "howdunnit-sample",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Howdunnit Billing Sample: invoices customers on the 1st of every month.",
+  "scripts": {
+    "test": "node --test \"tests/*.test.ts\""
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

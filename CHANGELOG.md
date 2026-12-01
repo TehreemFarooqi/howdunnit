@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to Howdunnit are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.1.0] - 2026-12-01 · First public release for Windows
+
+Howdunnit's first public release brings project Q&A and a live meeting bar to Windows. Build project notes from your code, Git history, and Claude Code sessions, then ask how something works or why it changed.
+
+### Added
+
+- **Project notes.** Preparing a project writes a page for each thing the system does, a page on its settings, and an overview of the whole system. Decisions found in Git and Claude Code history explain why things are the way they are.
+- **Answers with sources.** Ask a question and get a short answer, with the code files behind the project notes it used. "Why" questions also draw on the project's history.
+- **Live meeting bar.** Transcribes the call with Deepgram and answers questions from the other people on the call without a key press (auto-answer), or any question when you press **Answer**.
+- **Meeting switches, off by default.** Before each meeting a screen shows where each thing goes, offers an audio check and has three switches, all off by default: the microphone, auto-answer and hiding the bar from screen shares.
+- **Changes during a meeting.** The bar switches the PC audio, the microphone and auto-answer on or off, and collapses to a small tile. A green dot on the bar and its tile shows whenever a source is on. Provider settings, keys and capture exclusion are locked until the meeting ends.
+- **Your choice of provider.** Anthropic (default), OpenAI, Google Gemini, Ollama, or an OpenAI-compatible endpoint. Keys are encrypted by Windows and never reach the app's pages.
+- **Preparation you can stop and resume.** The project card shows progress and, for priced models, estimated spend. Stop keeps completed work, **Continue preparing** picks up after a restart, and **Catch up on changes** rewrites the pages whose files changed.
+- **Windows setup from source.** Run `npm run setup` from the release tag to build and install for your Windows account.
+- **Howdunnit Billing Sample.** Run `npm run sample` to try questions with synthetic code and Git history.
+
+### Known limitations
+
+- Windows 10 and 11 on x64. The installer is built on your PC and is unsigned.
+- Claude Code is the only supported source of coding-assistant history. Facts found only in prose documentation can be missed.
+- Preparation has no spending cap. Ollama needs a model that can call tools to prepare a project.

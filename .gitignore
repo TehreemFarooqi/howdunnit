@@ -1,0 +1,18 @@
+node_modules/
+out/
+dist/
+release/
+.env
+.env.*
+!.env.example
+*.local
+.DS_Store
+coverage/
+
+*.db
+/test-results/
+
+# local files
+CLAUDE.local.md
+.claude/
+.superpowers/

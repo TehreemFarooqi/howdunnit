@@ -1,0 +1,79 @@
+import {
+  MIC_UNAVAILABLE_NOTICE,
+  PC_UNAVAILABLE_NOTICE,
+  type MeetingNoticeCode,
+  type SourceName,
+} from '../../shared/audio';
+import type { MeetingStatus } from '../../shared/types';
+
+/**
+ * Whether this bar has seen a state of its own meeting: starting or listening, once, for as long as the page lives. The state
+ * main holds when a new bar opens may be an `error` or `idle` left by the meeting before, and it must not be taken for this one's.
+ */
+export function sawOwnMeeting(seen: boolean, m: MeetingStatus): boolean {
+  return seen || m.state === 'starting' || m.state === 'listening';
+}
+
+/**
+ * The state in words. A page that has not seen its own meeting yet is still connecting, whatever state it was handed; after
+ * that an error is the last thing a bar shows before main closes it. A meeting that listens with nothing captured (every source
+ * off or unavailable) is Paused, so the bar never says Listening while no audio is taken.
+ */
+export function stateWord(m: MeetingStatus, ownMeetingSeen: boolean, failed: CaptureFailed): string {
+  if (!ownMeetingSeen) return 'Connecting…';
+  switch (m.state) {
+    case 'listening':
+      return capturing(m, failed) ? 'Listening' : 'Paused';
+    case 'error':
+      return 'Listening stopped';
+    default:
+      return 'Connecting…';
+  }
+}
+
+/** What the page itself could not open: it tells main to switch the source off, and shows it as unavailable from this. */
+export interface CaptureFailed {
+  pc: boolean;
+  mic: boolean;
+}
+
+/** What a source's control is doing. Decided from the status flags and what the page could not open, never from a sentence. */
+export type SourceState = 'on' | 'off' | 'unavailable' | 'starting';
+
+/** Whether any audio is being captured now: the meeting listens and at least one source is on. Drives the listening dot and the state word. */
+export function capturing(m: MeetingStatus, failed: CaptureFailed): boolean {
+  return sourceState(m, failed, 'pc') === 'on' || sourceState(m, failed, 'mic') === 'on';
+}
+
+export function sourceState(m: MeetingStatus, failed: CaptureFailed, name: SourceName): SourceState {
+  if (m.state !== 'listening') return 'starting';
+  if (name === 'pc') {
+    if (failed.pc || m.pcUnavailable === true) return 'unavailable';
+    return m.pcOn === false ? 'off' : 'on';
+  }
+  if (failed.mic || m.micUnavailable === true) return 'unavailable';
+  return m.micOn === false ? 'off' : 'on';
+}
+
+/** The reasons for a notice line now: what main reports (by code) and what the page could not open itself. The PC audio comes first. */
+export function noticeCodesShown(fromMain: readonly MeetingNoticeCode[], failed: CaptureFailed): MeetingNoticeCode[] {
+  const out: MeetingNoticeCode[] = [];
+  if (failed.pc || fromMain.includes('pc-unavailable')) out.push('pc-unavailable');
+  if (failed.mic || fromMain.includes('mic-unavailable')) out.push('mic-unavailable');
+  return out;
+}
+
+export function noticeSentence(code: MeetingNoticeCode): string {
+  return code === 'pc-unavailable' ? PC_UNAVAILABLE_NOTICE : MIC_UNAVAILABLE_NOTICE;
+}
+
+export const AUTO_PAUSED_LINE = 'Auto answer paused: the AI provider changed. Press Answer.';
+
+/**
+ * The small line under the bar. Automatic answers follow the setting, a live switch; a pause (the provider changed after the agreement)
+ * is shown only while the setting is on.
+ */
+export function autoLine(settingOn: boolean, paused: boolean): string {
+  if (!settingOn) return 'Auto answer off';
+  return paused ? AUTO_PAUSED_LINE : 'Auto answer on';
+}

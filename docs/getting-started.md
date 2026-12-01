@@ -1,0 +1,78 @@
+# Getting started
+
+[Install Howdunnit on Windows](../README.md#install-on-windows), then open it from the Start Menu.
+
+## First-time setup
+
+1. **Answers.** Choose a provider, enter its key if it needs one, then press **Test connection** and **Next**. With Ollama, choose a model your endpoint has. [Providers](providers.md) lists the options.
+2. **Transcription.** For live meetings, enter a Deepgram key, press **Test connection**, then **Finish**. For typed questions only, choose **Skip for now**.
+
+## Try the sample project first
+
+In the cloned `howdunnit` folder, run:
+
+```powershell
+npm run sample
+```
+
+This creates **Howdunnit Billing Sample** in `..\howdunnit-sample`, beside the clone. On Home, select **Connect a project** (or **Connect new project** if Home already lists projects), choose that folder, read the sheet, and select **Prepare project**. Preparing uses the provider you set up and may cost money. [Provider costs](providers.md#costs)
+
+![The prepare sheet shows what Howdunnit reads and what it sends to the answer provider.](media/prepare.png)
+
+When the card says **Ready**, select **Ask a question**.
+
+| Ask | What to check |
+|---|---|
+| How is proration calculated? | The billing code counts calendar days. Look at `src/invoice.ts`. |
+| Why did we move off Redis? | The Git history explains how jobs could disappear from the queue and why the queue moved to Postgres. |
+| What is our GDPR data retention period? | The sample has no retention policy. Howdunnit should say so rather than invent one. |
+
+![Howdunnit explains proration and lists the source files beneath the answer.](media/answer.png)
+
+Under **Sources** are the code files behind the answer, including the files a cited page or decision record was written from. Select one to show it in its folder and check the answer against it.
+
+## Use your own project
+
+Select **Connect new project**, choose a folder, read the sheet and select **Prepare project**. Preparing has no spending cap. The card shows progress and, for priced models, the spend so far. **Stop** keeps the pages already written, and **Continue preparing** picks up where the build left off, also after a restart.
+
+After you change the code, **Catch up on changes** rewrites the pages that are out of date or missing. **Remove project**, in the card's menu, deletes the project's index, project notes and agreement from your PC. [Privacy and consent](privacy-and-consent.md) says what each action sends.
+
+## Meetings
+
+### Before the call
+
+1. On a prepared project's card, choose **Start meeting**. Without a Deepgram key, Howdunnit opens **Settings → Transcription** first; save and test the key, then choose **Back to the meeting**.
+2. The **Start a meeting** screen lists what goes to which provider and has three switches: **Listen to my microphone in meetings**, **Answer questions without being asked** and **Hide the meeting bar from screen shares**. All three start off, and Howdunnit remembers your choice.
+3. Optionally select **Test audio** under **Check your audio**. Listen for the chime and, with the microphone on, speak to check its level. The check sends no audio anywhere.
+4. Tell the other people on the call that an assistant is listening, get any consent your workplace and jurisdiction require, and make sure AI assistance is allowed. Then press **Start meeting**. [Meeting privacy](privacy-and-consent.md#meetings) · [Responsible use](../ETHICS.md)
+
+### During the call
+
+- **Auto-answer** listens only to the other people on the call, heard through your PC audio, never to your microphone. When one of their turns sounds like a question, Howdunnit writes the question out from the last six turns and answers it.
+- **Answer** (`Ctrl+Shift+Space` by default) forms a question from the last six turns even when the last one was not a question. Use it for your own questions or anything auto-answer skipped, or type a question on the bar.
+- The bar switches the PC audio, the microphone and **Auto answer** on and off. A dot on the bar and on its collapsed tile shows that a source is on; with every source off the bar says **Paused**.
+- Collapse the bar with its collapse button or `Ctrl+Shift+\`. Select the tile to expand it. **Settings → Shortcuts** lists both shortcuts.
+- While a meeting runs, Settings shows only **Meeting bar**: the bar's look and auto-answer. Other settings and keys wait until the meeting ends.
+- Press **End** to stop listening and return to the main window.
+
+The meeting bar is not hidden from screen shares unless you turn on **Hide the meeting bar from screen shares** before the meeting. The choice holds for the whole meeting. [Screen sharing](privacy-and-consent.md#screen-sharing)
+
+## Update or uninstall
+
+- **Update.** In the clone, run `git fetch --tags`, check out the new release tag, then run `npm ci` and `npm run setup`.
+- **Uninstall.** Find Howdunnit under **Apps** in Windows Settings and select **Uninstall**. Your settings, keys and project indexes stay in `%APPDATA%\howdunnit`. To remove them too, quit the app and delete that folder. [Data layout](data-layout.md)
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| PowerShell says running scripts is disabled | Use `npm.cmd` for each command: `npm.cmd ci`, `npm.cmd run setup`. |
+| `npm ci` or setup refuses your Node version | Install Node 24.22.1 or a later 24 from <https://nodejs.org/dist/latest-v24.x/>. Newer lines are refused because Electron 45 runs on Node 24. Open a new terminal and check `node --version`. |
+| Build, packaging or installation fails | Read the lines above the failing step. If installing failed, close any open copy of Howdunnit and run setup again. |
+| Windows or antivirus blocks the unsigned build | Check the protection tool's history and put the exact message in a bug report. |
+| "Add an API key for _provider_ to use your projects." or "Choose a model for _provider_ to use your projects." | Open **Settings → Answers**, enter and test the key, or choose a model. |
+| The provider reports no credit | Top up the provider's balance or quota, then choose **Continue preparing**. |
+| Ollama cannot be reached | Start Ollama and check the endpoint in **Settings → Answers**. |
+| The audio check hears nothing | Play sound on the PC. If the microphone is missing, allow desktop apps to use it in Windows' microphone privacy settings. |
+
+To run from source with hot reload, or to run the tests, see [Contributing](../CONTRIBUTING.md).

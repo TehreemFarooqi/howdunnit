@@ -1,0 +1,75 @@
+/* Howdunnit: generated from design-system/tokens.json by scripts/design-tokens.mjs. Do not edit. */
+:root {
+  color-scheme: dark;
+  --ground: #1c1e20;
+  --ground-sunken: #16181a;
+  --surface: #26292c;
+  --surface-raised: #303438;
+  --ink: #eef0f1;
+  --ink-muted: #9aa0a6;
+  --hairline: #34383c;
+  --grey-card: #767676;
+  --safelight: #c6de3e;
+  --on-safelight: #17191b;
+  --logo-mark: var(--safelight);
+  --marker: #e8392f;
+  --film: #111213;
+  --frame: #2a2d30;
+  --frame-selected: #34383c;
+  --frame-ink: #c9cdd1;
+  --frame-ink-muted: #9a9fa5;
+  --sprocket: #d9dcd8;
+  --focus: var(--marker);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 72px;
+  --space-9: 120px;
+  --radius-none: 0px;
+  --radius-s: 3px;
+  --radius-m: 10px;
+  --radius-pill: 999px;
+  --shadow-print: 0 1px 0 rgba(255,255,255,0.04) inset, 0 12px 28px rgba(0,0,0,0.4);
+  --shadow-film: 0 20px 40px rgba(0,0,0,0.5);
+  --stroke-marker: 4px;
+  --stroke-crop: 3px;
+  --stroke-hairline: 1px;
+  --tilt-strip: -2deg;
+  --tilt-mark: -6deg;
+  --tilt-max: 8deg;
+  --font-display: "Bricolage Grotesque", "Arial Narrow", system-ui, sans-serif;
+  --font-sans: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Martian Mono", Consolas, "Courier New", monospace;
+  --font-stamp: "Doto", "Martian Mono", monospace;
+  --font-marker: "Permanent Marker", "Comic Sans MS", cursive;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ground: #eef0f1;
+  --ground-sunken: #e2e5e7;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --ink: #17191b;
+  --ink-muted: #5e646a;
+  --hairline: #d3d7da;
+  --logo-mark: var(--ink);
+  --shadow-print: 0 1px 2px rgba(25,25,26,0.06), 0 12px 28px rgba(25,25,26,0.10);
+  --shadow-film: 0 20px 40px rgba(25,25,26,0.28);
+}
+.display-xl { font-family: var(--font-display); font-size: 128px; line-height: 0.88; font-weight: 800; letter-spacing: -0.02em; }
+.display-l { font-family: var(--font-display); font-size: 76px; line-height: 0.9; font-weight: 800; letter-spacing: -0.02em; }
+.display-m { font-family: var(--font-display); font-size: 44px; line-height: 0.98; font-weight: 700; letter-spacing: -0.02em; }
+.title { font-family: var(--font-display); font-size: 24px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
+.lead { font-family: var(--font-sans); font-size: 20px; line-height: 1.5; font-weight: 400; }
+.body { font-family: var(--font-sans); font-size: 16px; line-height: 1.6; font-weight: 400; }
+.body-s { font-family: var(--font-sans); font-size: 14px; line-height: 1.5; font-weight: 400; }
+.ui { font-family: var(--font-sans); font-size: 15px; line-height: 1; font-weight: 600; }
+.label { font-family: var(--font-sans); font-size: 13px; line-height: 1.4; font-weight: 500; letter-spacing: 0em; }
+.code { font-family: var(--font-mono); font-size: 13px; line-height: 1.7; font-weight: 400; }
+.path { font-family: var(--font-mono); font-size: 12px; line-height: 1.4; font-weight: 400; }
+.marker-note { font-family: var(--font-marker); font-size: 28px; line-height: 1.1; font-weight: 400; }
+.stamp { font-family: var(--font-stamp); font-size: 15px; line-height: 1; font-weight: 700; letter-spacing: 0.08em; }

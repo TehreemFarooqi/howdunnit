@@ -1,0 +1,57 @@
+import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
+import react from '@vitejs/plugin-react';
+import type { Plugin } from 'vite';
+import { resolve } from 'path';
+import { PROD_CSP, devCsp } from './src/shared/csp';
+import { copyGrammarsPlugin } from './scripts/copy-grammars.mjs';
+
+// Dev server only: relax the page policy just enough for Vite (inline refresh
+// preamble, HMR websocket). Built pages keep the strict policy untouched.
+const devServerCsp = (): Plugin => ({
+  name: 'howdunnit-dev-csp',
+  apply: 'serve',
+  transformIndexHtml: {
+    order: 'pre',
+    handler: (html: string) => html.replace(PROD_CSP, devCsp()),
+  },
+});
+
+export default defineConfig({
+  main: {
+    plugins: [externalizeDepsPlugin(), copyGrammarsPlugin()],
+    build: {
+      rollupOptions: {
+        // Rule: a module imported by both test entries would land in out/main/chunks, which ships. Keep every file
+        // under tests/e2e/app and tests/built/app used by one entry only; tests/built/packaged-files.test.ts scans the
+        // shipped files for test doubles.
+        // Four entries: the app, the index worker that services/project/indexer.ts starts from
+        // out/main/brain-worker.js, and the two test entries built to out/main/testing/: install.js (the end-to-end
+        // test doubles from tests/e2e/app, loaded only by src/main/test-loader.ts) and the notes smoke script that
+        // tests/built/notes-smoke.test.ts runs. package.json build.files leaves that folder out of the installer.
+        input: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          'brain-worker': resolve(__dirname, 'src/main/brain/index-worker.ts'),
+          'testing/install': resolve(__dirname, 'tests/e2e/app/install.ts'),
+          'testing/notes-smoke': resolve(__dirname, 'tests/built/app/notes-smoke.ts'),
+        },
+      },
+    },
+  },
+  preload: {
+    // A sandboxed preload can only require('electron'). It imports channel names from
+    // shared/ipc-channels.ts, which has no imports, so nothing else is left to bundle.
+    plugins: [externalizeDepsPlugin()],
+  },
+  renderer: {
+    plugins: [react(), devServerCsp()],
+    build: {
+      rollupOptions: {
+        input: {
+          overlay: resolve(__dirname, 'src/renderer/overlay/index.html'),
+          app: resolve(__dirname, 'src/renderer/app/index.html'),
+          'audio-test': resolve(__dirname, 'src/renderer/audio-test/index.html'),
+        },
+      },
+    },
+  },
+});

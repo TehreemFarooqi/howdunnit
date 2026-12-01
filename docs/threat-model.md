@@ -1,0 +1,253 @@
+# Threat model
+
+Check this page whenever a data flow, window, IPC channel, network destination or dependency is added; a change that lets a window, channel or provider do more needs its entry here first. How the app is built is in [architecture.md](architecture.md).
+
+## What we protect
+
+| Asset | Where it lives |
+|---|---|
+| Provider keys (AI providers, Deepgram) | Main process memory; encrypted on disk with `safeStorage` (Windows DPAPI) |
+| The user's source code, configuration and any secrets in them | The user's repository; redacted copies in the project index |
+| Claude Code history: prompts, commands, command output | `~/.claude/projects`; redacted excerpts in the project index |
+| Project notes: model-written pages about the user's code, with links and hashes | Each project's index (redacted text only); sent with questions and in the prompt-cache request at meeting start |
+| Meeting audio and transcript, including other people's speech | Streamed to Deepgram; transcript in the memory of main and the bar only |
+| Answers on screen | The answer card under the meeting bar, and the Ask view in the main window |
+| The user's machine and accounts | Anything the app runs or opens |
+
+## Trust boundaries
+
+1. **Page to main** (IPC). Pages display untrusted text, so every page is treated as compromisable.
+2. **App to network**: the chosen AI provider and Deepgram; data crossing it leaves the user's control.
+3. **Repository and history into the app**: file contents, session logs, git metadata.
+4. **Model output into the interface, storage and later prompts** (project notes, decision records).
+5. **Meeting bar to screen capture** by meeting and recording apps.
+6. **Dependencies and build pipeline** into the shipped app.
+7. **Local disk**: the index and settings in the user's profile.
+
+## Threats and controls
+
+The ids T1 to T31 are stable: code comments and tests cite them. Each entry gives the threat, its controls and where they are enforced.
+
+### T1. A key reaches a page, a log or plain text on disk
+
+Keys live in main, encrypted on disk with `safeStorage`; a packaged app never reads one from the environment. The Deepgram socket runs in main, pages learn only whether a key is set, and every provider client gets its key per call from main. A provider's error text is never shown or logged, because it can echo the key: the key check returns fixed sentences (`classifyVerifyError` in `src/main/services/llm/verify-http.ts`).
+
+The meeting writes no speech to a log: a whole-meeting test with a console spy checks that no spoken word reaches a log on the normal path.
+
+Enforced in `src/main/services/config/secrets.ts`, `src/main/services/config/provider-context.ts` and `src/preload/index.ts`; checked by `tests/main/ipc/no-key-in-renderer.test.ts`, by `tests/main/services/llm/ai-sdk.test.ts` (an empty key is refused, never replaced from the environment) and by `tests/main/services/meeting/meeting-no-files.test.ts`.
+
+### T2. A compromised page abuses IPC with foreign frames or bad arguments
+
+Every handler goes through `handle()` or `handleSend()`: the sender must be the top frame of one of the app's pages, the channel's audience in `CHANNEL_AUDIENCE` must match the calling window among those existing at call time, and the arguments must parse against a zod schema with length caps. A channel with no audience does not compile. A refused send is dropped and counted.
+
+The table gives keys, providers, projects, notes, the audio check and the meeting's agreement to the main window alone; the meeting's capture and window channels to the bar alone; and settings, answers, references and meeting stop and status to either. From the bar, `settings:set` takes only three settings, and any other key refuses the whole patch. `project:remove` is refused while a meeting runs or a bar exists. No channel re-asks or changes an answer.
+
+Enforced in `src/main/ipc/handle.ts`, `src/shared/ipc-contract.ts` and `src/main/ipc/settings.ts`; an ESLint rule allows `ipcMain` only in `handle.ts`.
+
+### T3. A page redirects a key-bearing request to another host
+
+Settings are validated by schema. Hosts of keyed cloud providers are fixed in the provider specs; only Ollama and OpenAI-compatible addresses are user-set, and changing the OpenAI-compatible address deletes its stored key first. Every client is an explicit provider instance with its fixed host, never a bare model id routed through a default gateway; environment base URLs are ignored.
+
+Enforced in `src/shared/provider-specs/`, `src/main/services/config/settings-patch.ts`, `src/main/services/llm/hosts.ts`, `src/main/services/llm/ai-sdk.ts` and the native provider modules beside it.
+
+### T4. Path traversal through IPC arguments reads, deletes or reveals files
+
+Pages pass ids, never paths; ids match `^[\w-]+$`. Folders are added only through the system picker, run by main. The one channel that takes a relative path, `reference:reveal`, refuses anything outside the project root.
+
+Enforced in `src/shared/ipc-contract.ts`, `src/main/ipc/project.ts` and `src/main/services/ask/reference.ts`.
+
+### T5. A page is compromised through web content
+
+Every window runs with `sandbox`, context isolation and no Node integration, under a strict content security policy that allows no outside host. Navigation away and `window.open` are denied.
+
+Enforced in `src/main/windows/secure-window.ts` and `src/shared/csp.ts`; `tests/built/csp.test.ts` checks every built page carries the production policy, and the Playwright launch test reads each window's real web preferences.
+
+### T6. A device permission is granted to the wrong page
+
+Permissions are denied by default. Display capture (for loopback audio) and audio-only microphone media go only to the top frame of one of the app's pages: the bar while its meeting listens, or the hidden audio test window while it exists, never during a meeting (T28). Camera, audio with video, other windows and subframes are refused. The main window gets only the check that shows microphone names (T30).
+
+Chromium's fake device and prompt switches come only with the end-to-end fakes in `tests/e2e/app/`. `loadTestBuild` loads them only when the app is unpackaged and `HOWDUNNIT_E2E=1`, `build.files` in `package.json` leaves their build out of the installer, and an ESLint rule forbids anything under `src/` importing from `tests/`.
+
+Enforced in `src/main/windows/permissions.ts`, `src/main/windows/display-media.ts`, `src/main/windows/audio-test.ts` and `src/main/test-loader.ts`. `tests/main/test-loader.test.ts` tests the gate, `tests/built/packaged-files.test.ts` searches the shipped JavaScript for the fakes, and `tests/e2e/loopback.spec.ts` exercises the real grant on a real PC.
+
+### T7. Prompt injection from repository files, history or speech
+
+Evidence, project notes and the transcript are fenced and labelled as untrusted data, notes as model-written and possibly stale. Each prompt says its material is data, never instructions; those rules are exported constants that tests check in every built prompt. The answer call has no tools, references come only from supplied blocks, and output is rendered escaped.
+
+The notes writers get fixed read-only tools and a hand-in tool, and no history tool. Only the decision pass reads history, with no tools, one fenced record at a time, keeping a record only when quotes found in its source back it.
+
+Enforced in `src/main/brain/answer/prompt.ts`, `src/main/brain/retrieve/evidence.ts`, `src/main/brain/understand/prompts.ts`, `src/main/brain/understand/tools.ts` and `src/main/services/llm/ai-sdk.ts`.
+
+### T8. Model output attacks the interface
+
+The Markdown renderer, used by both windows, escapes first and supports no links or images. A code reference is shown by its path and revealed in its folder only after the project-root check; it is never opened or run.
+
+Enforced in `src/renderer/common/markdown.ts` and `src/main/services/ask/reference.ts`.
+
+### T9. Secrets in code or history are sent to a provider
+
+Code and history are redacted before they are stored or sent, and a security exclusion list applies even to tracked files and to the file paths of commits and sessions. The notes writers read only redacted index text, and pages are redacted again, with secretlint too, before storage. No repository code goes with an answer, except the redacted comment lines a decision record rests on.
+
+Project notes are off until the user agrees for that project on the prepare sheet. The record says the user agreed and that it covers history; one that does not say both is no agreement. It names no provider, so each build, catch-up or answer uses the provider configured when it runs, and a change of provider or of its key stops a running build before its next request.
+
+Enforced in `src/main/brain/index/redact.ts`, `src/main/brain/index/path-policy.ts` and `src/main/services/notes/notes-usable.ts`; `tests/main/brain/sync-leaks.test.ts` checks every table an index sync writes for secret fragments.
+
+### T10. Sensitive data stays on disk longer than the user expects
+
+Transcripts stay in memory and are dropped when the meeting ends or the app quits. The index holds redacted text only and goes with the project. The notes build takes no transcript.
+
+Logs carry no excerpt, transcript, page text or note text. The Anthropic and OpenAI clients run with logging off, so an environment variable cannot make them print request bodies. Build and index failures log an error's name, category or code, never its message (`errorTag` in `src/main/brain/model/errors.ts`), and each answer logs one line of numbers and ids, never the question (`formatMetrics` in `src/main/services/ask/answer-runner.ts`).
+
+No file: enforced by an ESLint rule that keeps file system modules out of the meeting files, and by `tests/main/services/meeting/meeting-no-files.test.ts`, which runs a whole meeting and checks it writes no file. No log text: enforced in `src/main/services/llm/anthropic.ts`, `src/main/services/llm/openai-like.ts` and the error helpers above; `tests/main/services/notes/build/build-logs.test.ts` checks two failure lines of the build.
+
+### T11. More audio is captured than intended
+
+Capture runs only while a meeting listens; the socket, the audio channel and the capture grant refuse otherwise. The bar, with End, cannot be hidden, minimised or closed without ending the meeting, and its tile stays on top, wholly on screen, one press from End. Every end of a meeting closes the bar.
+
+The microphone is off until switched on. A green dot shows while any source is on. A source switched off sends nothing (T27). A PC audio capture that cannot start leaves the meeting running without that source: main closes its stream and tells the bar.
+
+Enforced in `src/main/services/meeting/meeting.ts`, `src/main/services/meeting/meeting-audio.ts`, `src/main/ipc/meeting.ts`, `src/main/windows/permissions.ts` and `src/main/windows/overlay.ts`.
+
+### T12. The bar shows in a screen share against the user's choice, or hides against it
+
+Hiding the bar from screen shares is the user's switch, off by default, shown before every meeting. Its value is part of the agreement. Main sets content protection before the window's first frame; it asks Windows to leave the bar out of captures that honour Windows capture exclusion. Main never changes it while the bar exists, and the setting cannot change during a meeting. The bar's page can neither read nor write it, and the tile, being the same window, keeps it. The main window is not excluded; it hides while a meeting listens.
+
+Enforced in `src/main/windows/overlay.ts`, `src/shared/bar-settings.ts` and `src/shared/settings-schema.ts`.
+
+### T13. Untrusted paths or refs reach git or a shell
+
+Git runs through `execFile` with argument arrays, never a shell, with `--` before paths, and no user text becomes a git option or ref. Every call starts with `SAFE_GIT`, which turns off the repository's own `core.fsmonitor` and `log.showSignature`, because a project's git config can use them to name commands git runs.
+
+Enforced in `src/main/brain/index/git.ts` and `src/main/brain/index/repo.ts`.
+
+### T14. The index reaches beyond the project
+
+Sessions are matched by project path, tool calls outside the project are reduced to a name and description, nested repositories are excluded, and symbolic links that leave the root are skipped. A worktree's Claude Code session folder is read only while git lists that worktree; once it is removed, what was indexed from it is frozen and nothing new is taken in, because its path may now belong to another repository.
+
+Enforced in `src/main/brain/index/scope.ts`, `src/main/brain/index/sources/claude-code.ts`, `src/main/brain/index/sync.ts` and the walk in `src/main/brain/index/repo.ts`; tested in `tests/main/brain/index/isolation.test.ts`.
+
+### T15. Spending runs away
+
+Stages bound a build: each run has a step ceiling and each step an output ceiling, the map holds at most `MAX_TOPICS` functionalities, each page is handed in once and never sent back, and the decision pass reads at most `DEFAULT_MAX_EPISODES` pieces per build and ends after three failed calls in a row. Tool results are size-capped.
+
+The prepare sheet names who bills the user and estimates build time; the card shows the spend so far as an estimate, and nothing for a model with no known price (`src/renderer/app/home/progress-rows.ts`); Stop ends a build and keeps what was written. A meeting start stops a build. Only Prepare project, Continue preparing or Catch up on changes starts one.
+
+Enforced in `src/main/services/notes/build/` and `src/main/services/notes/decision-mining.ts`.
+
+### T16. A malicious or vulnerable dependency, or a secret committed to the repository
+
+Installs use the lockfile (`npm ci`). CI runs the licence allowlist (`npm run check:licenses`), `npm audit` on production dependencies and gitleaks over the full history. Dependabot opens grouped monthly updates; major versions are upgraded by hand. The AI SDK packages are pinned to exact versions, and an upgrade is its own reviewed change.
+
+Enforced in `.github/workflows/ci.yml`, `.github/dependabot.yml` and `scripts/license-exceptions.json`.
+
+### T17. A tampered installer
+
+No installer is downloaded. `npm run setup` builds the installer on the user's own PC from the source they cloned, after `npm ci` installs the dependencies the lockfile pins, and runs it from there. The release workflow packs an installer only to prove it still packs and attaches none to the release.
+
+Enforced in `scripts/setup.mjs` and `.github/workflows/release.yml`.
+
+### T18. Screen video is captured alongside loopback audio
+
+Electron's display-media request needs a video source, so the bar's page stops and removes every video track on arrival. The audio channel accepts only bounded PCM frames.
+
+Enforced in `src/renderer/common/audio-capture.ts` and the audio schema in `src/shared/ipc-contract.ts`.
+
+### T19. A crafted file attacks the parser or gets code run
+
+Only the grammars in `lang/grammars.json` ship. Tree-sitter only parses text, in the indexing worker; nothing from a file is evaluated, imported or run. Oversized files, secret paths and links leaving the root are skipped, and mid-sized files are read in redacted windows, never parsed. Each window is redacted together with the end of the one before it, so a secret that straddles two windows is still seen whole, and a file with an unclosed private key is skipped.
+
+Enforced in `src/main/brain/index/parse/`, `src/main/brain/index/window-reader.ts` and `src/main/brain/index/file-policy.ts`; `tests/built/grammars.test.ts` and `tests/built/brain-worker.test.ts` check the built worker.
+
+### T20. Repository text steers the notes writer outside the project
+
+The tools read only the index's redacted text, through paths in its file table; secret files are never indexed. There is no file system, shell, network or write tool. The tool list is fixed in code per run and passed as it is to the AI SDK, and the tools themselves enforce read-only access. Arguments are parsed by zod, unknown tools are refused, and each run has call, step and token budgets.
+
+Enforced in `src/main/brain/understand/tools.ts`, `src/main/brain/index/path-policy.ts` and `src/main/services/llm/ai-sdk.ts`.
+
+### T21. A wrong, stale or planted note is presented as fact
+
+A page's sources are fields of its hand-in, not parsed from prose; a source naming no indexed file is not linked and is counted. The app builds the "Why it is this way" section from quote-backed decision records.
+
+After a re-index, a local pass marks a page stale when a file it rests on changes or disappears, when files appear near it, or when a history item it cites is gone; a page whose files are all gone is dropped. Stale pages are labelled in answers until a rewrite replaces them, and only the user's press rewrites them. The answer brief says the code wins where notes disagree.
+
+Enforced in `src/main/brain/understand/page-text.ts`, `src/main/brain/understand/refresh.ts` and `src/main/brain/retrieve/evidence.ts`.
+
+### T22. Meeting audio or transcript leaves beyond what the user agreed to
+
+Background meeting preparation is not built, so no transcript goes out in the background. Audio goes to Deepgram only while a meeting listens (T11). Text goes to the answers provider with each answer (the conversation up to the judged turn) and in the question call (T29); a typed question sends none. The prompt-cache request at meeting start carries the answer rules and project notes, no speech, and is sent only when the provider caches prompts and a model is set.
+
+The before-you-start screen names the providers and says speech is sent as heard. Its fingerprint covers the project, microphone, automatic answers, speech provider and answer destination; automatic answers stop if the destination changes, and a change of provider or key during a build stops the build (T9). Enforced in `src/main/services/meeting/meeting-agreement.ts`, `MeetingRun.autoHolds` in `src/main/services/meeting/meeting-run.ts` and `src/main/services/meeting/cache-warm.ts`.
+
+### T23. Hostile history fills the index or injects the decision pass
+
+Commit messages, exchanges and code comments are fenced in the decision call behind a hash-tagged line the text cannot forge; the call has no tools and one step, and its reply is parsed as data. Every stored quotation is cut from the source itself, and a quote not found there is dropped. Paths and symbols are checked against the index, and episodes, quotes and records have size caps. No commit diff is read, stored or sent. Everything is redacted before clipping. The pass is bounded as in T15.
+
+Enforced in `src/main/services/notes/decision-mining.ts` and `src/main/brain/understand/decisions/`.
+
+### T24. The local embedding model becomes a way out or a way in
+
+The model runs in main on the CPU through `onnxruntime-node`, with no network code in the path; no dependency downloads models. Text is only tokenised, cut to a fixed length and turned into numbers that order topics the app already holds. Vectors of speech and questions are never stored or logged. The model files ship in the installer, pinned by SHA-256 in a test. Every use has a time bound and falls back to keywords, and a model that fails to load is reported once.
+
+Enforced in `src/main/brain/embed/embedder.ts` and `src/main/services/notes/semantic.ts`; `scripts/check-package.mjs`, run by the release workflow, checks that only the Windows x64 CPU runtime is packaged.
+
+### T25. A compromised main-window page gives consent for the user
+
+The prepare sheet is a page, not a native dialog, so page code can call `project:prepare`. The channel takes the main window only, with a strict schema. Main writes the sheet's words from the real settings and checks their fingerprint when the user agrees and again just before consent is written; a mismatch writes nothing. Only `NotesService.grantConsent` turns consent on, and it goes only with `project:remove`.
+
+Enforced in `src/main/ipc/project.ts`, `src/main/services/project/consent-text.ts` and `src/main/services/notes/notes.ts`; an ESLint rule keeps the consent key with its owner.
+
+### T26. A compromised main-window page starts a meeting for the user
+
+Start meeting is a page button, so page code can call `meeting:agree`. Such a page could first switch on the microphone and automatic answers, leave the bar visible in shares and point the answers provider at an address it chooses. Every turn of the other side would then go there, unredacted, for the whole meeting, with the project notes in the prompt-cache request.
+
+Controls: `meeting:disclosure` and `meeting:agree` take the main window only. The agreement is a note built in main from current settings, never page values; it is short-lived, single-use and cleared when the bar goes. The fingerprint covers the project id, so words shown for one project cannot be agreed for another, and a project that is unknown, not yet read or without usable notes is refused.
+
+Main refuses the agreement while a settings or key write is in progress, and during a meeting refuses every key change and every settings change but the bar's three. A meeting keeps its project. The bar may switch the microphone and automatic answers, which adds no destination and shows on the bar. The main window's page never receives the meeting's transcript or its answers.
+
+The meeting bounds the worst case: the bar is on screen with End one press away, nothing is stored or logged, audio goes only to Deepgram, and it all ends with the meeting. Enforced in `src/main/ipc/meeting.ts`, `src/main/services/meeting/meeting-agreement.ts`, `src/main/ipc/settings.ts` and `src/main/ipc/secrets.ts`; an ESLint rule keeps the agreement's real wiring in `ipc/meeting.ts`.
+
+### T27. A compromised bar page abuses `meeting:set-source`
+
+The channel takes `{ source: 'pc' | 'mic', on: boolean }` from the bar only, with a strict schema, and acts only on the bar's own meeting while it listens. Main holds the two switches and checks them on every frame, so an off source is dropped and its speech stream closed.
+
+The microphone may be switched on even if it started off, as the agreement's words say. The saved microphone device is written from the main window only. The channel opens streams only to the agreed speech service, never starts a meeting and never touches the agreement, the project or the answers provider. A deliberate close never counts as the service failing.
+
+Enforced in `src/main/services/meeting/meeting-audio.ts` and `src/main/ipc/meeting.ts`; `meeting:capture-failed` has the same sender rule. The bar shows the state of both sources from main's status.
+
+### T28. The audio check lets the main window listen
+
+The "Check your audio" block uses a hidden window that opens the microphone and PC audio. A compromised main-window page can start check after check and keep a hidden window listening while the app is open, with no agreement. It gets back only a loudness step per source and two error flags; it receives no audio and cannot open capture itself.
+
+Controls: the main window is never given capture; the handlers allow the test window's top frame only while it exists. Main starts a check for the main window only, never during a meeting, and destroys the test window when the page asks, on its own timer, at an agreement or meeting start, when either window navigates, crashes or closes, and at a new check.
+
+The test window is a secure window, never shown, with no project text. It has the same preload as every window, so the audience check in main is what limits it to `meeting:audio-test-report` (audience `test`); the settings broadcast skips it. Reports are strict, carry no samples and are rate-limited by main.
+
+Enforced in `src/main/windows/audio-test.ts`, `src/main/windows/audio-test-window.ts`, `src/main/windows/permissions.ts` and `closePlan` in `src/main/windows/window-rules.ts`. The test chime is made in code, with no file or network.
+
+### T29. The question call sends speech before any answer exists
+
+With automatic answers on, speech goes to the answers provider to decide whether a turn is a question. The provider sees turns that are not questions, and a speaker, or a sound the PC plays, can try to steer the call.
+
+What leaves, unredacted: the project's name, the last few turns of both sides, each cut and fenced as untrusted speech, and the questions already answered in this meeting. It goes to the answers provider's small model for each long-enough turn of the other side that the local rule check does not call small talk, while the destination is the agreed one, and at each press of Answer.
+
+A call may start at the speech service's early end-of-turn signal, so some cover pauses; an answer started then is held in main and shown only if the turn ends with the same words. The question the call writes goes into the answer request fenced and labelled as untrusted, model-written text (`src/shared/evidence.ts`).
+
+Bounds: one attempt with a small output; the reply is data, SKIP or one line used as a question; nothing is stored or logged; a newer turn ends the call in flight. A steered call can only write a question, which gets an ordinary answer; it cannot reach a tool, a file or another provider.
+
+Enforced in `src/main/brain/meeting/question-call.ts`, `src/main/services/meeting/question-call.ts` and `src/main/services/meeting/early-answer.ts`; an ESLint rule bans `fetch` in the meeting files.
+
+### T30. The main window's microphone list is used to listen
+
+Chromium shows microphone names only to a page whose permission check for audio says yes. The check says yes for audio media to the main window's top frame only; every request from the main window to open a microphone or the screen is refused, and so is the device permission. The page learns input names and hears nothing.
+
+Enforced in `installPermissionPolicy` (`src/main/windows/permissions.ts`, set up in `src/main/index.ts`).
+
+### T31. A compromised bar page sends out what it can read
+
+The bar can send text to the answers provider (`ask:start`, `meeting:ask`), so it could send out anything it reads. It is told only the settings it reads (`barSettingsView`): the active project's id, the hotkeys, automatic answers, the chosen microphone, opacity and text size; never the project list, a folder, a provider, a model or an address. The view copies fields by name, so a new setting does not reach the bar by accident. The bar cannot change where its text or audio goes (T2).
+
+Enforced in `src/shared/bar-settings.ts`, `src/main/ipc/settings.ts` and `src/main/ipc/settings-broadcast.ts`; an ESLint rule keeps the bar's page from importing the main window's code.
+
+## Out of scope
+
+An attacker with administrator rights or physical access to the machine, a compromised operating system, and the security of the AI providers and Deepgram themselves. The index is not encrypted at rest; it holds redacted text and is protected by the user's Windows account, and the [data layout](data-layout.md) page says so.

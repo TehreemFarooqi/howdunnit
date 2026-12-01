@@ -1,0 +1,521 @@
+// Launch smoke test. It runs the UNPACKAGED build (`electron <repo>` on out/), so code paths that
+// only exist in a packaged app (asar, resources path, installer) are checked by the release workflow's package check and the manual release checks, not here.
+//
+// The app is started with its cwd set to a throwaway userData folder and the repo as the app path,
+// so a developer .env in the repo root is never read, and provider key variables are stripped.
+//
+// Key checks need an OS key store (DPAPI on Windows). Where it is unavailable they are reported as
+// SKIPPED, never as a silent pass; HOWDUNNIT_REQUIRE_KEYSTORE=1 turns that case into a failure.
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PROD_CSP } from '../../src/shared/csp';
+import { createFixtureProject } from '../helpers/fixture-project';
+import {
+  DUMMY_KEY,
+  appRoot,
+  barPages,
+  bootMeetingApp,
+  built,
+  indexFixture,
+  launchApp,
+  mainPage,
+  reopenHome,
+  startMeeting,
+  storeDummyKey,
+  removeTempDir,
+} from './helpers';
+import { tempDir } from '../helpers/temp';
+
+/** Every window is sandboxed, isolated and node-free. */
+async function checkWindows(app: ElectronApplication, count: number): Promise<void> {
+  const prefs = await app.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().map((wc) => {
+      // Present at runtime (Electron 45) but missing from the published typings.
+      const p = (
+        wc as unknown as {
+          getLastWebPreferences():
+            | {
+                sandbox?: boolean;
+                contextIsolation?: boolean;
+                nodeIntegration?: boolean;
+                webSecurity?: boolean;
+                webviewTag?: boolean;
+                nodeIntegrationInSubFrames?: boolean;
+                nodeIntegrationInWorker?: boolean;
+              }
+            | undefined;
+        }
+      ).getLastWebPreferences();
+      return {
+        url: wc.getURL(),
+        sandbox: p?.sandbox,
+        isolation: p?.contextIsolation,
+        node: p?.nodeIntegration,
+        webSecurity: p?.webSecurity,
+        webviewTag: p?.webviewTag,
+        nodeSubFrames: p?.nodeIntegrationInSubFrames,
+        nodeWorker: p?.nodeIntegrationInWorker,
+      };
+    }),
+  );
+  expect(prefs).toHaveLength(count);
+  for (const p of prefs) {
+    expect(p.url.startsWith('file://'), p.url).toBe(true);
+    expect(p.sandbox, p.url).toBe(true);
+    expect(p.isolation, p.url).toBe(true);
+    expect(p.node, p.url).toBe(false);
+    expect(p.webSecurity, p.url).toBe(true);
+    expect(p.webviewTag, p.url).toBe(false);
+    expect(p.nodeSubFrames, p.url).toBe(false);
+    expect(p.nodeWorker, p.url).toBe(false);
+  }
+}
+
+/** The CSP and the render under it, the bridge, denied devices, and blocked navigation, for one page. */
+async function checkPage(
+  app: ElectronApplication,
+  page: Page,
+  o: { microphoneDenied: boolean; navigateByAddress: boolean },
+): Promise<void> {
+  await page.waitForLoadState('domcontentloaded');
+  // 2. The strict CSP is present AND the React app rendered under it from file://.
+  const csp = await page.evaluate(
+    () => document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? '',
+  );
+  expect(csp).toBe(PROD_CSP);
+  await page.waitForFunction(() => (document.getElementById('root')?.childElementCount ?? 0) > 0, undefined, {
+    timeout: 20_000,
+  });
+
+  // 3. The bridge exists, Node does not.
+  const globals = await page.evaluate(() => ({
+    bridge: typeof window.howdunnit,
+    require: typeof (window as unknown as { require?: unknown }).require,
+    process: typeof (window as unknown as { process?: unknown }).process,
+  }));
+  expect(globals).toEqual({ bridge: 'object', require: 'undefined', process: 'undefined' });
+
+  // 4. Devices are denied by default. The permission states prove the policy on any machine;
+  // the getUserMedia error depends on hardware: with an audio input present the policy must
+  // refuse it (NotAllowedError); on a runner with no device Chromium stops earlier (NotFoundError).
+  const media = await page.evaluate(async () => {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const hasAudioInput = devices.some((d) => d.kind === 'audioinput');
+    const result = await navigator.mediaDevices.getUserMedia({ audio: true }).then(
+      () => 'granted',
+      (e: Error) => e.name,
+    );
+    const state = (name: string): Promise<string> =>
+      navigator.permissions.query({ name: name as PermissionName }).then(
+        (p) => p.state,
+        (e: Error) => `query failed: ${e.name}`,
+      );
+    return { hasAudioInput, result, microphone: await state('microphone'), camera: await state('camera') };
+  });
+  if (o.microphoneDenied) {
+    // Opening the microphone is refused. The permission STATE reads granted on purpose: it is the check that makes Chromium
+    // give the page the microphones' names for the list (T30); the request that opens a device is still refused, as asserted here.
+    expect(media.result).toBe(media.hasAudioInput ? 'NotAllowedError' : 'NotFoundError');
+    expect(media.microphone).toBe('granted');
+  }
+  expect(media.camera).toBe('denied');
+
+  // 5. Navigation and window.open are blocked.
+  const before = page.url();
+  const opened = await page.evaluate(() => window.open('https://example.com') === null);
+  expect(opened).toBe(true);
+  if (o.navigateByAddress) {
+    await page.evaluate(() => {
+      window.location.href = 'https://example.com/';
+    });
+    // A blocked navigation leaves this page's JS context alive: the round trip below
+    // fails or sees another page if the navigation had started.
+    expect(await page.evaluate(() => window.location.href)).toBe(before);
+    expect(page.url()).toBe(before);
+  }
+
+  // The guard itself, called directly (synchronous, so nothing to wait for): a sibling
+  // file:// page and an outside URL are both refused; the page's own URL is not.
+  const siblingPage = before.replace(/[^/]+\/index\.html(\?.*)?$/, 'elsewhere/index.html');
+  const refused = await app.evaluate(
+    ({ webContents }, args) => {
+      const wc = webContents.getAllWebContents().find((w) => w.getURL() === args.current)!;
+      const tryUrl = (url: string): boolean => {
+        let prevented = false;
+        wc.emit('will-navigate', { preventDefault: () => (prevented = true) }, url);
+        return prevented;
+      };
+      return { sibling: tryUrl(args.sibling), outside: tryUrl('https://example.com/'), same: tryUrl(args.current) };
+    },
+    { current: before, sibling: siblingPage },
+  );
+  expect(refused).toEqual({ sibling: true, outside: true, same: false });
+}
+
+test.describe('built app', () => {
+  // On CI a missing build is a broken pipeline, not something to skip.
+  test.skip(!built && !process.env.CI, 'run `npm run build` first');
+  test.beforeAll(() => {
+    if (!built && process.env.CI) throw new Error('out/main/index.js is missing: run `npm run build` before test:e2e');
+  });
+
+  test('launches sandboxed, renders under its CSP, denies devices and navigation', async () => {
+    // The preload must be a single file that only requires electron (sandbox rule).
+    const preload = readFileSync(join(appRoot, 'out', 'preload', 'index.js'), 'utf8');
+    const required = [...preload.matchAll(/require\(["']([^"']+)["']\)/g)].map((m) => m[1]);
+    expect(required.length).toBeGreaterThan(0);
+    expect(
+      required.every((name) => name === 'electron'),
+      `preload requires ${required.join(', ')}`,
+    ).toBe(true);
+    expect(preload, 'the preload must not bundle zod').not.toMatch(/zod/i);
+
+    const userData = tempDir('howdunnit-e2e-');
+    const app = await launchApp(userData);
+    try {
+      // The app starts with the main window only; the meeting bar exists only while a meeting does.
+      const main = await mainPage(app);
+      await main.waitForLoadState('domcontentloaded');
+      await main.waitForFunction(() => (document.getElementById('root')?.childElementCount ?? 0) > 0, undefined, {
+        timeout: 20_000,
+      }); // the app has started and drawn its screen
+      const urls = await app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().map((w) => w.webContents.getURL()),
+      );
+      expect(urls).toHaveLength(1);
+      expect(urls.some((u) => u.includes('/overlay/'))).toBe(false);
+      expect(app.windows()).toHaveLength(1);
+      await checkWindows(app, 1);
+      await checkPage(app, main, { microphoneDenied: true, navigateByAddress: true });
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
+  test('the meeting bar is sandboxed too, renders under its CSP, and its page blocks navigation', async () => {
+    test.setTimeout(120_000);
+    const { app, main, cleanup } = await bootMeetingApp('silent', 'howdunnit-e2e-barbox-');
+    try {
+      const bar = await startMeeting(app, main);
+      expect(app.windows()).toHaveLength(2);
+      await checkWindows(app, 2);
+      // The bar is granted the microphone during a meeting (the fake device in this gate), so only the camera is checked there.
+      // Setting its address would end the meeting (a navigation attempt does, even a blocked one: AGENTS.md, Known traps),
+      // so the bar's navigation guard is checked by calling it, and window.open is checked on the page.
+      await checkPage(app, bar, { microphoneDenied: false, navigateByAddress: false });
+    } finally {
+      await app.close();
+      cleanup();
+    }
+  });
+
+  test('the header opens settings and returns home', async () => {
+    const userData = tempDir('howdunnit-e2e-header-');
+    const app = await launchApp(userData);
+    try {
+      const main = await mainPage(app);
+      await main.evaluate(() => window.howdunnit.settingsSet({ setupDone: true }));
+      // Onboarded with no project: the empty home, never setup.
+      await expect(main.getByTestId('connect-project')).toBeVisible();
+      await expect(main.getByTestId('setup')).toHaveCount(0);
+      await expect(main.getByTestId('open-settings')).toBeVisible();
+      await main.getByTestId('open-settings').click();
+      await expect(main.getByTestId('settings-view')).toBeVisible();
+      await main.getByTestId('go-home').click();
+      await expect(main.getByTestId('connect-project')).toBeVisible();
+      await expect(main.getByTestId('settings-view')).toHaveCount(0);
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
+  test('settings sections: transcription, meeting bar and theme', async () => {
+    const userData = tempDir('howdunnit-e2e-sections-');
+    const app = await launchApp(userData);
+    try {
+      const main = await mainPage(app);
+      await main.evaluate(() => window.howdunnit.settingsSet({ setupDone: true }));
+      await main.getByTestId('open-settings').click();
+      await expect(main.getByTestId('settings-answers')).toBeVisible();
+      await main.getByTestId('settings-nav-transcription').click();
+      await expect(main.getByTestId('stt-test')).toBeVisible();
+      await main.getByTestId('settings-nav-meeting-bar').click();
+      await expect(main.getByTestId('settings-meeting-bar')).toBeVisible();
+      await main.getByTestId('settings-nav-appearance').click();
+      await main.getByTestId('theme-light').click();
+      await expect(main.locator('html')).toHaveAttribute('data-theme', 'light');
+      expect((await main.evaluate(() => window.howdunnit.settingsGet())).appearance.theme).toBe('light');
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
+  test("Settings, Answers shows a notice when a replaced key or a new provider will receive the prepared projects' data", async () => {
+    const userData = tempDir('howdunnit-e2e-provider-notice-');
+    const app = await launchApp(userData);
+    try {
+      const main = await mainPage(app);
+      await main.evaluate(() => window.howdunnit.settingsSet({ setupDone: true, llm: { provider: 'anthropic' } }));
+      test.skip(!(await storeDummyKey(main)), 'the OS key store is unavailable');
+      await main.getByTestId('open-settings').click();
+      await main.getByTestId('settings-nav-answers').click();
+      const notice = main.getByTestId('provider-change-notice');
+      await expect(main.getByTestId('key-input-anthropic')).toBeVisible();
+      await expect(notice).toHaveCount(0);
+      // Typing over the stored key: the line shows; clearing the box takes it away.
+      await main.getByTestId('key-input-anthropic').fill('a-replacement');
+      await expect(notice).toBeVisible();
+      await main.getByTestId('key-input-anthropic').fill('');
+      await expect(notice).toHaveCount(0);
+      // Choosing another provider: the line shows and stays for this visit.
+      await main.getByTestId('llm-provider').selectOption('gemini');
+      await expect(notice).toBeVisible();
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
+  test('a key typed for one provider is not carried to another, and not back again', async () => {
+    const userData = tempDir('howdunnit-e2e-keyswitch-');
+    const app = await launchApp(userData);
+    try {
+      const main = await mainPage(app);
+      await main.evaluate(() => window.howdunnit.settingsSet({ setupDone: true, llm: { provider: 'anthropic' } }));
+      await main.getByTestId('open-settings').click();
+      await main.getByTestId('settings-nav-answers').click();
+      await main.getByTestId('key-input-anthropic').fill('typed-but-not-saved');
+      await expect(main.getByTestId('key-input-anthropic')).toHaveValue('typed-but-not-saved');
+      await main.getByTestId('llm-provider').selectOption('gemini');
+      await expect(main.getByTestId('key-input-gemini')).toBeVisible();
+      await expect(main.getByTestId('key-input-gemini')).toHaveValue('');
+      await expect(main.getByTestId('key-input-anthropic')).toHaveCount(0);
+      await main.getByTestId('llm-provider').selectOption('anthropic');
+      await expect(main.getByTestId('key-input-anthropic')).toBeVisible();
+      await expect(main.getByTestId('key-input-anthropic')).toHaveValue('');
+      // Nothing was saved along the way.
+      expect((await main.evaluate(() => window.howdunnit.secretsStatus())).anthropic).toBe(false);
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
+  test('the meetings switches flip and store their settings', async () => {
+    const userData = tempDir('howdunnit-e2e-meetings-');
+    const app = await launchApp(userData);
+    try {
+      const main = await mainPage(app);
+      await main.evaluate(() => window.howdunnit.settingsSet({ setupDone: true }));
+      await main.getByTestId('open-settings').click();
+      await main.getByTestId('settings-nav-meetings').click();
+      const get = () => main.evaluate(() => window.howdunnit.settingsGet().then((s) => s.meeting));
+      const before = await get();
+      for (const [testId, key] of [
+        ['microphone', 'microphone'],
+        ['auto-answer', 'autoAnswer'],
+        ['hide-from-share', 'hideFromScreenShare'],
+      ] as const) {
+        const sw = main.getByTestId(testId);
+        expect(before[key], key).toBe(false); // every meeting choice starts off
+        await expect(sw).toHaveAttribute('aria-checked', String(before[key]));
+        await sw.click();
+        await expect(sw).toHaveAttribute('aria-checked', String(!before[key]));
+        await expect.poll(async () => (await get())[key]).toBe(!before[key]);
+      }
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
+  test('the meeting bar ranges store what the keyboard chose, and show the same value', async () => {
+    const userData = tempDir('howdunnit-e2e-bar-');
+    const app = await launchApp(userData);
+    try {
+      const main = await mainPage(app);
+      await main.evaluate(() => window.howdunnit.settingsSet({ setupDone: true }));
+      await main.getByTestId('open-settings').click();
+      await main.getByTestId('settings-nav-meeting-bar').click();
+      const before = await main.evaluate(() => window.howdunnit.settingsGet().then((s) => s.overlay));
+      const opacity = main.getByTestId('bar-opacity');
+      await opacity.focus();
+      for (let i = 0; i < 4; i++) await opacity.press('ArrowLeft');
+      await main.keyboard.press('Tab');
+      await expect
+        .poll(async () => (await main.evaluate(() => window.howdunnit.settingsGet())).overlay.opacity)
+        .toBeLessThan(before.opacity);
+      const stored = (await main.evaluate(() => window.howdunnit.settingsGet())).overlay.opacity;
+      await expect(main.getByTestId('settings-meeting-bar').locator('.app-range__value').first()).toHaveText(
+        `${Math.round(stored * 100)}%`,
+      );
+      const size = main.getByTestId('bar-font-size');
+      await size.focus();
+      for (let i = 0; i < 3; i++) await size.press('ArrowLeft');
+      await main.keyboard.press('Tab');
+      await expect
+        .poll(async () => (await main.evaluate(() => window.howdunnit.settingsGet())).overlay.fontSize)
+        .toBe(before.fontSize - 3);
+      await expect(main.getByTestId('settings-meeting-bar').locator('.app-range__value').nth(1)).toHaveText(
+        `${before.fontSize - 3} px`,
+      );
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
+  test('Start meeting without a transcription key opens Settings, Transcription, and starts nothing', async () => {
+    test.setTimeout(120_000);
+    const base = tempDir('howdunnit-e2e-nokey-');
+    const fx = createFixtureProject(join(base, 'fixture'));
+    const userData = join(base, 'userData');
+    mkdirSync(userData, { recursive: true });
+    // The folder dialog can only be answered in the test gate, so the project is read there, and the app is started again on the same folder
+    // without the gate: the real Deepgram provider, and no key is stored.
+    const first = await launchApp(userData, {
+      HOWDUNNIT_E2E: '1',
+      HOWDUNNIT_E2E_PICK_FOLDER: fx.project,
+      CLAUDE_CONFIG_DIR: fx.claudeDir,
+    });
+    try {
+      await indexFixture(await mainPage(first));
+    } finally {
+      await first.close();
+    }
+    const app = await launchApp(userData, { CLAUDE_CONFIG_DIR: fx.claudeDir });
+    try {
+      const main = await mainPage(app);
+      // The answers key is there (a dummy one), so only the Deepgram key is missing: Start meeting is enabled, and pressing it opens Settings.
+      await main.evaluate(() => window.howdunnit.settingsSet({ llm: { provider: 'anthropic' } }));
+      test.skip(!(await storeDummyKey(main)), 'OS key storage unavailable');
+      expect((await main.evaluate(() => window.howdunnit.secretsStatus())).deepgram).toBe(false);
+      // Home reads the key's state when it opens, as it does after a person stores a key in Settings: leave it and come back.
+      await reopenHome(main);
+      await expect(main.getByTestId('key-missing')).toHaveCount(0);
+      await expect(main.getByTestId('start-meeting')).toBeEnabled();
+      await main.getByTestId('start-meeting').click();
+      await expect(main.getByTestId('settings-transcription')).toBeVisible({ timeout: 30_000 });
+      await expect(main.getByTestId('key-banner')).toBeVisible();
+      await expect(main.getByTestId('key-banner-project')).toContainText('howdunnit billing sample'); // the banner names the project the meeting was for
+      await expect(main.getByTestId('key-input-deepgram')).toBeVisible();
+      await expect(main.getByTestId('meeting-start')).toHaveCount(0);
+      await expect(main.getByTestId('meeting-agree')).toHaveCount(0);
+      // Main refuses it as well, whatever the page shows.
+      const refused = await main.evaluate(async () => {
+        const [{ id }] = await window.howdunnit.projectList();
+        const { fingerprint } = await window.howdunnit.meetingDisclosure(id);
+        return window.howdunnit.meetingAgree(id, fingerprint).then(
+          () => 'agreed',
+          (e: Error) => e.message,
+        );
+      });
+      expect(refused).toContain('Add a Deepgram key first.');
+      await expect.poll(() => barPages(app).length).toBe(0);
+      // "Deepgram key added." and Back to the meeting after a good test are covered by tests/renderer/app/app-view-state.test.ts: this launch has no test
+      // gate (the real provider is what makes the key missing), so it has no fake provider whose test could pass without a real key.
+    } finally {
+      await app.close();
+      try {
+        removeTempDir(base);
+      } catch {
+        // left for the system's temp clean-up
+      }
+    }
+  });
+
+  test('a stored key is a boolean to the renderer and is not on disk in plaintext', async () => {
+    const userData = tempDir('howdunnit-e2e-key-');
+    const app = await launchApp(userData);
+    try {
+      const page = await mainPage(app);
+      const stored = await storeDummyKey(page);
+      test.skip(!stored, 'OS key storage unavailable');
+
+      const visible = await page.evaluate(async () => {
+        const api = window.howdunnit;
+        return JSON.stringify({
+          names: Object.keys(api),
+          settings: await api.settingsGet(),
+          status: await api.secretsStatus(),
+          providers: await api.providersList(),
+          info: await api.appInfo(),
+          html: document.documentElement.outerHTML,
+        });
+      });
+      expect(visible).not.toContain(DUMMY_KEY);
+      const status = await page.evaluate(() => window.howdunnit.secretsStatus());
+      expect(status.anthropic).toBe(true);
+      expect(readFileSync(join(userData, 'secrets.json'), 'utf8')).not.toContain(DUMMY_KEY);
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
+  test('a key stored through the real safeStorage path survives a restart', async () => {
+    const userData = tempDir('howdunnit-e2e-restart-');
+    let app = await launchApp(userData);
+    try {
+      const first = await mainPage(app);
+      const stored = await storeDummyKey(first);
+      test.skip(!stored, 'OS key storage unavailable');
+      await app.close();
+
+      app = await launchApp(userData); // same userData: the key must come back from disk through the OS key store
+      const page = await mainPage(app);
+      const seen = await page.evaluate(async () => {
+        const api = window.howdunnit;
+        return JSON.stringify({
+          status: await api.secretsStatus(),
+          settings: await api.settingsGet(),
+          providers: await api.providersList(),
+          html: document.documentElement.outerHTML,
+        });
+      });
+      expect(JSON.parse(seen).status.anthropic).toBe(true);
+      expect(seen).not.toContain(DUMMY_KEY);
+      expect(readFileSync(join(userData, 'secrets.json'), 'utf8')).not.toContain(DUMMY_KEY);
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
+  // Modelled on "the meetings switches flip and store their settings" (the switches) and on the restart test above (close, launch again on the same folder).
+  test('the three meeting switches, switched on in Settings, are still on after a restart', async () => {
+    const userData = tempDir('howdunnit-e2e-meeting-restart-');
+    let app = await launchApp(userData);
+    try {
+      const main = await mainPage(app);
+      await main.evaluate(() => window.howdunnit.settingsSet({ setupDone: true }));
+      await main.getByTestId('open-settings').click();
+      await main.getByTestId('settings-nav-meetings').click();
+      const get = (page: Page) => page.evaluate(() => window.howdunnit.settingsGet().then((s) => s.meeting));
+      expect(await get(main)).toMatchObject({ microphone: false, autoAnswer: false, hideFromScreenShare: false }); // all off to begin with
+      for (const testId of ['microphone', 'auto-answer', 'hide-from-share']) {
+        await main.getByTestId(testId).click();
+        await expect(main.getByTestId(testId)).toHaveAttribute('aria-checked', 'true');
+      }
+      await expect
+        .poll(() => get(main))
+        .toMatchObject({ microphone: true, autoAnswer: true, hideFromScreenShare: true });
+      await app.close();
+
+      app = await launchApp(userData); // same userData: the choices must come back from disk
+      const again = await mainPage(app);
+      expect(await get(again)).toMatchObject({ microphone: true, autoAnswer: true, hideFromScreenShare: true });
+      await again.getByTestId('open-settings').click();
+      await again.getByTestId('settings-nav-meetings').click();
+      for (const testId of ['microphone', 'auto-answer', 'hide-from-share'])
+        await expect(again.getByTestId(testId)).toHaveAttribute('aria-checked', 'true');
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+});

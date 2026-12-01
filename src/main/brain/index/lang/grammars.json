@@ -1,0 +1,13 @@
+{
+  "typescript": ["ts", "mts", "cts"],
+  "tsx": ["tsx"],
+  "javascript": ["js", "jsx", "mjs", "cjs"],
+  "python": ["py"],
+  "go": ["go"],
+  "rust": ["rs"],
+  "java": ["java"],
+  "c-sharp": ["cs"],
+  "cpp": ["c", "h", "cc", "cpp", "cxx", "hpp", "hh"],
+  "ruby": ["rb"],
+  "php": ["php"]
+}

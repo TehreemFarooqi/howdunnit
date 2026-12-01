@@ -1,0 +1,76 @@
+# Privacy and consent
+
+Howdunnit keeps the project index and the project notes on your PC. It has no account, no telemetry and no server of its own. The providers you choose have their own terms and retention policies; check them.
+
+| Action | What goes to a provider |
+|---|---|
+| Connect a project folder | Nothing. |
+| **Prepare project** | Redacted code and history to your answer provider. |
+| **Ask a question** | Your question as typed, the project notes, redacted history excerpts and, for a decision, the redacted lines of the code comment it rests on, to your answer provider. |
+| **Start meeting** | PC audio (and your microphone, if on) to Deepgram. Questions, with recent speech, to your answer provider. With auto-answer on, what others say also goes there. |
+| **Test audio** | Nothing. The check runs on your PC and stops after 30 seconds. |
+
+## Preparing a project
+
+Nothing is sent about a project until you agree on its prepare sheet. Pressing **Prepare project** there is the agreement to send its redacted code and history to the provider the sheet names. It is the only way to turn the project notes on, and the agreement always covers the history. Cancel, Escape or closing the sheet reads nothing, sends nothing and records no agreement, though the folder stays on the project list.
+
+Howdunnit reads the code, the local Git commit messages and the names of the files each commit changed, and the Claude Code sessions for the folder. It reads no Git diffs and no remotes. Decisions are looked for in the history and in rationale comments in the code, and a short record of each is stored on your PC with the project notes. Redaction removes common key and password formats before anything is stored or sent. It can miss unusual secrets.
+
+A project is always prepared in full, with no limit on what the build spends. It runs until it is done or you press **Stop**. For priced models the card shows the spend as the build runs; your provider's bill is the final figure. [Provider costs](providers.md#costs)
+
+Howdunnit checks the provider, the model that writes the notes and the endpoint when you press **Prepare project**, and again after reading the folder. If any of them changed in between, nothing is sent; press **Prepare project** again to see the new destination.
+
+Once recorded, the agreement belongs to the project, not to one provider. If you later change the provider, model or endpoint in Settings, the new one is used for builds, catch-ups and answers without asking again. **Settings → Answers** says so in one line when you change the provider or its address, or start replacing its key. Check that you are allowed to send the project's data to the new destination.
+
+A build that is running when the provider changes stops before its next request and keeps the pages already written; **Continue preparing** carries on with the new provider.
+
+Nothing is rewritten on its own when the project changes. **Catch up on changes** reads the folder again and, under the agreement you gave, rewrites the pages that are out of date or missing.
+
+## Questions
+
+Your typed question goes to the answer provider exactly as you typed it, without redaction. With it go the project notes and redacted history excerpts: a few with any question, more when the question asks why something was built a certain way. Whether a question asks why is decided on your PC by a fixed list of words. Code goes only where a decision record rests on a comment in the code: the redacted lines of that comment. A typed question includes no meeting transcript.
+
+Matching a question to the project notes by meaning runs on your PC. Nothing leaves your PC only when the answer provider is Ollama running on this PC; a remote Ollama or an OpenAI-compatible endpoint receives everything listed above over the network.
+
+## Meetings
+
+**Start meeting** is offered only for a project whose project notes can be used, and the meeting is for the project whose card you pressed. Before every meeting, the **Start a meeting** screen shows three switches, **Listen to my microphone in meetings**, **Answer questions without being asked** and **Hide the meeting bar from screen shares**, all off until you turn them on. Howdunnit remembers your choice. Under the switches, a short map says where each thing goes:
+
+| Where | What |
+|---|---|
+| To Deepgram | Your PC audio, and your microphone if you switch it on (at the start or during the meeting), to transcribe them. |
+| To your answer provider | Each question you ask, or that is answered for you, with the project notes and the last part of the meeting. When the provider caches prompts and a model is set, the project notes are also sent once when listening starts, before anyone speaks. |
+| Also to your answer provider | What others say, as it is heard, to find questions, with the turns just before it; your own words are among them when your microphone is on. From the start with auto-answer on, otherwise from when you switch it on during the meeting. |
+| Kept by Howdunnit | No meeting transcript or answers after the meeting ends. |
+
+When the answer provider is at an address you typed that is not this PC, both answer-provider rows name its host and port. When the address is this PC, they say the provider is on this PC. Whether it runs here is decided from the address, never from the provider's name.
+
+Pressing **Start meeting** on that screen is your agreement to listen, and no audio is sent before it. The agreement names the project, and the meeting's answers use that project until the meeting ends. A meeting cannot start while a settings or key change is still being saved.
+
+PC audio is everything your PC plays, including other apps and notifications. The microphone is a second stream. During the meeting, the bar switches each source and auto-answer on or off at once; switching a source off stops its capture and its stream. A dot on the bar and on its collapsed tile shows while a source is on, and the bar says **Paused** when none is.
+
+While a meeting runs, Settings shows only the bar's look and auto-answer, and Howdunnit refuses any other change of settings or keys until the meeting ends. Deepgram is the only transcription service. The transcript lives in memory and is dropped when the meeting ends.
+
+**Auto-answer** acts only on what the other side says (the PC audio), never on your microphone. Howdunnit drops greetings, audio checks and very short turns on your PC. Each remaining turn goes to the answer provider with the last six turns of the conversation from both sides (up to 400 characters each) and the last three questions already answered, so it can write the question out or decide the turn is not a question.
+
+Auto-answer may start when a turn shows an early sign of ending. If the answer provider, its address or its model changes, auto-answer pauses for the rest of the meeting.
+
+Pressing **Answer** sends the same last six turns but asks for a question in every case. If that call fails or is slow, the last turn is used as it was heard. An answer, pressed or automatic, sends the question and the last part of the conversation (4,000 characters by default) to the answer provider. Automatic answers appear without a key press.
+
+Meeting text is sent as it was heard, without redaction, and Howdunnit stores and logs none of it. The one request a caching provider gets when listening starts holds the answer rules and the project notes (every page when they are small enough, otherwise the system page) and no meeting speech.
+
+Tell the people in the meeting that an assistant is listening, and get any consent your workplace and jurisdiction require. See [responsible use](../ETHICS.md).
+
+### Screen sharing
+
+The **Hide the meeting bar from screen shares** switch decides whether Howdunnit asks Windows to leave the bar out of screen captures. It is off by default. Switched on, the bar and its collapsed tile are left out of captures that respect Windows capture exclusion.
+
+That is not a guarantee against every capture method, and what viewers see also depends on whether you share a screen or a window.
+
+You choose on the **Start a meeting** screen or in **Settings → Meetings**, and the choice holds for the whole meeting. The main window is never excluded from capture, and it can appear in a share if it is on screen.
+
+## Removing local data
+
+There is no switch that turns the project notes off. To remove them, choose **Remove project** in the project card's menu. It deletes the project's index from your PC, and with it the project notes and the agreement. Your project folder and your Claude Code history are not touched.
+
+Keys are stored encrypted by Windows. See [data layout](data-layout.md) for the app's files and [the architecture](architecture.md) for the technical data flow.

@@ -1,0 +1,180 @@
+import { existsSync } from 'node:fs';
+import {
+  MISSING_ON_DISK,
+  REINCLUDE_HINT,
+  canReinclude,
+  missingFilesSentence,
+  skipLabel,
+} from '../../../shared/skip-labels';
+import type { CoverageSummary } from '../../../shared/types';
+import type { Coverage, ExclusionReason } from '../types';
+import { Store } from './store';
+
+const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+const REASONS: Record<ExclusionReason, string> = {
+  'outside-folder': 'recorded outside this folder',
+  'nested-repo': 'recorded in a separate git repository inside this folder',
+  'no-cwd': 'with no recorded folder',
+  'excluded-by-user': 'excluded by you',
+};
+
+/** Human summary of what the index holds. States only what was found locally, never who deleted what. */
+export function formatCoverage(c: Coverage): string {
+  const lines = [`Indexed ${c.projectDir} in ${(c.tookMs / 1000).toFixed(1)} s`];
+  const skipped = Object.entries(c.repo.skipped)
+    .filter(([, n]) => n > 0)
+    .map(([why, n]) => `${n} ${skipLabel(why)}`)
+    .join(', ');
+  lines.push(
+    c.repo.problem
+      ? `  Code: not updated: ${c.repo.problem}. Code indexed by earlier runs is kept.`
+      : `  Code: ${plural(c.repo.files, 'file')}${skipped ? ` (skipped: ${skipped})` : ''}`,
+  );
+  if (!c.repo.problem) {
+    const examples = Object.entries(c.repo.skippedExamples ?? {}).filter(([, e]) => e.length);
+    for (const [why, e] of examples.filter(([why]) => canReinclude(why)))
+      lines.push(
+        `    Skipped as ${skipLabel(why)}: ${c.repo.skipped[why] ?? e.length} (e.g. ${e.join(', ')}${(c.repo.skipped[why] ?? 0) > e.length ? ', …' : ''})`,
+      );
+    if (examples.some(([why]) => canReinclude(why)))
+      lines.push(
+        `    ${REINCLUDE_HINT.replace(/\.$/, '')}, or pass --exclude '!glob' for a minified, build-output or dependency path.`,
+      );
+    const missing = c.repo.skipped[MISSING_ON_DISK] ?? 0;
+    if (missing > 0) lines.push(`    Not on disk: ${missingFilesSentence(missing)}`);
+  }
+  const big = c.repo.problem ? [] : (c.repo.tooLarge ?? []);
+  if (big.length) {
+    const more = big.length > 5 ? ` (+${big.length - 5} more)` : '';
+    lines.push(`    Not indexed (too large): ${big.slice(0, 5).join(', ')}${more}`);
+  }
+  lines.push(`  Git: ${plural(c.commits, 'commit')}`);
+  const s = c.sessions;
+  if (!c.historyAvailable) {
+    const found = c.excludedSessions.length;
+    lines.push(
+      `  Claude Code history: ${found ? `${plural(found, 'session')} found, none used.` : 'none found for this folder.'} Code questions still work; answers will not include development history.`,
+      '    If the project used to live in another folder, run again with --previous "<old folder>".',
+    );
+  } else {
+    const range = s.oldest && s.newest ? ` (${s.oldest.slice(0, 10)} to ${s.newest.slice(0, 10)})` : '';
+    const kept = s.keptFromDeleted ? `, plus ${s.keptFromDeleted} no longer on disk (kept from earlier runs)` : '';
+    const subs = s.subagentRuns ? `, ${plural(s.subagentRuns, 'subagent run')}` : '';
+    lines.push(
+      `  Claude Code history: ${plural(s.included, 'session')}${range}${kept}${subs}, ${plural(c.memoryFiles, 'memory note')}`,
+    );
+    if (c.oldestCommit && s.oldest && c.oldestCommit.slice(0, 10) < s.oldest.slice(0, 10)) {
+      lines.push(
+        `    Git history starts ${c.oldestCommit.slice(0, 10)} but the oldest session found is from ${s.oldest.slice(0, 10)}: earlier work has no session history here.`,
+      );
+    }
+  }
+  if (c.historyProblem) lines.push(`    Not updated this time: ${c.historyProblem}.`);
+  for (const p of c.sharedHistoryWith ?? []) {
+    lines.push(
+      `    Memory notes not used: ${p} writes to the same Claude Code folder, so its notes can't be told apart from this project's.`,
+      `    If ${p} was this project's earlier folder, run again with --previous "${p}".`,
+    );
+  }
+  if (c.excludedSessions.length) {
+    const counts = new Map<ExclusionReason, number>();
+    for (const e of c.excludedSessions) counts.set(e.reason, (counts.get(e.reason) ?? 0) + 1);
+    const why = [...counts].map(([reason, n]) => `${n} ${REASONS[reason]}`).join(', ');
+    lines.push(`  Not used: ${plural(c.excludedSessions.length, 'session')} (${why}).`);
+    const nested = new Map<string, string>();
+    for (const e of c.excludedSessions)
+      if (e.reason === 'nested-repo') for (const p of e.outsidePaths) nested.set(p.toLowerCase(), p);
+    for (const p of nested.values())
+      lines.push(`    ${p} is its own git repository: add it as a separate project to use its history.`);
+    for (const p of c.suggestedPreviousLocations) {
+      lines.push(
+        `    Looks like a previous location of this project: ${p}`,
+        `    If it is, run again with --previous "${p}" to include those sessions.`,
+      );
+    }
+  }
+  if (c.malformedLines) lines.push(`  Skipped ${plural(c.malformedLines, 'unreadable line')} in session files.`);
+  const unknown = Object.entries(c.unknownRecordTypes);
+  if (unknown.length)
+    lines.push(`  Ignored unrecognised record types: ${unknown.map(([t, n]) => `${t} ×${n}`).join(', ')}`);
+  return lines.join('\n');
+}
+
+const day = (iso: string | undefined): string | undefined => iso?.slice(0, 10);
+
+/** The numbers and dates of a sync result, with no paths, for a window to show. */
+export function coverageSummary(c: Coverage): CoverageSummary {
+  // Fixed wording only: the upstream text (git stderr, folder paths) stays in the local CLI output.
+  const missing = c.repo.problem ? 0 : (c.repo.skipped[MISSING_ON_DISK] ?? 0);
+  const problems = [
+    c.repo.problem && 'Code not updated: git could not read the repository.',
+    missing > 0 && missingFilesSentence(missing),
+    c.historyProblem && 'History not updated: the Claude Code history folder could not be read.',
+  ].filter((p): p is string => typeof p === 'string');
+  return {
+    codeFiles: c.repo.files,
+    skipped: Object.entries(c.repo.skipped)
+      .filter(([, n]) => n > 0)
+      .map(([reason, count]) => {
+        const examples = c.repo.skippedExamples?.[reason];
+        return examples?.length ? { reason, count, examples } : { reason, count };
+      }),
+    tooLarge: c.repo.tooLarge?.length ?? 0,
+    filesNotOnDisk: missing,
+    commits: c.commits,
+    sessions: c.sessions.included,
+    sessionsKeptFromDeleted: c.sessions.keptFromDeleted,
+    subagentRuns: c.sessions.subagentRuns,
+    memoryNotes: c.memoryFiles,
+    oldestSession: day(c.sessions.oldest),
+    newestSession: day(c.sessions.newest),
+    historyAvailable: c.historyAvailable,
+    sessionsNotUsed: c.excludedSessions.length,
+    problems,
+    tookMs: c.tookMs,
+  };
+}
+
+/**
+ * The summary of the last sync stored in an index file. Null when the file is missing, was never synced, or cannot be
+ * read (locked, corrupt): one bad index must not break listing the other projects.
+ */
+export function storedCoverageSummary(dbPath: string): CoverageSummary | null {
+  if (!existsSync(dbPath)) return null;
+  let store: Store | undefined;
+  try {
+    store = new Store(dbPath);
+    const raw = store.meta.get('coverage');
+    if (!raw) return null;
+    return {
+      ...coverageSummary(JSON.parse(raw) as Coverage),
+      codeRoleFiles: store.fileTable.countFilesWithRole('code'),
+    };
+  } catch {
+    return null;
+  } finally {
+    try {
+      store?.close();
+    } catch {
+      // Nothing useful to do with a failed close.
+    }
+  }
+}
+
+/** One line on how symbols were found, so a parser that failed to load shows on the first index instead of silently degrading every file. */
+export function formatExtraction(counts: Record<string, number>, failedGrammars: string[]): string {
+  const names: Record<string, string> = {
+    'tree-sitter': 'tree-sitter',
+    regex: 'line patterns',
+    keys: 'config keys',
+    none: 'no symbols',
+  };
+  const parts = Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([m, n]) => `${n} by ${names[m] ?? m}`);
+  const failed = failedGrammars.length
+    ? ` Parser could not load: ${failedGrammars.join(', ')} (those files use line patterns).`
+    : '';
+  return `Symbols: ${parts.join(', ') || 'none'}.${failed}`;
+}
