@@ -48,3 +48,14 @@ jobs:
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
           tar -xz -f gitleaks.tar.gz gitleaks
           ./gitleaks git --redact --verbose --exit-code 1 .
+
+  # Fails a pull request that brings in a dependency with a known high or critical advisory. It looks only at what the
+  # pull request changes; the audit step above covers what is already shipped.
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high

@@ -1,22 +1,13 @@
 # Security updates come from the repository setting and are not limited by this file.
-# Version updates are monthly, grouped by minor and patch; major versions are upgraded by hand.
+# npm: security updates only. Routine version updates are batched and tested together by hand, so the limit of 0 stops
+# Dependabot opening pull requests for them. GitHub Actions: monthly, grouped.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: monthly
-    open-pull-requests-limit: 5
-    ignore:
-      - dependency-name: '*'
-        update-types: ['version-update:semver-major']
-    groups:
-      development-dependencies:
-        dependency-type: development
-        update-types: [minor, patch]
-      production-dependencies:
-        dependency-type: production
-        update-types: [minor, patch]
+    open-pull-requests-limit: 0
   - package-ecosystem: github-actions
     directory: /
     schedule:
