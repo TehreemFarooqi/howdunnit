@@ -136,7 +136,7 @@ Enforced in `src/main/services/notes/build/` and `src/main/services/notes/decisi
 
 ### T16. A malicious or vulnerable dependency, or a secret committed to the repository
 
-Installs use the lockfile (`npm ci`). CI runs the licence allowlist (`npm run check:licenses`), `npm audit` on production dependencies and gitleaks over the full history. Dependabot opens grouped monthly updates; major versions are upgraded by hand. The AI SDK packages are pinned to exact versions, and an upgrade is its own reviewed change.
+Installs use the lockfile (`npm ci`). CI runs the licence allowlist (`npm run check:licenses`), `npm audit` on production dependencies and gitleaks over the full history, and a pull request that adds a dependency with a high-severity advisory fails its dependency review. Workflow steps are pinned to a full commit id. Dependabot opens pull requests for security fixes and, monthly and grouped, for workflow steps; other version updates are tested together and major versions are upgraded by hand. The AI SDK packages are pinned to exact versions, and an upgrade is its own reviewed change. Advisories in build tools that have no fitting fix are listed in `SECURITY.md`.
 
 Enforced in `.github/workflows/ci.yml`, `.github/dependabot.yml` and `scripts/license-exceptions.json`.
 

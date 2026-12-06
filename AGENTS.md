@@ -40,11 +40,12 @@ Test what a user, caller or attacker could notice: behaviour, security and priva
 - Record the agreement to listen only through `meeting:agree` from the main window. It names its project, and the meeting keeps that project for its whole life.
 - Let sentences shown to the user name only controls that exist. Decide behaviour by a constant or reason code, never by comparing a sentence.
 - Report measurements with their sample size, and label estimates.
+- Pin a workflow step to a full commit id, with its version in a comment.
 - Fix the cause, not the symptom: find where the fault originates, show the evidence, change that, and name the cause. A downstream check, retry or fallback is a fix only when a source fix has been shown not to work.
 
 ## Ask first
 
-- Adding a dependency. Allowed licences: MIT, Apache-2.0, BSD, ISC, 0BSD, CC0, BlueOak; OFL-1.1 for fonts only; Unlicense by named exception in `scripts/license-exceptions.json` (exact name, version and licence). Never GPL, AGPL, PolyForm or unlicensed code.
+- Adding a dependency, or updating one for any reason other than a security fix. Allowed licences: MIT, Apache-2.0, BSD, ISC, 0BSD, CC0, BlueOak; OFL-1.1 for fonts only; Unlicense by named exception in `scripts/license-exceptions.json` (exact name, version and licence). Never GPL, AGPL, PolyForm or unlicensed code.
 - Any new network destination, platform, coding-agent integration or telemetry.
 - Anything that spends money, such as API benchmarks or paid services.
 
@@ -74,4 +75,6 @@ Test what a user, caller or attacker could notice: behaviour, security and priva
 - Above 100% display scaling, setting back the bounds `getBounds()` returned grows the window a pixel each time. Take sizes from constants and stored values, and move the bar only through `placeBar` (the tile through `tileBounds`) with the work area of its own display.
 - An `invoke` reply and events sent earlier with `webContents.send` can arrive in either order. The bar pairs them by meeting number (`src/renderer/overlay/controller.ts`); do the same.
 - Page addresses carry `?theme=`. Compare them ignoring the query, as `isSamePage` and `isTrustedFrame` do.
+- `npm audit` can print "fix available" when no fixed version fits what the packages using it require. `npm audit fix --dry-run --package-lock-only` shows whether the lockfile would change. Advisories in build tools that have no fitting fix are listed in `SECURITY.md`.
+- `npm install --no-save` puts other packages back to the lockfile's versions, so a version swap made with it proves nothing. Compare versions with `--save-exact` and `npm ci` between steps.
 - gitleaks flags fake keys built from string pieces and assigned to a name containing `KEY`, and comments quoting those pieces. Use neutral names such as `secret`.
