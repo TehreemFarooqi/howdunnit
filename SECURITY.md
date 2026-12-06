@@ -22,5 +22,5 @@ For example: traffic to a provider you did not choose, a window reaching what it
 
 ## Known dependency advisories
 
-- **minimatch in the packaging toolchain.** electron-builder uses affected versions with file patterns from this repository. They are development dependencies and do not ship in the app. [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)
+- **minimatch and glob in the packaging toolchain.** electron-builder uses affected versions with file patterns from this repository. They are development dependencies and do not ship in the app. [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4), [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)
 - **tar in the packaging toolchain.** electron-builder and node-gyp use tar 7, which has open advisories about unpacking crafted archives; the fixed line is tar 8, which they do not accept yet. Here tar only unpacks the archives these two tools download for themselves (packaging tools and Node headers). It is a development dependency and does not ship in the app. [GHSA-4pf9-5fpx-xmr6](https://github.com/advisories/GHSA-4pf9-5fpx-xmr6) and related
