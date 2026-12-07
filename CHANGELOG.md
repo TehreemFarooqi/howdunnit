@@ -2,6 +2,21 @@
 
 All notable changes to Howdunnit are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-12-07 · Windows on Arm
+
+### Added
+
+- **Windows on Arm.** `npm run setup` now builds and installs a native arm64 app on an Arm PC, where it used to refuse the PC. Use the ARM64 build of Node 24: setup builds for the architecture of the Node that runs it. The installer file is now named for its architecture (`howdunnit-Setup-0.2.0-x64.exe`, `howdunnit-Setup-0.2.0-arm64.exe`).
+
+### Security
+
+- **`ws` 8.23.1.** The WebSocket package inside the OpenAI and Google clients answered every ping without a limit, so a peer could use up memory ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)). Howdunnit does not use those clients' WebSocket features, and the installed app now carries the fixed version.
+
+### Known limitations
+
+- Windows 10 and 11 on x64 or arm64. The installer is built on your PC and is unsigned.
+- 32-bit Windows is not supported.
+
 ## [0.1.1] - 2026-12-01 · Faster indexing of long call chains
 
 ### Fixed

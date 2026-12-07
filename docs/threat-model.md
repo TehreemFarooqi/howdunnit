@@ -142,7 +142,7 @@ Enforced in `.github/workflows/ci.yml`, `.github/dependabot.yml` and `scripts/li
 
 ### T17. A tampered installer
 
-No installer is downloaded. `npm run setup` builds the installer on the user's own PC from the source they cloned, after `npm ci` installs the dependencies the lockfile pins, and runs it from there. The release workflow packs an installer only to prove it still packs and attaches none to the release.
+No installer is downloaded. `npm run setup` builds the installer on the user's own PC from the source they cloned, after `npm ci` installs the dependencies the lockfile pins, and runs it from there. The release workflow packs the x64 and arm64 installers only to prove they still pack and attaches neither to the release.
 
 Enforced in `scripts/setup.mjs` and `.github/workflows/release.yml`.
 

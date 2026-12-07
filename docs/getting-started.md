@@ -68,6 +68,7 @@ The meeting bar is not hidden from screen shares unless you turn on **Hide the m
 |---|---|
 | PowerShell says running scripts is disabled | Use `npm.cmd` for each command: `npm.cmd ci`, `npm.cmd run setup`. |
 | `npm ci` or setup refuses your Node version | Install Node 24.22.1 or a later 24 from <https://nodejs.org/dist/latest-v24.x/>. Newer lines are refused because Electron 45 runs on Node 24. Open a new terminal and check `node --version`. |
+| Setup says the PC reports an architecture Howdunnit is not built for | Howdunnit builds for 64-bit Windows, x64 and arm64. Setup reads the architecture from Node: check `node -p "process.arch"` and install the x64 or ARM64 build of Node 24. |
 | Build, packaging or installation fails | Read the lines above the failing step. If installing failed, close any open copy of Howdunnit and run setup again. |
 | Windows or antivirus blocks the unsigned build | Check the protection tool's history and put the exact message in a bug report. |
 | "Add an API key for _provider_ to use your projects." or "Choose a model for _provider_ to use your projects." | Open **Settings → Answers**, enter and test the key, or choose a model. |

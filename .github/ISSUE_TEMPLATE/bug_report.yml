@@ -12,7 +12,7 @@ body:
     attributes:
       label: Howdunnit version
       description: Shown in Settings, About, and as `version` in package.json.
-      placeholder: e.g. 0.1.1
+      placeholder: e.g. 0.2.0
     validations:
       required: true
   - type: input

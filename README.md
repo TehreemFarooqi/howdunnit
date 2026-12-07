@@ -47,19 +47,19 @@ Type a question about how a feature works or why a decision was made. Get an ans
 
 ## Install on Windows
 
-**0.1.1** installs from source on Windows 10 or 11 (x64 or arm64). You’ll need [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/dist/latest-v24.x/), version 24.22.1 or later. Node 25 and newer are refused, because Electron 45 runs on Node 24.
+**0.2.0** installs from source on Windows 10 or 11 (x64 or arm64). You’ll need [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/dist/latest-v24.x/), version 24.22.1 or later. Node 25 and newer are refused, because Electron 45 runs on Node 24.
 
 In PowerShell, run these one at a time, and stop if one fails:
 
 ```powershell
 git clone https://github.com/TehreemFarooqi/howdunnit
 cd howdunnit
-git checkout v0.1.1
+git checkout v0.2.0
 npm ci
 npm run setup
 ```
 
-If PowerShell blocks scripts, use `npm.cmd` in place of `npm`. Setup builds a local, unsigned installer. Open Howdunnit from the Start Menu after installation.
+If PowerShell blocks scripts, use `npm.cmd` in place of `npm`. Setup builds a local, unsigned installer for the architecture of the Node you run it with, then installs it. On an Arm PC, install the ARM64 build of Node to get the native arm64 app; `node -p "process.arch"` shows which one you have. Open Howdunnit from the Start Menu after installation.
 
 **Update** from the clone with `git fetch --tags`, `git checkout <new version tag>`, `npm ci`, `npm run setup`. **Uninstall** from Windows Settings. App data remains in `%APPDATA%\howdunnit`. [Setup and data removal](docs/getting-started.md#update-or-uninstall)
 

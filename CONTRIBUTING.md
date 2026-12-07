@@ -4,7 +4,7 @@ Thanks for helping. Check [open issues](https://github.com/TehreemFarooqi/howdun
 
 ## Set up
 
-Use Windows 10 and 11, x64 or arm64, Git and Node 24. CI uses the exact version in `.nvmrc` (24.22.1, the Node inside Electron 45); any Node 24 from 24.22.1 works locally, and `npm ci` refuses an older Node or Node 25 and newer. In PowerShell:
+Use Windows 10 or 11 (x64 or arm64), Git and Node 24. CI uses the exact version in `.nvmrc` (24.22.1, the Node inside Electron 45); any Node 24 from 24.22.1 works locally, and `npm ci` refuses an older Node or Node 25 and newer. In PowerShell:
 
 ```powershell
 git clone https://github.com/TehreemFarooqi/howdunnit
@@ -35,7 +35,7 @@ npm run build
 npm run test:built
 ```
 
-Run `npm run test:e2e` (after `npm run build`) when your change touches an app flow, and `npm run check:licenses` when dependencies change. CI runs all of these.
+Run `npm run test:e2e` (after `npm run build`) when your change touches an app flow, and `npm run check:licenses` when dependencies change. CI runs all of these on x64, and the tests, the build and the arm64 installer on a Windows 11 Arm runner.
 
 Keep the pull request focused and say how you verified it. Test fixtures are synthetic. Keep keys, transcripts and private project data out of commits and reports. Ask in an issue before adding a dependency or a provider integration. Packages whose output ships or whose API we call directly (the AI SDK, the tokenizer, onnxruntime, tree-sitter) are pinned to exact versions; the rest take compatible updates (`^`).
 
