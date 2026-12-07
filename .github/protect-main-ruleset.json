@@ -20,7 +20,7 @@
       "type": "required_status_checks",
       "parameters": {
         "strict_required_status_checks_policy": false,
-        "required_status_checks": [{ "context": "windows" }, { "context": "secrets" }]
+        "required_status_checks": [{ "context": "windows" }, { "context": "secrets" }, { "context": "windows-11-arm" }]
       }
     }
   ],
