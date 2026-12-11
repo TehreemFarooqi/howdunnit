@@ -3,9 +3,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ClaudeCodeSource } from '../../../../../src/main/brain/index/sources/claude-code';
-import type { Exchange } from '../../../../../src/main/brain/index/sources/exchanges';
+import {
+  cleanPrompt,
+  clipWords,
+  unwrapNamedBlocks,
+  type Exchange,
+} from '../../../../../src/main/brain/index/sources/exchanges';
 import type { SessionFile } from '../../../../../src/main/brain/index/sources/types';
-import { clipWords } from '../../../../../src/main/brain/index/sources/exchanges';
 import { Store } from '../../../../../src/main/brain/index/store';
 import { syncProject } from '../../../../../src/main/brain/sync-project';
 import { fakeGit } from '../../../../helpers/fake-git';
@@ -339,5 +343,18 @@ describe('exchange locators and edge cases', () => {
       expect(out.length).toBeLessThanOrEqual(k);
     }
     expect(clipWords('x' + String.fromCodePoint(0x1f600) + 'y', 2)).toBe('x');
+  });
+
+  it('cleans a 260 KB prompt of unclosed opening tags without going quadratic', () => {
+    const unclosed = '  <timestamp tz="utc">\n'.repeat(13_000);
+    const raw = `<timestamp>noon</timestamp>\n<user_query>Why SKIP LOCKED?</user_query>\n${unclosed}`;
+    expect(raw.length).toBeGreaterThan(260_000);
+    const start = performance.now();
+    const unwrapped = unwrapNamedBlocks(raw, ['user_query']);
+    const cleaned = cleanPrompt(unwrapped, ['timestamp', 'system_notification']);
+    const elapsedMs = performance.now() - start;
+    expect(cleaned.text).toContain('Why SKIP LOCKED?');
+    expect(cleaned.text).not.toContain('noon');
+    expect(elapsedMs).toBeLessThan(500);
   });
 });
