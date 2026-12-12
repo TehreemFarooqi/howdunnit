@@ -17,6 +17,11 @@ export { askTracker } from './ask/ask-tracker';
 export interface ServiceOverrides extends MeetingOverrides, NotesOverrides {
   /** Stands in for the folder dialog whenever it returns a folder. */
   pickFolder?: () => string | null;
+  /**
+   * Cursor user folder for an unpackaged end-to-end run. Set only by the test build. The packaged app leaves it unset,
+   * so indexing reads the real Cursor user folder.
+   */
+  cursorDir?: string;
 }
 
 let overrides: Readonly<ServiceOverrides> = {};

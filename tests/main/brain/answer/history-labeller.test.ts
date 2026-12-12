@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { historyLabeller } from '../../../../src/main/brain/answer/pipeline';
 import { Store } from '../../../../src/main/brain/index/store';
@@ -34,6 +35,18 @@ describe('historyLabeller', () => {
     expect(label({ type: 'memory', locator: 'm.md' })).toEqual({ label: 'Memory note m.md', date: '2026-10-03' });
     expect(label({ type: 'commit', sha: 'f'.repeat(40) })).toBeNull();
     expect(label({ type: 'session', locator: 'nope#1' })).toBeNull();
+    s.close();
+  });
+
+  it('names an untitled Cursor chat Cursor session, not Claude Code session', () => {
+    const s = new Store(':memory:');
+    const source = join('C:\\Users\\someone\\AppData\\Roaming\\Cursor\\User\\globalStorage', 'state.vscdb', 'chat-1');
+    s.docs.replaceSource(source, [
+      { kind: 'message', source, locator: 'chat-1#u1', ts: Date.UTC(2026, 8, 15), text: 'User: why five retries?' },
+    ]);
+    const label = historyLabeller(s);
+    expect(label({ type: 'session', locator: 'chat-1#u1' })).toEqual({ label: 'Cursor session', date: '2026-09-15' });
+    expect(label({ type: 'session', locator: 'chat-1#u1' })?.label).not.toContain('Claude Code');
     s.close();
   });
 });

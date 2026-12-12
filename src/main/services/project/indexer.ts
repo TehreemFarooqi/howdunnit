@@ -35,6 +35,8 @@ export function startIndex(o: {
   project: ProjectEntry;
   dbPath: string;
   workerFile: string;
+  /** Cursor user folder for an end-to-end run. Unset in the packaged app. */
+  cursorDir?: string;
   onProgress(p: IndexProgress): void;
   spawn?: SpawnWorker;
 }): Promise<CoverageSummary> {
@@ -42,7 +44,11 @@ export function startIndex(o: {
   if (running.has(id)) return Promise.reject(new UserFacingError('Already indexing this project.'));
   if (running.size > 0)
     return Promise.reject(new UserFacingError('Another project is indexing. Try again when it finishes.'));
-  const worker = (o.spawn ?? defaultSpawn)(o.workerFile, { projectDir: o.project.path, dbPath: o.dbPath });
+  const worker = (o.spawn ?? defaultSpawn)(o.workerFile, {
+    projectDir: o.project.path,
+    dbPath: o.dbPath,
+    ...(o.cursorDir ? { cursorDir: o.cursorDir } : {}),
+  });
   running.set(id, worker);
   return new Promise((resolve, reject) => {
     let settled = false;

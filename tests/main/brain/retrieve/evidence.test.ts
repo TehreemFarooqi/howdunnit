@@ -76,6 +76,19 @@ describe('buildEvidence', () => {
     });
   });
 
+  it('heads a Cursor chat with Cursor, not Claude Code', () => {
+    const source = join(tmpdir(), 'Cursor', 'User', 'globalStorage', 'state.vscdb', 'chat-1');
+    titles[source] = 'Retry policy';
+    const ev = buildEvidence(
+      [hit({ kind: 'message', source, locator: 'chat-1#u1', text: 'User: why five retries?' })],
+      opts,
+    );
+    expect(ev.documents[0].title).toBe('Cursor session: Retry policy');
+    expect(ev.documents[0].title).not.toContain('Claude Code');
+    expect(ev.documents[0].blocks[0].text).toContain('[Cursor history, message]');
+    expect(ev.documents[0].blocks[0].text).not.toContain('Claude Code');
+  });
+
   it('uses a placeholder title when the session has none', () => {
     const ev = buildEvidence([said('abcdef123456', 'u1', 'User: hi')], opts);
     expect(ev.references.S1).toMatchObject({ kind: 'history', title: 'Untitled session abcdef12' });

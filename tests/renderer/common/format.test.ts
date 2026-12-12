@@ -69,7 +69,7 @@ describe('summaryLines', () => {
       lines.filter((l) => !summaryLines({ ...input, ...without }).includes(l));
     expect(added({ tooLarge: 0 }).join('\n')).toMatch(/\b3\b/);
     expect(added({ sessionsNotUsed: 0 })).toHaveLength(1);
-    expect(lines.find((l) => l.startsWith('Claude Code history'))).toContain('2 subagent runs');
+    expect(lines.find((l) => l.startsWith('Claude Code and Cursor history'))).toContain('2 subagent runs');
   });
   it('lists up to three example paths per skip reason and how to re-include', () => {
     const lines = summaryLines({
@@ -103,6 +103,13 @@ describe('summaryLines', () => {
     const lines = summaryLines({ ...base, skipped: [{ reason: 'secret-file', count: 1 }] });
     expect(lines.some((l) => l.includes('leading !'))).toBe(false);
   });
+  it('shows a notice line before the problems, and nothing when there is none', () => {
+    const notice = 'History now includes 2 Cursor chats for this folder.';
+    const lines = summaryLines({ ...base, notices: [notice], problems: ['A problem.'] });
+    expect(lines.indexOf(notice)).toBeGreaterThan(-1);
+    expect(lines.indexOf(notice)).toBeLessThan(lines.indexOf('A problem.'));
+    expect(summaryLines(base)).toHaveLength(3);
+  });
   it('says plainly when no history was found, and lists problems', () => {
     const lines = summaryLines({
       ...base,
@@ -112,7 +119,7 @@ describe('summaryLines', () => {
       newestSession: undefined,
       problems: ['History not updated: unreadable'],
     });
-    const history = lines.find((l) => l.startsWith('Claude Code history'))!;
+    const history = lines.find((l) => l.startsWith('Claude Code and Cursor history'))!;
     expect(history).toBeDefined();
     expect(history).not.toMatch(/\d{4}-\d\d/); // no dates: nothing was found
     expect(lines).toContain('History not updated: unreadable');
@@ -150,6 +157,7 @@ describe('progressText', () => {
     const phases = (['code', 'git', 'history', 'memory'] as const).map((phase) =>
       progressText({ projectId: 'a', phase }),
     );
+    expect(progressText({ projectId: 'a', phase: 'history' })).toContain('Cursor');
     expect(new Set(phases).size).toBe(4); // each phase has its own text
     for (const text of phases) expect(text).not.toBe('');
   });

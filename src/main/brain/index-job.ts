@@ -8,6 +8,8 @@ export interface IndexJobInput {
   projectDir: string;
   dbPath: string;
   claudeDir?: string;
+  /** Cursor user folder. Tests and the end-to-end build set it; the app leaves it unset. */
+  cursorDir?: string;
   /** How git is run; the real git when absent. Set by in-process callers only: a worker's data cannot carry a function. */
   git?: GitRunner;
 }

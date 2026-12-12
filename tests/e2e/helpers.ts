@@ -59,10 +59,14 @@ export function launchApp(userData: string, extraEnv: Record<string, string> = {
     extraEnv.HOWDUNNIT_E2E === '1' && extraEnv.HOWDUNNIT_E2E_NOTES === undefined
       ? { HOWDUNNIT_E2E_NOTES: 'scripted' }
       : {};
+  // Each launch gets its own empty Cursor folder inside that launch's user-data directory, so the spec's
+  // removeTempDir cleans it up. A spec that passes HOWDUNNIT_E2E_CURSOR_DIR still overrides this.
+  const cursorHome = join(userData, 'e2e-cursor-default');
+  mkdirSync(cursorHome, { recursive: true });
   return electron.launch({
     args: [appRoot, `--user-data-dir=${userData}`],
     cwd: userData,
-    env: { ...env, ...gate, ...extraEnv },
+    env: { ...env, ...gate, HOWDUNNIT_E2E_CURSOR_DIR: cursorHome, ...extraEnv },
   });
 }
 

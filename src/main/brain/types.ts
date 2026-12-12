@@ -79,10 +79,16 @@ export interface Coverage {
     automated: number;
   }>;
   malformedLines: number;
-  /** False when no Claude Code sessions or memory were found: answers must rely on code only. */
+  /** Chats whose parse threw this sync. Their stored documents stay. The count is shown; the path is not. */
+  unreadableChats?: number;
+  /** Set once, on the sync that first includes Cursor chats in an index made before they were read: how many. */
+  cursorNotice?: number;
+  /** False when no Claude Code or Cursor sessions or memory were found: answers must rely on code only. */
   historyAvailable: boolean;
-  /** Set when Claude Code's history folder could not be read this time; the index keeps what earlier runs found. */
+  /** Set when a history source could not be read this time; the index keeps what earlier runs found. */
   historyProblem?: string;
+  /** Source id the problem belongs to (`cursor`, `claude-code`). The window sentence is chosen from this, not from the text. */
+  historyProblemSource?: string;
   /** Other folders that write to this project's Claude Code history folder; its memory notes are then left out. */
   sharedHistoryWith?: string[];
   tookMs: number;

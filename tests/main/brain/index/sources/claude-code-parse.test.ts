@@ -87,6 +87,42 @@ describe('ClaudeCodeSource.parse', () => {
     expect(title).toBe('Queue migration');
   });
 
+  it('keeps a timestamp tag and a system notification in a Claude prompt', async () => {
+    const raw =
+      '<timestamp>noon</timestamp>\n<system_notification>ping</system_notification>\n<user_query>keep this</user_query>\nKeep the tags.';
+    const parsed = await parse(
+      file([
+        rec({ type: 'user', message: { content: raw } }),
+        rec({ type: 'assistant', message: { content: [{ type: 'text', text: 'Noted.' }] } }),
+      ]),
+    );
+    const docs = parsed.docs.map((doc) => doc.text).join('\n');
+    const prompt = parsed.exchanges.map((row) => row.userText).join('\n');
+    expect(docs).toContain('<timestamp>noon</timestamp>');
+    expect(docs).toContain('<system_notification>ping</system_notification>');
+    expect(prompt).toContain('<timestamp>noon</timestamp>');
+    expect(prompt).toContain('<system_notification>ping</system_notification>');
+    expect(docs).toContain('<user_query>keep this</user_query>');
+    expect(prompt).toContain('<user_query>keep this</user_query>');
+    expect(prompt).toContain('Keep the tags.');
+  });
+
+  it('keeps a system notification in the middle of a Claude session on its own exchange', async () => {
+    const notice = '<system_notification>The user switched files.</system_notification>';
+    const parsed = await parse(
+      file([
+        rec({ type: 'user', message: { content: 'Why did we move off Redis?' } }),
+        rec({ type: 'assistant', message: { content: [{ type: 'text', text: 'Redis lost jobs.' }] } }),
+        rec({ type: 'user', message: { content: notice } }),
+        rec({ type: 'assistant', message: { content: [{ type: 'text', text: 'Noted the switch.' }] } }),
+      ]),
+    );
+    expect(parsed.exchanges).toHaveLength(2);
+    expect(parsed.exchanges[0]?.replyText).toBe('Redis lost jobs.');
+    expect(parsed.exchanges[1]?.userText).toContain(notice);
+    expect(parsed.exchanges[1]?.replyText).toBe('Noted the switch.');
+  });
+
   it('does not index thinking blocks', async () => {
     const { docs } = await parse(
       file([

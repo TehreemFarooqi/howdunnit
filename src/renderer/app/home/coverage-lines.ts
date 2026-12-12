@@ -23,7 +23,7 @@ export function summaryLines(s: CoverageSummary): string[] {
   lines.push(`Git: ${plural(s.commits, 'commit')}`);
   if (!s.historyAvailable) {
     lines.push(
-      'Claude Code history: none found for this folder. Code questions still work; answers will not include development history.',
+      'Claude Code and Cursor history: none found for this folder. Code questions still work; answers will not include development history.',
     );
   } else {
     const range = s.oldestSession && s.newestSession ? ` (${s.oldestSession} to ${s.newestSession})` : '';
@@ -32,11 +32,12 @@ export function summaryLines(s: CoverageSummary): string[] {
       : '';
     const subs = s.subagentRuns ? `, ${plural(s.subagentRuns, 'subagent run')}` : '';
     lines.push(
-      `Claude Code history: ${plural(s.sessions, 'session')}${range}${kept}${subs}, ${plural(s.memoryNotes, 'memory note')}`,
+      `Claude Code and Cursor history: ${plural(s.sessions, 'session')}${range}${kept}${subs}, ${plural(s.memoryNotes, 'memory note')}`,
     );
   }
   if (s.sessionsNotUsed > 0)
     lines.push(`Not used: ${plural(s.sessionsNotUsed, 'session')} (recorded outside this folder, or excluded)`);
+  lines.push(...(s.notices ?? []));
   lines.push(...s.problems);
   return lines;
 }

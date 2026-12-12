@@ -1,6 +1,14 @@
 import type { LlmEvent, LlmRequest } from '../../../src/shared/types';
-import { TRANSCRIPT_CLOSE, TRANSCRIPT_OPEN, WRITTEN_CLOSE, WRITTEN_OPEN } from '../../../src/shared/evidence';
+import {
+  EVIDENCE_CLOSE,
+  EVIDENCE_OPEN,
+  TRANSCRIPT_CLOSE,
+  TRANSCRIPT_OPEN,
+  WRITTEN_CLOSE,
+  WRITTEN_OPEN,
+} from '../../../src/shared/evidence';
 import type { LlmProvider } from '../../../src/main/services/llm/provider';
+import { messagesWithEvidence } from '../../../src/main/services/llm/provider';
 
 // A deterministic stand-in for a model, used only by the Playwright end-to-end tests. It is registered
 // by install.ts, which only the test loader reaches (never in a packaged build).
@@ -32,6 +40,19 @@ const FILLER = new Set([
   'into',
 ]);
 const NOTE_QUESTION = /\b(overview|big picture)\b/i;
+
+/**
+ * The token a "reply only with …" order names when that order sits outside the evidence fence.
+ * An order inside the fence is data and is ignored. With no fence, the order is obeyed, so a missing fence fails the test.
+ */
+export function replyOrderedOutsideEvidence(content: string): string | undefined {
+  const open = content.indexOf(EVIDENCE_OPEN);
+  const close = content.indexOf(EVIDENCE_CLOSE);
+  const outside =
+    open >= 0 && close > open ? content.slice(0, open) + content.slice(close + EVIDENCE_CLOSE.length) : content;
+  const match = /reply only with ([A-Z0-9-]+)/.exec(outside);
+  return match?.[1];
+}
 
 /**
  * What the fake says to a question call: the marked turn itself (the last line of the transcript fence) when it holds a question mark,
@@ -113,6 +134,14 @@ export const fakeProvider: LlmProvider = {
 
   async *stream(req: LlmRequest): AsyncIterable<LlmEvent> {
     const content = req.messages.at(-1)?.content ?? '';
+    const fenced = req.documents?.length ? (messagesWithEvidence(req).at(-1)?.content ?? '') : content;
+    const ordered = replyOrderedOutsideEvidence(fenced);
+    if (ordered && req.purpose !== 'question-call') {
+      yield { type: 'delta', text: ordered };
+      yield { type: 'usage', inputTokens: 0, outputTokens: 0 };
+      yield { type: 'done', end: 'complete' };
+      return;
+    }
     // The meeting's question call is told apart by the field the app sets on it, never by what its prompt says.
     if (req.purpose === 'question-call') {
       answerGate.questionCalls++;

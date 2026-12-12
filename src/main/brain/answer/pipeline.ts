@@ -50,9 +50,10 @@ export function historyLabeller(store: Store): (link: HistoryLink) => { label: s
     }
     const source = store.docs.sourceOfLocator(link.locator, [...SESSION_KINDS]);
     const first = source === undefined ? undefined : store.docs.docsByLocator(source, link.locator)[0];
+    const fallback = source?.includes('state.vscdb') ? 'Cursor session' : 'Claude Code session';
     return source === undefined || !first
       ? null
-      : { label: oneLine(store.docs.sessionTitle(source) ?? 'Claude Code session'), date: day(first.ts) };
+      : { label: oneLine(store.docs.sessionTitle(source) ?? fallback), date: day(first.ts) };
   };
 }
 

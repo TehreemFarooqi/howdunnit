@@ -67,8 +67,8 @@ export function EmptyHome({
           You haven&apos;t dunnit yet.
         </h1>
         <p className="body hd-muted">
-          Connect a project folder. Howdunnit reads the code and your Claude Code history for it, and writes project
-          notes and an index of the project, ready for your meetings.
+          Connect a project folder. Howdunnit reads the code and your Claude Code and Cursor history for it, and writes
+          project notes and an index of the project, ready for your meetings.
         </p>
         {/* Picks the folder, then opens the prepare sheet: the person agrees there, not here. */}
         <button

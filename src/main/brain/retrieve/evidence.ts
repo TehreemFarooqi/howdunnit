@@ -227,9 +227,11 @@ function historyLabels(
     };
   }
   const title = sessionTitle();
+  // Cursor session files are `<state.vscdb>\<composerId>`. Claude Code files end in `.jsonl`.
+  const product = hit.source.includes('state.vscdb') ? 'Cursor' : 'Claude Code';
   return {
-    docTitle: `Claude Code session: ${title}`,
-    head: `[Claude Code history, ${hit.kind}] session "${title}", ${date} (what was said or done then; it may no longer be true)`,
+    docTitle: `${product} session: ${title}`,
+    head: `[${product} history, ${hit.kind}] session "${title}", ${date} (what was said or done then; it may no longer be true)`,
     sessionId: hit.locator.split('#')[0],
     title,
     group: hit.source,

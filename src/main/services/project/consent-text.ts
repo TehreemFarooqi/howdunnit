@@ -157,7 +157,7 @@ export function disclosure(i: DisclosureInfo): Disclosure {
   const other = otherMachine(i);
   return {
     summary: [
-      'Read on this PC: the code, the git history and the Claude Code history of this folder.',
+      'Read on this PC: the code, the git history and the Claude Code and Cursor history of this folder.',
       other
         ? `Sent to your AI provider, now ${provider} at ${other}: redacted code and that history, to write the project notes.`
         : local
@@ -167,10 +167,10 @@ export function disclosure(i: DisclosureInfo): Disclosure {
       'Secrets are removed in common key and password formats.',
     ],
     lines: [
-      'This folder is read on this PC: its code, its git history and the Claude Code history for this folder.',
-      `Its redacted code and its Claude Code history are sent to ${provider} to write the project notes: how it is built, run and deployed, and how each feature works.`,
+      'This folder is read on this PC: its code, its git history and the Claude Code and Cursor history for this folder.',
+      `Its redacted code and its Claude Code and Cursor history are sent to ${provider} to write the project notes: how it is built, run and deployed, and how each feature works.`,
       `Copies of this project's files, with secrets removed, go to ${provider} while the project notes are written.`,
-      `This folder's Claude Code history (conversations and commit messages) is also sent to ${provider}, so the project notes can say why things were built a certain way.`,
+      `This folder's Claude Code and Cursor history (conversations and commit messages) is also sent to ${provider}, so the project notes can say why things were built a certain way.`,
       decisionsLine(),
       mapLine(i),
       'The project notes are kept on this PC, in the project index. Nothing else is sent while they are written.',

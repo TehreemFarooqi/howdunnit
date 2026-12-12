@@ -21,7 +21,7 @@
 
 Every codebase has a story. How things work, why certain decisions were made, what changed along the way. And when you're building at AI speed, there's a lot to keep track of.
 
-Howdunnit is an open-source meeting sidekick that answers technical questions about your project during live meetings, with sources, right in a floating overlay. It builds its understanding beforehand from your code, Git history and Claude Code conversations, so answers arrive in seconds without waiting for a coding agent to explore your repo.
+Howdunnit is an open-source meeting sidekick that answers technical questions about your project during live meetings, with sources, right in a floating overlay. It builds its understanding beforehand from your code, Git history and Claude Code and Cursor conversations, so answers arrive in seconds without waiting for a coding agent to explore your repo.
 
 Connect a repo, prepare it once, and *Catch up on changes* to keep its understanding up to date as your project evolves.
 

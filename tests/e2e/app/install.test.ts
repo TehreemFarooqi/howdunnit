@@ -10,6 +10,11 @@ function run(env: NodeJS.ProcessEnv = {}) {
 describe('install (the end-to-end test build)', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('passes HOWDUNNIT_E2E_CURSOR_DIR through as cursorDir and leaves it unset otherwise', () => {
+    expect(run().overrides.cursorDir).toBeUndefined();
+    expect(run({ HOWDUNNIT_E2E_CURSOR_DIR: 'C:\\cursor-fixture' }).overrides.cursorDir).toBe('C:\\cursor-fixture');
+  });
+
   it('reads a whole number of retries from 0 to 5 and ignores anything else', () => {
     expect(run().overrides.maxRetries).toBeUndefined();
     expect(run({ HOWDUNNIT_E2E_MAX_RETRIES: '0' }).overrides.maxRetries).toBe(0);

@@ -13,7 +13,7 @@ import { durationText, plural } from '../../common/format';
 const PHASES: Record<IndexProgress['phase'], string> = {
   code: 'Reading code',
   git: 'Reading git history',
-  history: 'Reading Claude Code history',
+  history: 'Reading Claude Code and Cursor history',
   memory: 'Reading memory notes',
 };
 

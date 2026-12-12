@@ -12,7 +12,7 @@ import { sessionTitleDoc } from '../doc-text';
 import { chunkText } from '../text';
 import type { DocKind, NewDoc } from '../../types';
 import { SECRET_MARK } from './constants';
-import { cleanPrompt, ExchangeBuilder } from './exchanges';
+import { editNamedBlocks, ExchangeBuilder, feedPrompt } from './exchanges';
 import type { DiscoverResult, HistorySource, ParsedSession, SessionFile } from './types';
 
 interface Block {
@@ -163,7 +163,9 @@ const RESULT_TAIL = 500;
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)}…` : s);
 const headTail = (s: string): string =>
   s.length <= RESULT_HEAD + RESULT_TAIL ? s : `${s.slice(0, RESULT_HEAD)}\n…\n${s.slice(-RESULT_TAIL)}`;
-const stripNoise = (s: string): string => s.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+/** User text with harness reminder blocks removed. The exchange cleaner is separate: it also drops other injected blocks. */
+export const stripNoise = (s: string): string =>
+  editNamedBlocks(s, 'system-reminder', { lineStart: false, attrs: false }).text.trim();
 
 function resultText(content: unknown): string {
   if (typeof content === 'string') return content;
@@ -493,38 +495,6 @@ export class ClaudeCodeSource implements HistorySource {
 
     // Subagent runs produce no exchanges.
     const builder = file.subagentOf ? undefined : new ExchangeBuilder();
-    // One typed prompt per user record: its text blocks are cleaned and joined, so a locator names one exchange.
-    const feedPrompt = (raws: string[], locator: string, ts: number, typedByPerson = true): void => {
-      if (!builder) return;
-      if (!typedByPerson) {
-        if (raws.some((raw) => raw.trim())) {
-          builder.drops.nonHuman += 1;
-          builder.detach();
-        }
-        return;
-      }
-      const texts: string[] = [];
-      let removed: string[] = [];
-      let before = false; // the marker came before any typed text: it ended the previous exchange
-      let after = false;
-      for (const raw of raws) {
-        const c = cleanPrompt(raw);
-        removed = [...removed, ...c.removed];
-        if (!c.interrupted && c.text) texts.push(c.text);
-        else if (c.interrupted) {
-          if (texts.length) after = true;
-          else before = true;
-        }
-      }
-      if (before) builder.interrupted();
-      if (texts.length) builder.userPrompt(texts.join('\n\n'), locator, ts);
-      else if (removed.length && !before && !after) {
-        // Everything in the record was injected. A notification or continuation also ends the open exchange: what the assistant says next answers it.
-        builder.drops.injected += 1;
-        if (removed.includes('task-notification') || removed.includes('continuation')) builder.detach();
-      }
-      if (after) builder.interrupted();
-    };
 
     const rl = readline.createInterface({
       input: createReadStream(file.path, { encoding: 'utf8' }),
@@ -584,7 +554,7 @@ export class ClaudeCodeSource implements HistorySource {
           if (typeof content === 'string') {
             const t = stripNoise(content);
             if (t) push('message', `User: ${t}`, ts, loc);
-            feedPrompt([content], loc, ts, typedByPerson);
+            feedPrompt(builder, [content], loc, ts, typedByPerson);
             break;
           }
           const typed: string[] = [];
@@ -608,7 +578,7 @@ export class ClaudeCodeSource implements HistorySource {
               });
             }
           }
-          feedPrompt(typed, loc, ts, typedByPerson);
+          feedPrompt(builder, typed, loc, ts, typedByPerson);
           break;
         }
         case 'assistant':

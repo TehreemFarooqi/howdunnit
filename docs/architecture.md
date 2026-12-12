@@ -4,11 +4,11 @@ How Howdunnit is put together: the pieces, how a question becomes an answer, whe
 
 ## What it is
 
-Howdunnit is a Windows desktop app built with Electron and TypeScript. You connect a local repository you built with Claude Code, and it answers questions about that project, typed or heard live in a meeting. Answers come from project notes a model wrote ahead of time, from the project's commit messages and Claude Code conversations, and from decision records read out of them.
+Howdunnit is a Windows desktop app built with Electron and TypeScript. You connect a local repository you built with Claude Code or Cursor, and it answers questions about that project, typed or heard live in a meeting. Answers come from project notes a model wrote ahead of time, from the project's commit messages and Claude Code and Cursor conversations, and from decision records read out of them.
 
 ## How an answer is made
 
-Connecting a folder indexes it on this PC, with no model and no network. A worker thread walks the project's files (git's own list in a git repository), skips secret files and prose documentation, redacts secrets, parses code with tree-sitter and stores symbols, imports, calls and text chunks in one SQLite file per project, with full-text search. It also stores the history: commit messages with the names of the files they touched (never a diff), and the Claude Code sessions and memory notes recorded for the folder.
+Connecting a folder indexes it on this PC, with no model and no network. A worker thread walks the project's files (git's own list in a git repository), skips secret files and prose documentation, redacts secrets, parses code with tree-sitter and stores symbols, imports, calls and text chunks in one SQLite file per project, with full-text search. It also stores the history: commit messages with the names of the files they touched (never a diff), and the Claude Code and Cursor sessions and memory notes recorded for the folder.
 
 Preparing the project writes the project notes once, after the user agrees on the prepare sheet. A model on the user's own provider reads the index through read-only tools and writes a map of the project's functionalities, one page per functionality, a settings page and a system page that explains the whole. Decision records are mined from code comments, commit messages and conversations, and each is kept only when a quote found in its source backs it.
 
@@ -19,7 +19,7 @@ In a meeting, the meeting bar (the small always-on-top window) captures the PC's
 ```
  Connect folder ──► index (worker thread, no network)
                      code: files, symbols, imports, calls, chunks   (redacted, FTS5)
-                     history: commit messages + file names, Claude Code sessions
+                     history: commit messages + file names, Claude Code and Cursor sessions
 
  Prepare (consent) ─► notes build on the user's provider, read-only tools
                      map ► decisions from comments and commits
@@ -94,7 +94,7 @@ The question call never judges whether a turn is about the project. That is left
 
 The core, with no Electron and nothing from `services/`. `cli.ts` is the `brain` command line; `sync-project.ts`, `index-job.ts` and `index-worker.ts` run an index sync.
 
-**`index/`** is the storage layer: the walk (`repo.ts`, `file-policy.ts`, `path-policy.ts`), redaction (`redact.ts`), parsing with `web-tree-sitter` (`parse/`, languages in `lang/grammars.json`), git (`git.ts`), Claude Code sessions (`sources/`) and the store (`store/`) on the built-in `node:sqlite` with FTS5. `Store.atomically` is the only unit of work.
+**`index/`** is the storage layer: the walk (`repo.ts`, `file-policy.ts`, `path-policy.ts`), redaction (`redact.ts`), parsing with `web-tree-sitter` (`parse/`, languages in `lang/grammars.json`), git (`git.ts`), Claude Code and Cursor sessions (`sources/`) and the store (`store/`) on the built-in `node:sqlite` with FTS5. `Store.atomically` is the only unit of work.
 
 Rules:
 

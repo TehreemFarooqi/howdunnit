@@ -45,6 +45,8 @@ export function install({
   };
   const folder = env.HOWDUNNIT_E2E_PICK_FOLDER;
   if (folder) overrides.pickFolder = () => folder;
+  // The loader only reaches this file when the app is unpackaged and HOWDUNNIT_E2E=1, so the variable is not a user option.
+  if (env.HOWDUNNIT_E2E_CURSOR_DIR) overrides.cursorDir = env.HOWDUNNIT_E2E_CURSOR_DIR;
   const maxRetries = maxRetriesOf(env.HOWDUNNIT_E2E_MAX_RETRIES);
   if (maxRetries !== undefined) overrides.maxRetries = maxRetries;
   if (env.HOWDUNNIT_E2E_NOTES === 'scripted') overrides.notes = scriptedNotes();

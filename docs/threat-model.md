@@ -9,6 +9,7 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 | Provider keys (AI providers, Deepgram) | Main process memory; encrypted on disk with `safeStorage` (Windows DPAPI) |
 | The user's source code, configuration and any secrets in them | The user's repository; redacted copies in the project index |
 | Claude Code history: prompts, commands, command output | `~/.claude/projects`; redacted excerpts in the project index |
+| Cursor history: chat text, titles and dates, and the workspace folder links | The Cursor user folder's global database and `workspaceStorage`, opened read-only; redacted excerpts in the project index |
 | Project notes: model-written pages about the user's code, with links and hashes | Each project's index (redacted text only); sent with questions and in the prompt-cache request at meeting start |
 | Meeting audio and transcript, including other people's speech | Streamed to Deepgram; transcript in the memory of main and the bar only |
 | Answers on screen | The answer card under the meeting bar, and the Ask view in the main window |
@@ -26,7 +27,7 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 
 ## Threats and controls
 
-The ids T1 to T31 are stable: code comments and tests cite them. Each entry gives the threat, its controls and where they are enforced.
+The ids T1 to T32 are stable: code comments and tests cite them. Each entry gives the threat, its controls and where they are enforced.
 
 ### T1. A key reaches a page, a log or plain text on disk
 
@@ -247,6 +248,14 @@ Enforced in `installPermissionPolicy` (`src/main/windows/permissions.ts`, set up
 The bar can send text to the answers provider (`ask:start`, `meeting:ask`), so it could send out anything it reads. It is told only the settings it reads (`barSettingsView`): the active project's id, the hotkeys, automatic answers, the chosen microphone, opacity and text size; never the project list, a folder, a provider, a model or an address. The view copies fields by name, so a new setting does not reach the bar by accident. The bar cannot change where its text or audio goes (T2).
 
 Enforced in `src/shared/bar-settings.ts`, `src/main/ipc/settings.ts` and `src/main/ipc/settings-broadcast.ts`; an ESLint rule keeps the bar's page from importing the main window's code.
+
+### T32. An end-to-end run reads a different Cursor folder
+
+`HOWDUNNIT_E2E_CURSOR_DIR` names the Cursor user folder only in the unpackaged test build (`tests/e2e/app/install.ts`), which `loadTestBuild` loads only when `HOWDUNNIT_E2E=1` and the app is not packaged. The packaged app never reads the variable. Vitest points `CursorSource` at an empty temp folder through `HOWDUNNIT_CURSOR_DIR`, and only while `VITEST` is set. Neither variable is a setting.
+
+The global database is opened read-only (`openReadOnly` in `src/main/brain/index/sources/cursor.ts`): `immutable=1` when no `-wal` file is present, and `readOnly: true` otherwise. Chat text, titles and workspace folder links are not written back.
+
+Enforced in `src/main/test-loader.ts`, `src/main/brain/index/sources/cursor.ts` and `src/main/ipc/project.ts`.
 
 ## Out of scope
 

@@ -16,6 +16,7 @@ import { pathVerdicts } from './path-policy';
 import { addSkipExample, isBinary, listRepoFiles, userExcluder, type RepoFile } from './repo';
 import { readWindows, WindowStop } from './window-reader';
 import { ClaudeCodeSource } from './sources/claude-code';
+import { CursorSource } from './sources/cursor';
 import { PARSER_VERSION } from './sources/constants';
 import { capExchange, type Exchange, type ExchangeDrops } from './sources/exchanges';
 import type { HistorySource, SessionFile } from './sources/types';
@@ -31,7 +32,9 @@ export interface SyncOptions {
   dbPath: string;
   /** Claude Code's config folder; defaults to CLAUDE_CONFIG_DIR or ~/.claude. */
   claudeDir?: string;
-  /** The coding agents whose history is read; the Claude Code source in `claudeDir` when absent. */
+  /** Cursor user folder. Tests set it; the app leaves it unset and reads the real folder. */
+  cursorDir?: string;
+  /** The coding agents whose history is read; Claude Code and Cursor when absent. */
   sources?: readonly HistorySource[];
   /** Folders the user confirmed this project used to live in. */
   previousLocations?: string[];
@@ -107,6 +110,8 @@ export async function syncIndex(o: SyncOptions): Promise<Coverage> {
   const store = new Store(o.dbPath);
   const git = o.git ?? runGit;
   try {
+    // An index synced before this run (by any version) may hold an agreement given before Cursor chats were read.
+    const indexedBefore = store.meta.get('coverage') !== undefined;
     // Worktrees git has ever reported are remembered: removing one must not drop its sessions (keep-history).
     // They are only remembered so that what was indexed from them stays: sessions and notes are found under the worktrees git lists now.
     const known = readJson(store.meta.get('worktrees') ?? '[]', isStringArray, 'meta.worktrees');
@@ -131,7 +136,6 @@ export async function syncIndex(o: SyncOptions): Promise<Coverage> {
       [...(o.excludeSessions ?? [])].sort(),
       sharedTemp,
     ]);
-    const reclassify = store.meta.get('classification') !== signature;
 
     // A changed parser version re-reads every file once (new redaction, new parsing), and so does a stored layout stamp that
     // is not the current one: a local re-read, nothing leaves the machine.
@@ -167,57 +171,96 @@ export async function syncIndex(o: SyncOptions): Promise<Coverage> {
       );
     }
 
-    // An unreadable history folder leaves the index's history as it was, instead of reading as "all deleted".
+    // An unreadable history folder leaves that source's history as it was, instead of reading as "all deleted".
     o.progress?.({ phase: 'history' });
-    const sources = o.sources ?? [new ClaudeCodeSource(o.claudeDir)];
-    const problems = await Promise.all(sources.map((x) => x.readProblem()));
-    const historyProblem = problems.find((p) => p);
-    const readable = sources.filter((_, i) => !problems[i]);
+    const sources = o.sources ?? [new ClaudeCodeSource(o.claudeDir), new CursorSource(o.cursorDir)];
+    const reads = await Promise.all(sources.map(async (source) => ({ source, problem: await source.readProblem() })));
+    const failedRead = reads.find((r) => r.problem);
+    const historyProblem = failedRead?.problem;
+    const historyProblemSource = failedRead?.source.id;
+    const readable = reads.filter((r) => !r.problem).map((r) => r.source);
+    // A source or chat that could not be read last time is parsed again even when the shared stamp matches, so a
+    // Cursor problem does not make the next good read skip it, and one failing chat only retries itself.
+    const pendingKey = 'history-incomplete';
+    const pendingFilesKey = 'history-retry-files';
+    const pendingSources = new Set(
+      readJson(store.meta.get(pendingKey) ?? '[]', isStringArray, 'meta.history-incomplete'),
+    );
+    const pendingFiles = new Set(
+      readJson(store.meta.get(pendingFilesKey) ?? '[]', isStringArray, 'meta.history-retry-files'),
+    );
+    const reclassifyFor = (source: HistorySource, path?: string): boolean =>
+      store.meta.get('classification') !== signature ||
+      pendingSources.has(source.id) ||
+      (path !== undefined && pendingFiles.has(path));
     // Stored sessions of a source or folder that could not be read are held as they are, but still obey the user's exclusions and today's rules.
-    const unreadable = await syncSessions(
+    const { unreadable, unfinished, unfinishedFiles, unreadableChats } = await syncSessions(
       store,
       readable,
       sources,
       { all: roots, live, retired },
       o,
-      reclassify,
+      reclassifyFor,
       sharedTemp,
     );
-    // Held sessions are not yet under today's rules or parser, so the stamps stay as they were and the next refresh
-    // that can read them applies them.
-    const incomplete = !!historyProblem || unreadable.length > 0;
-    if (!incomplete) store.meta.set('classification', signature);
+    for (const read of reads) if (read.problem) unfinished.add(read.source.id);
+    // Held sessions are not yet under today's rules or parser. A source that finished still gets the stamp, so one
+    // broken source does not make every other source re-parse. When every source is held, the stamp stays as it was.
+    if (unfinished.size === 0) {
+      store.meta.set('classification', signature);
+      store.meta.set(pendingKey, '[]');
+    } else if (sources.some((source) => !unfinished.has(source.id))) {
+      store.meta.set('classification', signature);
+      store.meta.set(pendingKey, JSON.stringify([...unfinished]));
+    }
+    store.meta.set(pendingFilesKey, JSON.stringify([...unfinishedFiles]));
     o.progress?.({ phase: 'memory' });
     const shared = sharedHistoryFolders(store, roots);
     // Memory notes are pruned to the folders read: an unreadable source leaves them all as they were, and an unreadable
     // folder leaves the notes inside it (a project's history folder holds its memory folder).
-    const memoryFiles = historyProblem
-      ? store.files.all('memory').length
-      : await syncMemory(
-          store,
-          (await Promise.all(readable.map((x) => x.memoryDirs(live))))
-            .flat()
-            .filter((d) => !shared.dirs.has(pathKey(dirname(d)))),
-          // A retired worktree's notes already indexed stay and follow their file; a new note there is not taken.
-          (await Promise.all(readable.map((x) => x.memoryDirs(retired))))
-            .flat()
-            .filter((d) => !shared.dirs.has(pathKey(dirname(d)))),
-          rebuild,
-          unreadable,
-        );
+    const heldSources = sources.filter((source) => !readable.includes(source));
+    // Every readable source still contributes its memory folders. An unreadable subfolder is already in
+    // `unreadable`, which keeps the notes inside it; skipping the whole source would delete the rest.
+    const memoryFiles = await syncMemory(
+      store,
+      (await Promise.all(readable.map((x) => x.memoryDirs(live))))
+        .flat()
+        .filter((d) => !shared.dirs.has(pathKey(dirname(d)))),
+      // A retired worktree's notes already indexed stay and follow their file; a new note there is not taken.
+      (await Promise.all(readable.map((x) => x.memoryDirs(retired))))
+        .flat()
+        .filter((d) => !shared.dirs.has(pathKey(dirname(d)))),
+      rebuild,
+      unreadable,
+      heldSources,
+    );
 
     // Whatever follows the history gets the same prune rule: only when git and the history folder were both read this
     // time may a record lose its place, so an unreadable source never reads as "all deleted". A held session keeps its
     // documents in the index, so the evidence a record cites is still found and an unreadable folder does not stop pruning.
-    if (o.afterHistory) await o.afterHistory(store, { prune: !!commits && !historyProblem });
+    // A Cursor problem does not skip pruning: its stored chats are held, so a decision that cites them still resolves.
+    // A problem in any other source still means "not read", and pruning would treat that as deleted.
+    const nonCursorFileFailed = [...unfinishedFiles].some((path) => {
+      const owner = sources.find((source) => source.owns(path)) ?? sources[0];
+      return owner !== undefined && owner.id !== 'cursor';
+    });
+    const blocksPrune =
+      reads.some((r) => r.problem && r.source.id !== 'cursor') ||
+      [...unfinished].some((id) => id !== 'cursor') ||
+      nonCursorFileFailed;
+    if (o.afterHistory) await o.afterHistory(store, { prune: !!commits && !blocksPrune });
 
+    const cursorNotice = cursorFirstSeen(store, sources, indexedBefore);
     const coverage = {
       ...buildCoverage(store, projectDir, roots, repo, commits, memoryFiles, Date.now() - started),
       historyProblem,
+      historyProblemSource,
+      unreadableChats,
+      ...(cursorNotice ? { cursorNotice } : {}),
       sharedHistoryWith: shared.paths,
     };
     store.meta.set('coverage', JSON.stringify(coverage));
-    if (!repo.problem && !incomplete) store.meta.set('index-version', String(PARSER_VERSION));
+    if (!repo.problem && unfinished.size === 0) store.meta.set('index-version', String(PARSER_VERSION));
     return coverage;
   } finally {
     store.close();
@@ -434,15 +477,17 @@ async function syncSessions(
   /** `all` is what a session is judged against; sessions are discovered under `live` (the project and the worktrees git lists), and under `retired` (worktrees git no longer lists) only when already indexed. */
   scope: { all: string[]; live: string[]; retired: string[] },
   o: SyncOptions,
-  reclassify: boolean,
+  reclassifyFor: (source: HistorySource, path?: string) => boolean,
   shared: string[],
-): Promise<string[]> {
+): Promise<{ unreadable: string[]; unfinished: Set<string>; unfinishedFiles: Set<string>; unreadableChats: number }> {
   const found: Array<{ source: HistorySource; f: SessionFile }> = [];
   /** Session files whose history folder only retired worktrees own and whose row was included: kept as stored, never read again. */
   const frozen = new Set<string>();
   /** Files left exactly as stored and not read: retired-owned or unowned files under a retired root whose row was not included, or no row. */
   const left = new Set<string>();
   const unreadable: string[] = [];
+  const unfinished = new Set<string>();
+  const unfinishedFiles = new Set<string>();
   // A history folder belongs to the root whose name is the longest prefix of the folder's name (`folderOwner`), so a session
   // started in a subfolder belongs to the root above it, and a sibling such as `app-feature` belongs to the retired worktree
   // of that name, not to `app`. What a retired root owns may belong to another repository now: it is frozen, or not taken in.
@@ -456,12 +501,14 @@ async function syncSessions(
       else found.push({ source, f });
     }
     unreadable.push(...d.unreadable);
+    if (d.unreadable.length > 0) unfinished.add(source.id);
     if (!scope.retired.length) continue;
     const old = await source.discover(scope.retired);
     for (const f of old.files) {
       if (!seen.has(f.path)) keepStored(f);
     }
     unreadable.push(...old.unreadable);
+    if (old.unreadable.length > 0) unfinished.add(source.id);
   }
   const onDisk = new Set([...found.map((x) => x.f.path), ...left]);
   for (const path of frozen) {
@@ -470,17 +517,40 @@ async function syncSessions(
     if (row && !row.present) store.files.putFile({ ...row, present: true });
   }
   const excludedIds = new Set(o.excludeSessions ?? []);
+  let unreadableChats = 0;
   for (const { source, f } of found) {
+    const reclassify = reclassifyFor(source, f.path);
     const row = store.files.get(f.path);
     if (row?.present && !reclassify && unchanged(row, f.size, f.mtimeMs)) continue;
+    // Exclusion is applied before the file is parsed. A parse that throws must not leave an excluded chat in the index.
+    if (excludedIds.has(f.subagentOf ?? f.sessionId)) {
+      store.docs.deleteSource(f.path);
+      store.files.putFile({
+        path: f.path,
+        kind: 'session',
+        size: f.size,
+        mtimeMs: f.mtimeMs,
+        present: true,
+        info: JSON.stringify(excludedByUser(f)),
+      });
+      continue;
+    }
     // A session of a live root's folder (or a subfolder of it) that was included before is judged against every root: it may
     // have gone into a worktree that is retired now. Any other file (first seen now, or left out before) is judged against the
     // live roots only: a retired root's path may belong to another project now.
     const roots = row && storedAsIncluded(row) ? scope.all : scope.live;
-    const parsed = await source.parse(f, roots, { sharedNames: shared });
-    const cls = excludedIds.has(f.subagentOf ?? parsed.sessionId)
-      ? { included: false, reason: 'excluded-by-user' as const, outsidePaths: [] }
-      : classifySession(parsed.cwds, roots, isRepo, f.inProjectDir ? ownRoots(f.folderName, roots) : []);
+    let parsed;
+    try {
+      parsed = await source.parse(f, roots, { sharedNames: shared });
+    } catch (err) {
+      // One chat that cannot be read must not abort the sync. Its stored documents stay as they are.
+      // Only that file stays on the retry list, so other chats of the same source do not re-parse every sync.
+      console.warn(historyReadWarning(err));
+      unfinishedFiles.add(f.path);
+      unreadableChats += 1;
+      continue;
+    }
+    const cls = classifySession(parsed.cwds, roots, isRepo, f.inProjectDir ? ownRoots(f.folderName, roots) : []);
     const info: SessionInfo = {
       sessionId: parsed.sessionId,
       subagentOf: f.subagentOf,
@@ -533,7 +603,7 @@ async function syncSessions(
     if (stillOurs && (held || isFrozen || o.keepDeletedHistory !== false)) {
       if (row.present && !held && !isFrozen) store.files.putFile({ ...row, present: false });
       // It can't be parsed again, so when the rules change they are applied to what was stored.
-      if (reclassify) {
+      if (reclassifyFor(src, row.path)) {
         const kept = store.docs
           .docsOf(row.path)
           .flatMap((d) => src.restrictStored(d, info.cwds[0] ?? roots[0], roots, { sharedNames: shared }) ?? []);
@@ -559,7 +629,56 @@ async function syncSessions(
     store.docs.deleteSource(x.row.path);
     store.files.putFile({ ...x.row, info: JSON.stringify({ ...x.info, included: false, reason: 'outside-folder' }) });
   }
-  return unreadable;
+  return { unreadable, unfinished, unfinishedFiles, unreadableChats };
+}
+
+const CURSOR_NOTICE_KEY = 'cursor-notice';
+
+/**
+ * The number of Cursor chats to name in a one-time notice, or 0. The notice is for an index that was synced before
+ * Cursor chats were read, the first time one of its Cursor chats is included: an agreement given then named only
+ * Claude Code. It is not asked for again (the agreement covers the project's history); the window says it once.
+ * A new index never shows it: its prepare sheet already names Cursor.
+ */
+function cursorFirstSeen(store: Store, sources: readonly HistorySource[], indexedBefore: boolean): number {
+  if (store.meta.get(CURSOR_NOTICE_KEY) !== undefined) return 0;
+  if (!indexedBefore) {
+    store.meta.set(CURSOR_NOTICE_KEY, 'not-needed');
+    return 0;
+  }
+  const cursor = sources.find((source) => source.id === 'cursor');
+  if (!cursor) return 0;
+  const chats = store.files
+    .all('session')
+    .filter((row) => row.present && cursor.owns(row.path) && storedAsIncluded(row)).length;
+  if (chats > 0) store.meta.set(CURSOR_NOTICE_KEY, 'shown');
+  return chats;
+}
+
+/** The row written when the user has excluded the chat. Nothing from the file is read. */
+function excludedByUser(f: SessionFile): SessionInfo {
+  return {
+    sessionId: f.sessionId,
+    subagentOf: f.subagentOf,
+    inProjectDir: f.inProjectDir,
+    folderName: f.folderName,
+    included: false,
+    reason: 'excluded-by-user',
+    outsidePaths: [],
+    cwds: [],
+    unknownTypes: {},
+    malformedLines: 0,
+  };
+}
+
+/**
+ * A warning a log may keep. The error text and every path are dropped: a message can name a database file, and a user
+ * folder on Windows contains the account name. Only a short error code is kept, and only when it is not itself a path.
+ */
+function historyReadWarning(err: unknown): string {
+  const code = (err as { code?: unknown }).code;
+  const detail = typeof code === 'string' && /^[A-Za-z0-9_]+$/.test(code) ? code : 'unreadable';
+  return `could not read history (${detail})`;
 }
 
 /** Whether a stored session row says the session was included: an excluded row grants nothing. */
@@ -582,6 +701,8 @@ async function syncMemory(
   retiredDirs: string[],
   rebuild: boolean,
   unreadable: string[],
+  /** Sources that could not be read. Their notes stay; they are not taken for deleted. */
+  heldSources: readonly HistorySource[] = [],
 ): Promise<number> {
   const seen = new Set<string>();
   const live = new Set(dirs.map(pathKey));
@@ -613,12 +734,17 @@ async function syncMemory(
       store.files.putFile({ path, kind: 'memory', size: s.size, mtimeMs: s.mtimeMs, present: true, info: '{}' });
     }
   }
+  let held = 0;
   for (const row of store.files.all('memory')) {
     if (seen.has(row.path) || unreadable.some((dir) => isInside(row.path, dir))) continue;
+    if (heldSources.some((source) => source.owns(row.path))) {
+      held++;
+      continue;
+    }
     store.docs.deleteSource(row.path);
     store.files.deleteFile(row.path);
   }
-  return seen.size;
+  return seen.size + held;
 }
 
 function buildCoverage(

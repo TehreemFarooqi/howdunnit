@@ -1,12 +1,15 @@
 import { tempDir } from '../../../helpers/temp';
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { syncProject as syncWithGit, type SyncOptions } from '../../../../src/main/brain/sync-project';
 import { runGit, type GitRunner } from '../../../../src/main/brain/index/git';
 import { failingFs } from '../../../helpers/failing-fs';
+import { coverageSummary, formatCoverage } from '../../../../src/main/brain/index/coverage';
 import { ClaudeCodeSource } from '../../../../src/main/brain/index/sources/claude-code';
+import { CursorSource } from '../../../../src/main/brain/index/sources/cursor';
+import type { Coverage } from '../../../../src/main/brain/types';
 import { fakeGit, fakeGitOver, filesUnder } from '../../../helpers/fake-git';
 import { REAL_GIT_LIMIT } from '../../../helpers/real-git-limit';
 import { Store } from '../../../../src/main/brain/index/store';
@@ -1080,6 +1083,216 @@ the memory key is ${key}`,
     fails[join(t.dir, 's1', 'subagents')] = 'EPERM';
     await syncProject(o);
     expect(find(t.db, 'prunablememo')).toEqual([]);
+  });
+
+  it('keeps a stored memory note and indexes a new one when only a subagents folder could not be listed', async () => {
+    const t = setup();
+    t.session('s1', [t.line(t.project, 'some session text')]);
+    mkdirSync(join(t.dir, 's1', 'subagents'), { recursive: true });
+    const memory = join(t.dir, 'memory');
+    mkdirSync(memory);
+    writeFileSync(join(memory, 'kept.md'), 'livememo about deploys');
+    const fails: Record<string, string> = {};
+    const o = { projectDir: t.project, dbPath: t.db, sources: [new ClaudeCodeSource(t.claude, failingFs(fails))] };
+    await syncProject(o);
+    expect(find(t.db, 'livememo')).toHaveLength(1);
+    writeFileSync(join(memory, 'added.md'), 'newmemo about queues');
+    fails[join(t.dir, 's1', 'subagents')] = 'EPERM';
+    const c = await syncProject(o);
+    expect(c.memoryFiles).toBe(2);
+    expect(find(t.db, 'livememo')).toHaveLength(1);
+    expect(find(t.db, 'newmemo')).toHaveLength(1);
+  });
+
+  it('keeps memory notes in a retired-worktree folder when one subfolder cannot be listed', async () => {
+    const t = setup();
+    t.session('s1', [t.line(t.project, 'some session text')]);
+    mkdirSync(join(t.dir, 's1', 'subagents'), { recursive: true });
+    const wt = join(t.base, 'wt', 'feature');
+    mkdirSync(wt, { recursive: true });
+    const wtMemory = join(t.claude, 'projects', encodeProjectPath(wt), 'memory');
+    mkdirSync(wtMemory, { recursive: true });
+    writeFileSync(join(wtMemory, 'wt.md'), 'retiredwtmemo about deploys\n');
+    let listed = `worktree ${t.project}${nl}${nl}worktree ${wt}${nl}`;
+    const git = fakeGit({ files: () => filesUnder(t.project), worktrees: () => listed });
+    const fails: Record<string, string> = {};
+    const o = {
+      git,
+      projectDir: t.project,
+      dbPath: t.db,
+      sources: [new ClaudeCodeSource(t.claude, failingFs(fails))],
+    };
+    expect((await syncProject(o)).memoryFiles).toBe(1);
+    expect(find(t.db, 'retiredwtmemo')).toHaveLength(1);
+    listed = `worktree ${t.project}${nl}`;
+    fails[join(t.dir, 's1', 'subagents')] = 'EPERM';
+    const c = await syncProject(o);
+    expect(c.memoryFiles).toBe(1);
+    expect(find(t.db, 'retiredwtmemo')).toHaveLength(1);
+  });
+
+  it('drops a session the user excludes while parsing it throws', async () => {
+    const t = setup();
+    t.session('s1', [t.line(t.project, 'excludeonthrow note')]);
+    await syncProject({ projectDir: t.project, dbPath: t.db, claudeDir: t.claude });
+    expect(find(t.db, 'excludeonthrow')).toHaveLength(1);
+    class ThrowParse extends ClaudeCodeSource {
+      override async parse(): Promise<never> {
+        throw Object.assign(new Error('database disk image is malformed'), { code: 'EIO' });
+      }
+    }
+    await syncProject({
+      projectDir: t.project,
+      dbPath: t.db,
+      sources: [new ThrowParse(t.claude)],
+      excludeSessions: ['s1'],
+    });
+    expect(find(t.db, 'excludeonthrow')).toEqual([]);
+    const row = new Store(t.db);
+    try {
+      const info = JSON.parse(row.files.all('session')[0]?.info ?? '{}') as { reason?: string };
+      expect(info.reason).toBe('excluded-by-user');
+    } finally {
+      row.close();
+    }
+  });
+
+  it('records the failing file when a parse throws and parses only that file again on the next sync', async () => {
+    const t = setup();
+    t.session('s1', [t.line(t.project, 'retryme note')]);
+    t.session('s2', [t.line(t.project, 'healthy note')]);
+    const cursor = join(t.base, 'cursor-empty');
+    mkdirSync(cursor, { recursive: true });
+    const sources = [new ClaudeCodeSource(t.claude), new CursorSource(cursor)];
+    await syncProject({ projectDir: t.project, dbPath: t.db, sources });
+    const previous = join(t.base, 'old-place');
+    mkdirSync(previous);
+    class ThrowOneParse extends ClaudeCodeSource {
+      override async parse(...args: Parameters<ClaudeCodeSource['parse']>): ReturnType<ClaudeCodeSource['parse']> {
+        if (args[0].sessionId === 's1') {
+          throw Object.assign(new Error('database disk image is malformed'), { code: 'EIO' });
+        }
+        return super.parse(...args);
+      }
+    }
+    await syncProject({
+      projectDir: t.project,
+      dbPath: t.db,
+      previousLocations: [previous],
+      sources: [new ThrowOneParse(t.claude), new CursorSource(cursor)],
+    });
+    expect(find(t.db, 'retryme')).toHaveLength(1);
+    const meta = (() => {
+      const store = new Store(t.db);
+      try {
+        return {
+          incomplete: JSON.parse(store.meta.get('history-incomplete') ?? 'null') as unknown,
+          retryFiles: JSON.parse(store.meta.get('history-retry-files') ?? '[]') as string[],
+        };
+      } finally {
+        store.close();
+      }
+    })();
+    expect(meta.incomplete).toEqual([]);
+    expect(meta.retryFiles).toEqual([join(t.dir, 's1.jsonl')]);
+    const retried: string[] = [];
+    class CountParse extends ClaudeCodeSource {
+      override async parse(...args: Parameters<ClaudeCodeSource['parse']>): ReturnType<ClaudeCodeSource['parse']> {
+        retried.push(args[0].sessionId);
+        return super.parse(...args);
+      }
+    }
+    await syncProject({
+      projectDir: t.project,
+      dbPath: t.db,
+      previousLocations: [previous],
+      sources: [new CountParse(t.claude), new CursorSource(cursor)],
+    });
+    expect(retried).toEqual(['s1']);
+    const after = new Store(t.db);
+    try {
+      expect(JSON.parse(after.meta.get('history-incomplete') ?? 'null')).toEqual([]);
+      expect(JSON.parse(after.meta.get('history-retry-files') ?? 'null')).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it('warns without the error text or any path when a chat cannot be parsed', async () => {
+    const t = setup();
+    t.session('s1', [t.line(t.project, 'warnme note')]);
+    await syncProject({ projectDir: t.project, dbPath: t.db, claudeDir: t.claude });
+    t.session('s1', [t.line(t.project, 'warnme note changed')]);
+    let hits = 0;
+    class ThrowParse extends ClaudeCodeSource {
+      override async parse(): Promise<never> {
+        hits += 1;
+        throw Object.assign(
+          new Error('C:\\Users\\someone\\AppData\\Claude\\projects\\s1.jsonl: database disk image is malformed'),
+          { code: 'EIO' },
+        );
+      }
+    }
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (msg?: unknown) => {
+      warnings.push(String(msg));
+    };
+    try {
+      await syncProject({ projectDir: t.project, dbPath: t.db, sources: [new ThrowParse(t.claude)] });
+    } finally {
+      console.warn = origWarn;
+    }
+    const reported = warnings.join('\n');
+    expect(hits).toBeGreaterThan(0);
+    expect(warnings.length).toBeGreaterThan(0);
+    expect(reported).not.toContain('malformed');
+    expect(reported).not.toContain('someone');
+    expect(reported).not.toContain('s1.jsonl');
+    expect(reported).not.toContain(t.claude);
+    expect(reported).not.toMatch(/[\\/]/);
+    expect(reported).toContain('EIO');
+  });
+
+  it('counts a chat that could not be parsed and shows that count', async () => {
+    const t = setup();
+    t.session('s1', [t.line(t.project, 'unreadchat note')]);
+    class ThrowParse extends ClaudeCodeSource {
+      override async parse(): Promise<never> {
+        throw Object.assign(new Error('database disk image is malformed'), { code: 'EIO' });
+      }
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let c: Awaited<ReturnType<typeof syncProject>>;
+    try {
+      c = await syncProject({ projectDir: t.project, dbPath: t.db, sources: [new ThrowParse(t.claude)] });
+    } finally {
+      warn.mockRestore();
+    }
+    const counted = c as Coverage & { unreadableChats?: number };
+    expect(counted.unreadableChats).toBe(1);
+    expect(c.historyProblem).toBeUndefined();
+    const summary = coverageSummary(c) as { unreadableChats?: number; problems: string[] };
+    expect(summary.unreadableChats).toBe(1);
+    expect(summary.problems.join('\n')).toMatch(/\b1\b/);
+    expect(formatCoverage(c)).toMatch(/chat/i);
+  });
+
+  it('keeps and counts memory notes when the whole history source cannot be read', async () => {
+    const t = setup();
+    t.session('s1', [t.line(t.project, 'some session text')]);
+    const memory = join(t.dir, 'memory');
+    mkdirSync(memory);
+    writeFileSync(join(memory, 'note.md'), 'heldsource memo about deploys');
+    const fails: Record<string, string> = {};
+    const o = { projectDir: t.project, dbPath: t.db, sources: [new ClaudeCodeSource(t.claude, failingFs(fails))] };
+    await syncProject(o);
+    expect(find(t.db, 'heldsource')).toHaveLength(1);
+    rmSync(join(memory, 'note.md'));
+    fails[join(t.claude, 'projects')] = 'EACCES';
+    const c = await syncProject(o);
+    expect(find(t.db, 'heldsource')).toHaveLength(1);
+    expect(c.memoryFiles).toBe(1);
   });
 
   it('keeps a memory note while the project history folder that holds it could not be listed', async () => {

@@ -1,11 +1,12 @@
 import { tempDir } from '../helpers/temp';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { describe, expect, it } from 'vitest';
 import type { IndexJobMessage } from '../../src/main/brain/index-job';
 import { Store } from '../../src/main/brain/index/store';
 import { createFixtureProject } from '../helpers/fixture-project';
+import { createCursorFixture } from '../helpers/cursor-fixture';
 import { builtFile } from '../helpers/built';
 
 const built = builtFile('main/brain-worker.js');
@@ -42,6 +43,54 @@ describe('built index worker', () => {
       s.close();
     }
   }, 30_000);
+
+  it.skipIf(process.platform !== 'win32')(
+    'indexes a Cursor chat inside the built worker',
+    async () => {
+      const fx = createFixtureProject(tempDir('worker-cursor-'));
+      const cursor = join(fx.base, 'cursor');
+      const claude = join(fx.base, 'claude-empty');
+      mkdirSync(claude, { recursive: true });
+      createCursorFixture(cursor, [
+        {
+          id: 'chat-1',
+          name: 'Ledger',
+          folder: fx.project,
+          bubbles: [
+            { role: 'user', text: 'Why does the ledger stay local?', createdAt: '2026-09-15T10:00:00.000Z' },
+            {
+              role: 'assistant',
+              text: 'So the audit never leaves the machine.',
+              createdAt: '2026-09-15T10:00:05.000Z',
+            },
+          ],
+        },
+      ]);
+      const dbPath = join(fx.base, 'i.db');
+      const messages: IndexJobMessage[] = [];
+      const worker = new Worker(built, {
+        workerData: { projectDir: fx.project, dbPath, claudeDir: claude, cursorDir: cursor },
+      });
+      await new Promise<void>((done, fail) => {
+        worker.on('message', (m: IndexJobMessage) => {
+          messages.push(m);
+          if (m.type !== 'progress') done();
+        });
+        worker.on('error', fail);
+        worker.on('exit', () => fail(new Error('worker exited before posting done or error')));
+      });
+      await worker.terminate();
+      expect(messages.at(-1)).toMatchObject({ type: 'done', summary: { sessions: 1 } });
+      const s = new Store(dbPath);
+      try {
+        const texts = s.files.all('session').flatMap((row) => s.docs.docsOf(row.path).map((d) => d.text));
+        expect(texts.join('\n')).toContain('ledger stay local');
+      } finally {
+        s.close();
+      }
+    },
+    30_000,
+  );
 
   it('keeps the tree-sitter runtime inside the worker entry, next to out/main/grammars (a shared chunk would change __dirname)', () => {
     const entry = readFileSync(built, 'utf8');

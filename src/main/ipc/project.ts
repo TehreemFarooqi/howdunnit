@@ -45,6 +45,7 @@ const runIndex = (id: string, onProgress: (p: IndexProgress) => void) => {
     project,
     dbPath: indexPathFor(id),
     workerFile: join(__dirname, 'brain-worker.js'), // built next to out/main/index.js
+    cursorDir: serviceOverrides().cursorDir,
     onProgress,
   });
 };

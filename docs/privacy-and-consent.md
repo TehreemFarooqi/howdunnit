@@ -14,7 +14,7 @@ Howdunnit keeps the project index and the project notes on your PC. It has no ac
 
 Nothing is sent about a project until you agree on its prepare sheet. Pressing **Prepare project** there is the agreement to send its redacted code and history to the provider the sheet names. It is the only way to turn the project notes on, and the agreement always covers the history. Cancel, Escape or closing the sheet reads nothing, sends nothing and records no agreement, though the folder stays on the project list.
 
-Howdunnit reads the code, the local Git commit messages and the names of the files each commit changed, and the Claude Code sessions for the folder. It reads no Git diffs and no remotes. Decisions are looked for in the history and in rationale comments in the code, and a short record of each is stored on your PC with the project notes. Redaction removes common key and password formats before anything is stored or sent. It can miss unusual secrets.
+Howdunnit reads the code, the local Git commit messages and the names of the files each commit changed, and the Claude Code and Cursor sessions for the folder. It reads no Git diffs and no remotes. Decisions are looked for in the history and in rationale comments in the code, and a short record of each is stored on your PC with the project notes. Redaction removes common key and password formats before anything is stored or sent. It can miss unusual secrets.
 
 A project is always prepared in full, with no limit on what the build spends. It runs until it is done or you press **Stop**. For priced models the card shows the spend as the build runs; your provider's bill is the final figure. [Provider costs](providers.md#costs)
 
@@ -71,6 +71,6 @@ You choose on the **Start a meeting** screen or in **Settings → Meetings**, an
 
 ## Removing local data
 
-There is no switch that turns the project notes off. To remove them, choose **Remove project** in the project card's menu. It deletes the project's index from your PC, and with it the project notes and the agreement. Your project folder and your Claude Code history are not touched.
+There is no switch that turns the project notes off. To remove them, choose **Remove project** in the project card's menu. It deletes the project's index from your PC, and with it the project notes and the agreement. Your project folder and your Claude Code and Cursor history are not touched.
 
 Keys are stored encrypted by Windows. See [data layout](data-layout.md) for the app's files and [the architecture](architecture.md) for the technical data flow.

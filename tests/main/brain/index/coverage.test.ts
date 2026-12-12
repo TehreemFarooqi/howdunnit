@@ -48,7 +48,7 @@ describe('skip examples', () => {
 describe('formatCoverage', () => {
   it('says when no history was found, points at --previous, and counts the files with what was skipped', () => {
     const out = formatCoverage(base);
-    const history = out.split('\n').find((l) => l.includes('Claude Code history'))!;
+    const history = out.split('\n').find((l) => l.includes('Claude Code and Cursor history'))!;
     expect(history).not.toMatch(/\d{4}-\d\d/);
     expect(out).toContain('--previous');
     expect(out).toContain('12 files');
@@ -138,12 +138,12 @@ describe('formatCoverage', () => {
         { file: 'b', sessionId: 'b', reason: 'no-cwd', outsidePaths: [] },
       ],
     });
-    const history = out.split('\n').find((l) => l.includes('Claude Code history'))!;
+    const history = out.split('\n').find((l) => l.includes('Claude Code and Cursor history'))!;
     expect(history).toMatch(/\b2\b/);
     expect(history).not.toBe(
       formatCoverage(base)
         .split('\n')
-        .find((l) => l.includes('Claude Code history')),
+        .find((l) => l.includes('Claude Code and Cursor history')),
     );
     const notUsed = out.split('\n').find((l) => l.includes('Not used'))!;
     expect(notUsed).toMatch(/\b2\b.*\b1\b.*\b1\b/);
@@ -169,6 +169,35 @@ describe('formatCoverage', () => {
     });
     expect(out.split('\n').find((l) => l.includes('Not used'))).toMatch(/\b1\b/);
     expect(out).toContain('--previous "C:\\old\\example"');
+  });
+});
+
+describe('coverageSummary history problems', () => {
+  it('chooses the history sentence from the source id, not from the problem text', () => {
+    const cursor = coverageSummary({
+      ...base,
+      historyProblem: 'could not read history (EACCES)',
+      historyProblemSource: 'cursor',
+    } as Coverage);
+    expect(cursor.problems.join('\n')).toContain('Cursor history could not be read');
+    const claude = coverageSummary({
+      ...base,
+      historyProblem: 'could not read Cursor history in C:\\other (EACCES)',
+      historyProblemSource: 'claude-code',
+    } as Coverage);
+    expect(claude.problems.join('\n')).toContain('Claude Code history folder');
+    expect(claude.problems.join('\n')).not.toContain('Cursor history could not be read');
+  });
+
+  it('names Cursor when that history could not be read, and drops the path', () => {
+    const s = coverageSummary({
+      ...base,
+      historyProblem: 'could not read history (unreadable)',
+      historyProblemSource: 'cursor',
+    });
+    expect(s.problems.join('\n')).toContain('Cursor');
+    expect(s.problems.join('\n')).not.toContain('C:\\Users');
+    expect(s.problems.join('\n')).not.toContain('AppData');
   });
 });
 
