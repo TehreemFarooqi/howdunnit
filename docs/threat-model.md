@@ -6,7 +6,7 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 
 | Asset | Where it lives |
 |---|---|
-| Provider keys (AI providers, Deepgram) | Main process memory; encrypted on disk with `safeStorage` (Windows DPAPI) |
+| Provider keys (AI providers, Deepgram) and the Howdunnit account session token | Main process memory; encrypted on disk with `safeStorage` (Windows DPAPI) |
 | The user's source code, configuration and any secrets in them | The user's repository; redacted copies in the project index |
 | Claude Code history: prompts, commands, command output | `~/.claude/projects`; redacted excerpts in the project index |
 | Cursor history: chat text, titles and dates, and the workspace folder links | The Cursor user folder's global database and `workspaceStorage`, opened read-only; redacted excerpts in the project index |
@@ -18,7 +18,7 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 ## Trust boundaries
 
 1. **Page to main** (IPC). Pages display untrusted text, so every page is treated as compromisable.
-2. **App to network**: the chosen AI provider and Deepgram; data crossing it leaves the user's control.
+2. **App to network**: the chosen AI provider and Deepgram, and in a Store build signed in to a Howdunnit account, the Howdunnit server; data crossing it leaves the user's control.
 3. **Repository and history into the app**: file contents, session logs, git metadata.
 4. **Model output into the interface, storage and later prompts** (project notes, decision records).
 5. **Meeting bar to screen capture** by meeting and recording apps.
@@ -27,11 +27,11 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 
 ## Threats and controls
 
-The ids T1 to T32 are stable: code comments and tests cite them. Each entry gives the threat, its controls and where they are enforced.
+The ids T1 to T35 are stable: code comments and tests cite them. Each entry gives the threat, its controls and where they are enforced.
 
 ### T1. A key reaches a page, a log or plain text on disk
 
-Keys live in main, encrypted on disk with `safeStorage`; a packaged app never reads one from the environment. The Deepgram socket runs in main, pages learn only whether a key is set, and every provider client gets its key per call from main. A provider's error text is never shown or logged, because it can echo the key: the key check returns fixed sentences (`classifyVerifyError` in `src/main/services/llm/verify-http.ts`).
+Keys live in main, encrypted on disk with `safeStorage`; a packaged app never reads one from the environment. The Deepgram socket runs in main, pages learn only whether a key is set, and every provider client gets its key per call from main. The account session token is guarded like a key: it is stored under an id that pages cannot write through `secrets:set`, only the account service writes it, and pages learn only whether the user is signed in and the email (T35). A provider's error text is never shown or logged, because it can echo the key: the key check returns fixed sentences (`classifyVerifyError` in `src/main/services/llm/verify-http.ts`).
 
 The meeting writes no speech to a log: a whole-meeting test with a console spy checks that no spoken word reaches a log on the normal path.
 
@@ -47,7 +47,7 @@ Enforced in `src/main/ipc/handle.ts`, `src/shared/ipc-contract.ts` and `src/main
 
 ### T3. A page redirects a key-bearing request to another host
 
-Settings are validated by schema. Hosts of keyed cloud providers are fixed in the provider specs; only Ollama and OpenAI-compatible addresses are user-set, and changing the OpenAI-compatible address deletes its stored key first. Every client is an explicit provider instance with its fixed host, never a bare model id routed through a default gateway; environment base URLs are ignored.
+Settings are validated by schema. Hosts of keyed cloud providers are fixed in the provider specs; only Ollama and OpenAI-compatible addresses are user-set, and changing the OpenAI-compatible address deletes its stored key first. The Howdunnit account host, `https://api.howdunnit.com`, is fixed too and exists only in the Store flavour of the app: the GitHub build has no account provider and never contacts it. Only an unpackaged build may name another host, through `HOWDUNNIT_SERVER_URL`; a packaged app ignores the variable. Every client is an explicit provider instance with its fixed host, never a bare model id routed through a default gateway; environment base URLs are ignored.
 
 Enforced in `src/shared/provider-specs/`, `src/main/services/config/settings-patch.ts`, `src/main/services/llm/hosts.ts`, `src/main/services/llm/ai-sdk.ts` and the native provider modules beside it.
 
@@ -89,7 +89,7 @@ Enforced in `src/renderer/common/markdown.ts` and `src/main/services/ask/referen
 
 Code and history are redacted before they are stored or sent, and a security exclusion list applies even to tracked files and to the file paths of commits and sessions. The notes writers read only redacted index text, and pages are redacted again, with secretlint too, before storage. No repository code goes with an answer, except the redacted comment lines a decision record rests on.
 
-Project notes are off until the user agrees for that project on the prepare sheet. The record says the user agreed and that it covers history; one that does not say both is no agreement. It names no provider, so each build, catch-up or answer uses the provider configured when it runs, and a change of provider or of its key stops a running build before its next request.
+Project notes are off until the user agrees for that project on the prepare sheet. The record says the user agreed and that it covers history; one that does not say both is no agreement. It names no provider, so each build, catch-up or answer uses the provider configured when it runs, and a change of provider or of its key stops a running build before its next request. Choosing the Howdunnit account provider is the one change that asks again: the main window shows a confirmation that names every prepared project and says their notes and questions then go through Howdunnit's server to Anthropic. The consent above still applies, and only main records the choice (T33).
 
 Enforced in `src/main/brain/index/redact.ts`, `src/main/brain/index/path-policy.ts` and `src/main/services/notes/notes-usable.ts`; `tests/main/brain/sync-leaks.test.ts` checks every table an index sync writes for secret fragments.
 
@@ -131,7 +131,7 @@ Enforced in `src/main/brain/index/scope.ts`, `src/main/brain/index/sources/claud
 
 Stages bound a build: each run has a step ceiling and each step an output ceiling, the map holds at most `MAX_TOPICS` functionalities, each page is handed in once and never sent back, and the decision pass reads at most `DEFAULT_MAX_EPISODES` pieces per build and ends after three failed calls in a row. Tool results are size-capped.
 
-The prepare sheet names who bills the user and estimates build time; the card shows the spend so far as an estimate, and nothing for a model with no known price (`src/renderer/app/home/progress-rows.ts`); Stop ends a build and keeps what was written. A meeting start stops a build. Only Prepare project, Continue preparing or Catch up on changes starts one.
+The prepare sheet names who bills the user (the provider, or Howdunnit for an account) and estimates build time; the card shows the spend so far as an estimate, and nothing for a model with no known price (`src/renderer/app/home/progress-rows.ts`); Stop ends a build and keeps what was written. A meeting start stops a build. Only Prepare project, Continue preparing or Catch up on changes starts one.
 
 Enforced in `src/main/services/notes/build/` and `src/main/services/notes/decision-mining.ts`.
 
@@ -177,7 +177,7 @@ Enforced in `src/main/brain/understand/page-text.ts`, `src/main/brain/understand
 
 Background meeting preparation is not built, so no transcript goes out in the background. Audio goes to Deepgram only while a meeting listens (T11). Text goes to the answers provider with each answer (the conversation up to the judged turn) and in the question call (T29); a typed question sends none. The prompt-cache request at meeting start carries the answer rules and project notes, no speech, and is sent only when the provider caches prompts and a model is set.
 
-The before-you-start screen names the providers and says speech is sent as heard. Its fingerprint covers the project, microphone, automatic answers, speech provider and answer destination; automatic answers stop if the destination changes, and a change of provider or key during a build stops the build (T9). Enforced in `src/main/services/meeting/meeting-agreement.ts`, `MeetingRun.autoHolds` in `src/main/services/meeting/meeting-run.ts` and `src/main/services/meeting/cache-warm.ts`.
+In account mode, answer text and the question call go to Howdunnit's server and on to Anthropic, which is stated on the before-you-start screen, and speech goes to Deepgram as before. The before-you-start screen names the providers and says speech is sent as heard. Its fingerprint covers the project, microphone, automatic answers, speech provider and answer destination; automatic answers stop if the destination changes, and a change of provider or key during a build stops the build (T9). Enforced in `src/main/services/meeting/meeting-agreement.ts`, `MeetingRun.autoHolds` in `src/main/services/meeting/meeting-run.ts` and `src/main/services/meeting/cache-warm.ts`.
 
 ### T23. Hostile history fills the index or injects the decision pass
 
@@ -256,6 +256,32 @@ Enforced in `src/shared/bar-settings.ts`, `src/main/ipc/settings.ts` and `src/ma
 The global database is opened read-only (`openReadOnly` in `src/main/brain/index/sources/cursor.ts`): `immutable=1` only when neither a `-wal` nor a `-journal` file is present, and `readOnly: true` otherwise. An immutable read is checked again afterwards, and repeated with a plain read-only open if a writer started during it. Chat text, titles and workspace folder links are not written back.
 
 Enforced in `src/main/test-loader.ts`, `src/main/brain/index/sources/cursor.ts` and `src/main/ipc/project.ts`.
+
+### T33. The Howdunnit account server sees, keeps or spends more than it should
+
+Who passes: only a Store-flavour build signed in to an account and set to the Howdunnit account provider. Notes, questions and meeting text (T22) pass through the server on the way to Anthropic, and the server uses Howdunnit's own Anthropic key. The GitHub build has no account provider and never contacts the server.
+
+What the server keeps: counts only, such as tokens, cost, reason codes and a user id. It never keeps questions, notes, answers, transcripts or request and response bodies, and its logs carry reason codes and ids only.
+
+Controls on the server: it accepts only the request shapes the app sends (fields, models, tools, content block types and sizes) and refuses anything else. Before it forwards a request, it holds the highest cost the request could reach against the account's monthly allowance, in one atomic step, and settles to the real cost afterwards. Each account has a per-minute rate. The owner can stop one account or pause hosted use for everyone. A new account starts without access.
+
+What it cannot prove: that a well-formed request is real Howdunnit use. The limits bound what a request can do and cost, not what the text in it says.
+
+Enforced on the server, which has its own tests; the app side is the fixed host (T3) and the confirmation in T9.
+
+### T34. A hostile page or program plants an account through the sign-in hand-back
+
+Signing in opens the system browser on the account host, and the server hands the result back with a `howdunnit://signed-in` link. Any page or program can open such a link, to plant someone else's account in the app or to replay a code.
+
+Controls: the app starts a sign-in with a one-time PKCE verifier (S256 challenge) and a `state` it keeps in memory for five minutes. It accepts a link only when the scheme and path are exactly `howdunnit://signed-in`, the `state` matches a sign-in this app started, that sign-in is under five minutes old and has not been used. Anything else is dropped without a message. The code is redeemed once, and only together with the pending sign-in's verifier; a pasted code goes through the same checks. Sign-in, pasting a code, sign-out and switching to the account provider are refused while a meeting runs (T26).
+
+Enforced in the account service in `src/main/services/account/` and its IPC handlers in `src/main/ipc/`, which take the main window only.
+
+### T35. The account session token leaks or is sent to the wrong host
+
+The session token is a credential for Howdunnit's gateway. It is stored encrypted in main under the secret id `howdunnit`. That id is not in the list a page may write through `secrets:set`; only the account service writes it. Pages learn whether the user is signed in, the email and the account status, never the token. The token is kept with the origin that issued it and sent only to that origin, the fixed account host (T3). Sign-out deletes it locally and ends the session on the server.
+
+Enforced in `src/main/services/config/secrets.ts`, `src/main/services/account/`, `src/shared/secret-ids.ts` and `src/main/ipc/secrets.ts`.
 
 ## Out of scope
 

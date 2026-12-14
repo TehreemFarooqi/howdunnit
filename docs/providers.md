@@ -9,6 +9,7 @@ Choose an answer provider in **Settings → Answers**. For typed questions, that
 | Google Gemini | Enter a Gemini API key. |
 | Ollama | Set the address and choose a model you have pulled. The default address is `http://localhost:11434`. |
 | OpenAI-compatible endpoint | Enter the base URL, the model ID, and a key if the endpoint needs one. Changing the URL removes the stored key. |
+| Howdunnit account (Store builds only) | Sign in. No key of your own is needed. |
 
 Each answer goes to the one provider chosen in Settings. If it fails, the answer shows the error and no other provider is tried. Changing the provider changes where your prepared projects' data goes, under the agreement you already gave. [Preparing a project](privacy-and-consent.md#preparing-a-project)
 
@@ -25,6 +26,12 @@ An answer cut short by the model's output limit keeps its text, with a notice un
 You can change the answer model in Settings; the other roles are fixed per provider. Ollama and an OpenAI-compatible endpoint use the model you choose for every role. Preparing a project needs a model that can call tools.
 
 Answers and the question rewrite ask each model for as little reasoning as it allows, so live answers come quickly. Writing project notes uses each model's default.
+
+## Howdunnit account
+
+The account provider exists only in Store builds. The GitHub build does not have it and never contacts Howdunnit's server.
+
+Signed in, Howdunnit sends the same requests an Anthropic key would send, to `https://api.howdunnit.com`, with your session token instead of a key. The server forwards them to Anthropic with Howdunnit's own key and keeps counts only. It uses Claude models only: `claude-sonnet-5-5` for notes and answers, and `claude-haiku-5-5` for the heard-question rewrite and for extracting decisions. You cannot change the models. The server refuses any other model or request shape, and refuses requests once your plan's allowance is used. Howdunnit, not you, is billed for the model use. Choosing the provider asks you to confirm, naming each prepared project. [Howdunnit account](privacy-and-consent.md#howdunnit-account)
 
 ## Costs
 

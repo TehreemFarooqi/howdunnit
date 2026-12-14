@@ -38,7 +38,7 @@ In a meeting, the meeting bar (the small always-on-top window) captures the PC's
 
 ## Principles
 
-- Local first, bring your own key: the app talks only to the AI provider the user chose and, in a meeting, to Deepgram. No telemetry, accounts or backend.
+- Local first, bring your own key: the app talks only to the AI provider the user chose and, in a meeting, to Deepgram. No telemetry. The GitHub build has no account and no backend; only a Store build can sign in to a Howdunnit account (see Provider capabilities).
 - Models read before the question; at question time there is a local lookup and one answer call, and an answer, once given, is final.
 - No repository code is looked up at answer time; answers come from pages, decision records and history.
 - Read-only towards the project: nothing is written to the repository or to `.git`, and git is never asked to fetch or pull.
@@ -190,6 +190,8 @@ Every provider sits behind `LlmProvider` and declares what it supports, so none 
 
 Without native citations, the prompt labels blocks `[S1]`, `[S2]` and so on; main keeps only labels it supplied, maps them to references and removes them before the text reaches a page. A model without tool support cannot write notes. `temperature` is never sent to Claude models.
 
+Providers come in three kinds: `hosted` (a cloud service at a host fixed in its spec), `address` (Ollama and OpenAI-compatible endpoints, at an address the user sets) and `account` (the Howdunnit account, at a fixed host, with a session token instead of a key). The account provider exists only in the Store flavour, chosen by a build-time constant that main reads: in the GitHub flavour it is not registered, settings refuse it, the `howdunnit://` protocol is not handled and no code reaches the account host. The session token is a secret id only main can write, through the account service. [providers.md](providers.md#howdunnit-account) says what it sends where.
+
 ### Data that leaves the machine
 
 | Data | Goes to | When |
@@ -199,6 +201,7 @@ Without native citations, the prompt labels blocks `[S1]`, `[S2]` and so on; mai
 | Recent meeting turns, not redacted | The AI provider's small model | Each finished turn of the other side while automatic answers are on, and each press of Answer |
 | The answer rules and project notes, no speech | The AI provider, if it caches prompts | Once at meeting start |
 | PC audio, and the microphone when on | Deepgram | Only while a meeting listens |
+| Notes, questions and meeting text as above, in account mode (Store builds only) | Howdunnit's server, then Anthropic | The same moments as the rows above, when the Howdunnit account is the provider |
 | Each provider key | Only the provider it belongs to | With every request to it, including a connection test and the model list (`verify-http.ts`) |
 | Text for the local embedding model | Nowhere | It runs in the app with no network code |
 | The index, settings, keys | Nowhere | Stored on this PC; transcripts stay in memory and are dropped when the meeting ends |

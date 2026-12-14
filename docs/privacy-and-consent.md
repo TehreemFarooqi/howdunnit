@@ -1,6 +1,8 @@
 # Privacy and consent
 
-Howdunnit keeps the project index and the project notes on your PC. It has no account, no telemetry and no server of its own. The providers you choose have their own terms and retention policies; check them.
+Howdunnit keeps the project index and the project notes on your PC. It has no telemetry. The GitHub build has no account and no server of its own: it talks only to the providers you choose, which have their own terms and retention policies; check them.
+
+A Store build can also sign in to a Howdunnit account and use it as the answer provider; see [Howdunnit account](#howdunnit-account).
 
 | Action | What goes to a provider |
 |---|---|
@@ -71,8 +73,18 @@ That is not a guarantee against every capture method, and what viewers see also 
 
 You choose on the **Start a meeting** screen or in **Settings → Meetings**, and the choice holds for the whole meeting. The main window is never excluded from capture, and it can appear in a share if it is on screen.
 
+## Howdunnit account
+
+The Howdunnit account provider exists only in Store builds. The GitHub build has no account and never contacts Howdunnit's server.
+
+When you choose it, Howdunnit asks you to confirm first. The confirmation names every prepared project and says that, from then on, its notes and your questions go through Howdunnit's server to Anthropic, and that meeting audio goes to Deepgram on Howdunnit's account. Your project agreement stays as it is.
+
+What passes through the server: the notes written for a project (the notes build), questions, the recent meeting text sent with an answer, and the heard-question call. The server does not redact it. What the server keeps: counts only, such as tokens, cost and reason codes, tied to your account. It does not keep questions, notes, answers, transcripts, audio or request and response bodies. Your email and sign-in method are kept for the account.
+
+Signing in, pasting a sign-in code, signing out and switching to the account provider are refused while a meeting runs. Signing out deletes the session on your PC and ends it on the server.
+
 ## Removing local data
 
 There is no switch that turns the project notes off. To remove them, choose **Remove project** in the project card's menu. It deletes the project's index from your PC, and with it the project notes and the agreement. Your project folder and your Claude Code and Cursor history are not touched.
 
-Keys are stored encrypted by Windows. See [data layout](data-layout.md) for the app's files and [the architecture](architecture.md) for the technical data flow.
+Keys and the Howdunnit session token are stored encrypted by Windows. See [data layout](data-layout.md) for the app's files and [the architecture](architecture.md) for the technical data flow.
