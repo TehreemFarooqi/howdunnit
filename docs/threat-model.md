@@ -31,7 +31,7 @@ The ids T1 to T35 are stable: code comments and tests cite them. Each entry give
 
 ### T1. A key reaches a page, a log or plain text on disk
 
-Keys live in main, encrypted on disk with `safeStorage`; a packaged app never reads one from the environment. The Deepgram socket runs in main, pages learn only whether a key is set, and every provider client gets its key per call from main. The account session token is guarded like a key: it is stored under an id that pages cannot write through `secrets:set`, only the account service writes it, and pages learn only whether the user is signed in and the email (T35). A provider's error text is never shown or logged, because it can echo the key: the key check returns fixed sentences (`classifyVerifyError` in `src/main/services/llm/verify-http.ts`).
+Keys live in main, encrypted on disk with `safeStorage`; a packaged app never reads one from the environment. The Deepgram socket runs in main, pages learn only whether a key is set, and every provider client gets its key per call from main. The account session token is guarded like a key: it is stored under an id that pages cannot write through `secrets:set`, only the account service writes it, and pages learn only whether the user is signed in, the email and the account status (T35). A provider's error text is never shown or logged, because it can echo the key: the key check returns fixed sentences (`classifyVerifyError` in `src/main/services/llm/verify-http.ts`).
 
 The meeting writes no speech to a log: a whole-meeting test with a console spy checks that no spoken word reaches a log on the normal path.
 
@@ -47,7 +47,7 @@ Enforced in `src/main/ipc/handle.ts`, `src/shared/ipc-contract.ts` and `src/main
 
 ### T3. A page redirects a key-bearing request to another host
 
-Settings are validated by schema. Hosts of keyed cloud providers are fixed in the provider specs; only Ollama and OpenAI-compatible addresses are user-set, and changing the OpenAI-compatible address deletes its stored key first. The Howdunnit account host, `https://api.howdunnit.com`, is fixed too and exists only in the Store flavour of the app: the GitHub build has no account provider and never contacts it. Only an unpackaged build may name another host, through `HOWDUNNIT_SERVER_URL`; a packaged app ignores the variable. Every client is an explicit provider instance with its fixed host, never a bare model id routed through a default gateway; environment base URLs are ignored.
+Settings are validated by schema. Hosts of keyed cloud providers are fixed in the provider specs; only Ollama and OpenAI-compatible addresses are user-set, and changing the OpenAI-compatible address deletes its stored key first. The Howdunnit account host, `https://api.howdunnit.com`, is fixed too and exists only in Store builds: the GitHub build has no account provider and never contacts it. Only an unpackaged build may name another host, through `HOWDUNNIT_SERVER_URL`; a packaged app ignores the variable. Every client is an explicit provider instance with its fixed host, never a bare model id routed through a default gateway; environment base URLs are ignored.
 
 Enforced in `src/shared/provider-specs/`, `src/main/services/config/settings-patch.ts`, `src/main/services/llm/hosts.ts`, `src/main/services/llm/ai-sdk.ts` and the native provider modules beside it.
 
@@ -177,7 +177,7 @@ Enforced in `src/main/brain/understand/page-text.ts`, `src/main/brain/understand
 
 Background meeting preparation is not built, so no transcript goes out in the background. Audio goes to Deepgram only while a meeting listens (T11). Text goes to the answers provider with each answer (the conversation up to the judged turn) and in the question call (T29); a typed question sends none. The prompt-cache request at meeting start carries the answer rules and project notes, no speech, and is sent only when the provider caches prompts and a model is set.
 
-In account mode, answer text and the question call go to Howdunnit's server and on to Anthropic, which is stated on the before-you-start screen, and speech goes to Deepgram as before. The before-you-start screen names the providers and says speech is sent as heard. Its fingerprint covers the project, microphone, automatic answers, speech provider and answer destination; automatic answers stop if the destination changes, and a change of provider or key during a build stops the build (T9). Enforced in `src/main/services/meeting/meeting-agreement.ts`, `MeetingRun.autoHolds` in `src/main/services/meeting/meeting-run.ts` and `src/main/services/meeting/cache-warm.ts`.
+In account mode, the text sent with answers and the question call go to Howdunnit's server and on to Anthropic, and audio still goes straight to Deepgram with the user's own key. The before-you-start screen names the providers and says speech is sent as heard. Its fingerprint covers the project, microphone, automatic answers, speech provider and answer destination; automatic answers stop if the destination changes, and a change of provider or key during a build stops the build (T9). Enforced in `src/main/services/meeting/meeting-agreement.ts`, `MeetingRun.autoHolds` in `src/main/services/meeting/meeting-run.ts` and `src/main/services/meeting/cache-warm.ts`.
 
 ### T23. Hostile history fills the index or injects the decision pass
 
@@ -259,15 +259,15 @@ Enforced in `src/main/test-loader.ts`, `src/main/brain/index/sources/cursor.ts` 
 
 ### T33. The Howdunnit account server sees, keeps or spends more than it should
 
-Who passes: only a Store-flavour build signed in to an account and set to the Howdunnit account provider. Notes, questions and meeting text (T22) pass through the server on the way to Anthropic, and the server uses Howdunnit's own Anthropic key. The GitHub build has no account provider and never contacts the server.
+Who passes: only a Store build signed in to an account and set to the Howdunnit account provider. Notes, questions and meeting text (T22) pass through the server on the way to Anthropic, and the server uses Howdunnit's own Anthropic key, so Howdunnit pays for the Claude calls. Meeting audio does not pass through it: it goes to Deepgram with the user's own Deepgram key. The GitHub build has no account provider and never contacts the server.
 
-What the server keeps: counts only, such as tokens, cost, reason codes and a user id. It never keeps questions, notes, answers, transcripts or request and response bodies, and its logs carry reason codes and ids only.
+What the server keeps: counts only, such as tokens, cost, reason codes and a user id, and the account's email and sign-in method. It never keeps questions, notes, answers, transcripts or request and response bodies, and its logs carry reason codes and ids only.
 
 Controls on the server: it accepts only the request shapes the app sends (fields, models, tools, content block types and sizes) and refuses anything else. Before it forwards a request, it holds the highest cost the request could reach against the account's monthly allowance, in one atomic step, and settles to the real cost afterwards. Each account has a per-minute rate. The owner can stop one account or pause hosted use for everyone. A new account starts without access.
 
 What it cannot prove: that a well-formed request is real Howdunnit use. The limits bound what a request can do and cost, not what the text in it says.
 
-Enforced on the server, which has its own tests; the app side is the fixed host (T3) and the confirmation in T9.
+Enforced on the server, whose code is not part of this repository; the app side is the fixed host (T3) and the confirmation in T9.
 
 ### T34. A hostile page or program plants an account through the sign-in hand-back
 
