@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { appRoot, built, STORE_BUILD_DIR } from './helpers';
 
@@ -24,6 +24,7 @@ export default function globalSetup(): void {
   if (!built) return;
   const out = join(appRoot, 'out');
   const before = signature(out);
+  rmSync(join(appRoot, STORE_BUILD_DIR), { recursive: true, force: true }); // a partial or stale folder must not pass the check below
   execFileSync(process.execPath, [join(appRoot, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js'), 'build'], {
     cwd: appRoot,
     stdio: 'inherit',

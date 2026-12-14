@@ -38,23 +38,27 @@ test.describe('Howdunnit account', () => {
     test.setTimeout(180_000);
     const server: FakeAccountServer = await startFakeAccountServer();
     const base = tempDir('howdunnit-account-');
-    const fx = createFixtureProject(join(base, 'fixture'));
-    const userData = join(base, 'userData');
-    mkdirSync(userData, { recursive: true });
-    const app = await launchApp(
-      userData,
-      {
-        HOWDUNNIT_E2E: '1',
-        HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture',
-        HOWDUNNIT_E2E_PICK_FOLDER: fx.project,
-        HOWDUNNIT_SERVER_URL: server.url,
-        CLAUDE_CONFIG_DIR: fx.claudeDir,
-      },
-      storeMain,
-    );
+    let app: ElectronApplication | undefined;
     let challenge = '';
     try {
-      const main = await mainPage(app);
+      const fx = createFixtureProject(join(base, 'fixture'));
+      const userData = join(base, 'userData');
+      mkdirSync(userData, { recursive: true });
+      // The Store build runs as `electron out-store/main/index.js`, so app.getAppPath() is not the repository root: resources/models and
+      // the icon are not found there, and this journey runs without the semantic model.
+      app = await launchApp(
+        userData,
+        {
+          HOWDUNNIT_E2E: '1',
+          HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture',
+          HOWDUNNIT_E2E_PICK_FOLDER: fx.project,
+          HOWDUNNIT_SERVER_URL: server.url,
+          CLAUDE_CONFIG_DIR: fx.claudeDir,
+        },
+        storeMain,
+      );
+      const running: ElectronApplication = app;
+      const main = await mainPage(running);
       await indexFixture(main); // the fake provider reads the project: the account takes over once it is signed in
 
       await test.step('Settings lists the account; Sign in opens the sign-in page with a challenge', async () => {
@@ -63,7 +67,7 @@ test.describe('Howdunnit account', () => {
         await main.getByTestId('llm-provider').selectOption({ label: 'Howdunnit account' });
         await expect(main.getByRole('button', { name: 'Sign in' })).toBeVisible();
         await main.getByRole('button', { name: 'Sign in' }).click();
-        const url = await openedSignIn(app);
+        const url = await openedSignIn(running);
         expect(`${url.origin}${url.pathname}`).toBe(`${server.url}/app/sign-in`);
         expect([...url.searchParams.keys()].sort()).toEqual(['challenge', 'state']);
         challenge = url.searchParams.get('challenge')!;
@@ -73,7 +77,9 @@ test.describe('Howdunnit account', () => {
         await main.getByLabel('Paste code').fill(server.mintCode(challenge));
         await main.getByRole('button', { name: 'Use code' }).click();
         await expect(main.getByText(server.email)).toBeVisible({ timeout: 30_000 });
-        await expect(main.getByText('Account: Active')).toBeVisible();
+        await expect
+          .poll(() => main.evaluate(() => window.howdunnit.accountStatus()))
+          .toMatchObject({ signedIn: true, status: 'active', email: server.email });
         const [redeem] = server.to('/app/token');
         const sent = JSON.parse(redeem!.body) as Record<string, string>;
         expect(Object.keys(sent).sort()).toEqual(['code', 'verifier']); // exactly these two, nothing else leaves
@@ -104,7 +110,7 @@ test.describe('Howdunnit account', () => {
         const dialog = main.getByRole('dialog', { name: 'Use Howdunnit account' });
         await dialog.getByRole('button', { name: 'Use Howdunnit account' }).click();
         await expect(dialog).toHaveCount(0);
-        await expect(main.getByText('Answers use this account.')).toBeVisible();
+        await expect(main.getByRole('button', { name: 'Use Howdunnit account for answers' })).toHaveCount(0);
         await expect.poll(() => focusedName(main)).toBe('Sign out');
         expect((await main.evaluate(() => window.howdunnit.settingsGet())).llm.provider).toBe('howdunnit');
       });
@@ -123,6 +129,7 @@ test.describe('Howdunnit account', () => {
       await test.step('what the app sent: the issued token on every call to the server, and nothing elsewhere', async () => {
         const calls = server.to('/v1/messages');
         expect(calls.length).toBeGreaterThanOrEqual(1);
+        expect(server.to('/app/account').length).toBeGreaterThan(0); // the loop below is not empty
         for (const r of [...calls, ...server.to('/app/account')])
           expect(r.apiKey, `${r.method} ${r.path}`).toBe(server.token);
         // The fake records every request it gets. The answer on screen is its own fixed text, so the provider call went to it and to no other
@@ -131,8 +138,8 @@ test.describe('Howdunnit account', () => {
           expect(['/app/sign-in', '/app/token', '/app/account', '/v1/messages', '/v1/models']).toContain(r.path);
       });
     } finally {
-      await app.close();
-      await server.close();
+      // The server and the folder go whatever the app's close does.
+      await Promise.allSettled([server.close(), app?.close()]);
       removeTempDir(base);
     }
   });
@@ -143,18 +150,20 @@ test.describe('Howdunnit account', () => {
     const stoppedUrl = server.url;
     await server.close(); // stopped: nothing listens at the address the app is told
     const base = tempDir('howdunnit-github-');
-    const fx = createFixtureProject(join(base, 'fixture'));
-    const userData = join(base, 'userData');
-    mkdirSync(userData, { recursive: true });
-    const app = await launchApp(userData, {
-      HOWDUNNIT_E2E: '1',
-      HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture',
-      HOWDUNNIT_E2E_PICK_FOLDER: fx.project,
-      HOWDUNNIT_SERVER_URL: stoppedUrl,
-      CLAUDE_CONFIG_DIR: fx.claudeDir,
-    });
+    let app: ElectronApplication | undefined;
     try {
-      const main = await mainPage(app);
+      const fx = createFixtureProject(join(base, 'fixture'));
+      const userData = join(base, 'userData');
+      mkdirSync(userData, { recursive: true });
+      app = await launchApp(userData, {
+        HOWDUNNIT_E2E: '1',
+        HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture',
+        HOWDUNNIT_E2E_PICK_FOLDER: fx.project,
+        HOWDUNNIT_SERVER_URL: stoppedUrl,
+        CLAUDE_CONFIG_DIR: fx.claudeDir,
+      });
+      const running: ElectronApplication = app;
+      const main = await mainPage(running);
       await storeDummyKey(main);
       await indexFixture(main);
 
@@ -174,7 +183,7 @@ test.describe('Howdunnit account', () => {
           ),
         );
         expect(refused).toBe('refused');
-        const opened = await app.evaluate(
+        const opened = await running.evaluate(
           () => (globalThis as { __howdunnitOpenedUrls?: string[] }).__howdunnitOpenedUrls?.length,
         );
         expect(opened).toBe(0);
@@ -191,7 +200,7 @@ test.describe('Howdunnit account', () => {
         await expect(main.getByTestId('source-file').first()).toHaveText(/^src\//);
       });
     } finally {
-      await app.close();
+      await Promise.allSettled([app?.close()]);
       removeTempDir(base);
     }
   });

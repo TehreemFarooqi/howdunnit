@@ -23,6 +23,8 @@ const define = { __HOWDUNNIT_FLAVOUR__: JSON.stringify(flavour) };
 // Where the build is written. Always out/ (the folder the installer packs) except for the Store build the end-to-end tests launch,
 // which tests/e2e/global-setup.ts makes into its own folder so a Store flavour can never be left where the installer reads.
 const outRoot = process.env.HOWDUNNIT_OUT_DIR;
+if (outRoot !== undefined && !/^[A-Za-z0-9_-]+$/.test(outRoot))
+  throw new Error('HOWDUNNIT_OUT_DIR must be a plain folder name (letters, digits, dash, underscore), not a path.');
 const outDirOf = (part: string): { outDir?: string } => (outRoot ? { outDir: resolve(__dirname, outRoot, part) } : {});
 
 export default defineConfig({
