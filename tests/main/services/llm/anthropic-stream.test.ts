@@ -87,7 +87,7 @@ describe('a stream that ends before message_stop', () => {
     const err = await run().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ConnectionClosedError);
     expect((err as Error).message).toBe(STREAM_ENDED_EARLY);
-    expect(classifyError(err)).toEqual({ category: 'network' });
+    expect(classifyError(err, 'anthropic')).toEqual({ category: 'network' });
   });
 });
 

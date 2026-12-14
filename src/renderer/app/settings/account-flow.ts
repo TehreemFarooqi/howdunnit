@@ -119,3 +119,27 @@ export function modalKey(i: {
   if (i.key !== 'Tab' || i.count === 0) return null;
   return { type: 'focus', index: cycleIndex(i.count, i.current, i.shift) };
 }
+
+/** Where focus goes when the confirmation closes: the control that opened it, unless that control no longer exists. */
+export function afterConfirmClose(why: 'cancelled' | 'used' | 'signed-out'): 'opener' | 'sign-out' | 'sign-in' {
+  if (why === 'used') return 'sign-out';
+  return why === 'signed-out' ? 'sign-in' : 'opener';
+}
+
+/**
+ * Counts the times the dialog's heading should take focus: when it opens, and when it comes back from a request (its buttons were
+ * disabled, so focus was lost) or shows a new notice. The dialog's effect is keyed on this count.
+ */
+export function confirmOpenCount(count: number, prev: ConfirmState, next: ConfirmState): number {
+  if (next.step !== 'open') return count;
+  if (prev.step !== 'open') return count + 1;
+  return next.notice !== null && next.notice !== prev.notice ? count + 1 : count;
+}
+
+/** The pasted text as it is sent: without the blanks around it. */
+export function codeToSend(text: string): string {
+  return text.trim();
+}
+
+/** The longest code the channel takes (src/shared/ipc-contract.ts). */
+export const CODE_MAX_LENGTH = 200;

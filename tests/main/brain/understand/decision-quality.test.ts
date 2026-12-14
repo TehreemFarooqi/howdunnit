@@ -480,6 +480,7 @@ function deps(store: Store, answers: string[], over: Partial<MiningDeps> = {}): 
     store,
     call: async () => ({ text: answers[Math.min(n++, answers.length - 1)], costUsd: 0.001 }),
     model: 'claude-haiku-5-5',
+    providerId: 'anthropic',
     shouldStop: () => false,
     redact: noRedact,
     ...over,

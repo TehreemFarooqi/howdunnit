@@ -66,6 +66,7 @@ function deps(store: Store, call: MiningDeps['call'], over: Partial<MiningDeps> 
     store,
     call,
     model: 'claude-haiku-5-5',
+    providerId: 'anthropic',
     shouldStop: () => false,
     concurrency: 1,
     redact: async (t) => t,

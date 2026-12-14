@@ -7,6 +7,10 @@ import { SettingsGroup } from './controls';
 import { HostedConfirm } from './HostedConfirm';
 import {
   CLOSED,
+  CODE_MAX_LENGTH,
+  afterConfirmClose,
+  codeToSend,
+  confirmOpenCount,
   accountState,
   codeErrorSentence,
   confirmUse,
@@ -42,6 +46,8 @@ export interface AccountPanelViewProps {
   onUse: () => void;
   /** Where focus returns when the confirmation closes. */
   useButtonRef?: React.Ref<HTMLButtonElement>;
+  signOutRef?: React.Ref<HTMLButtonElement>;
+  signInRef?: React.Ref<HTMLButtonElement>;
 }
 
 function ErrorLine({ id, text }: { id?: string; text: string | null }): React.JSX.Element | null {
@@ -75,7 +81,12 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
           Sign in to answer questions through your Howdunnit account, with no API key of your own.
         </p>
         <div className="field">
-          <button className="hd-btn hd-btn--primary hd-btn--sm" disabled={p.busy} onClick={p.onSignIn}>
+          <button
+            ref={p.signInRef}
+            className="hd-btn hd-btn--primary hd-btn--sm"
+            disabled={p.busy}
+            onClick={p.onSignIn}
+          >
             Sign in
           </button>
         </div>
@@ -93,6 +104,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
               id={codeId}
               className="hd-field"
               type="text"
+              maxLength={CODE_MAX_LENGTH}
               autoComplete="off"
               spellCheck={false}
               value={p.code}
@@ -136,7 +148,12 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
               Use Howdunnit account for answers
             </button>
           )}
-          <button className="hd-btn hd-btn--secondary hd-btn--sm" disabled={p.busy} onClick={p.onSignOut}>
+          <button
+            ref={p.signOutRef}
+            className="hd-btn hd-btn--secondary hd-btn--sm"
+            disabled={p.busy}
+            onClick={p.onSignOut}
+          >
             Sign out
           </button>
         </div>
@@ -159,10 +176,13 @@ export function AccountPanel({
   providers,
   chosen,
   inUse,
+  onStatus,
 }: {
   providers: readonly ProviderInfo[];
   chosen: boolean;
   inUse: boolean;
+  /** Told the account state as it is read (null until the first answer), so first-run setup knows when it may go on. */
+  onStatus?: (status: AccountStatus | null) => void;
 }): React.JSX.Element | null {
   const available = hasAccountProvider(providers) && chosen;
   const [status, setStatus] = useState<AccountStatus | null>(null);
@@ -173,7 +193,15 @@ export function AccountPanel({
   const [busy, setBusy] = useState(false);
   const [signInStarted, setSignInStarted] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmState>(CLOSED);
+  const [openCount, setOpenCount] = useState(0);
   const useButton = useRef<HTMLButtonElement>(null);
+  const signOutButton = useRef<HTMLButtonElement>(null);
+  const signInButton = useRef<HTMLButtonElement>(null);
+  const [pendingFocus, setPendingFocus] = useState<'sign-out' | 'sign-in' | null>(null);
+  const show = (next: ConfirmState): void => {
+    setOpenCount((n) => confirmOpenCount(n, confirm, next));
+    setConfirm(next);
+  };
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -183,6 +211,17 @@ export function AccountPanel({
       setStatusError(cleanIpcError(err));
     }
   }, []);
+
+  useEffect(() => {
+    onStatus?.(status);
+  }, [status]);
+
+  // Focus the control that stands in for the one that opened the dialog, once the panel has drawn it.
+  useEffect(() => {
+    if (!pendingFocus) return;
+    (pendingFocus === 'sign-out' ? signOutButton : signInButton).current?.focus();
+    setPendingFocus(null);
+  }, [pendingFocus, status, inUse]);
 
   useEffect(() => {
     if (!available) return;
@@ -208,7 +247,7 @@ export function AccountPanel({
   const useCode = (): Promise<void> =>
     act(async () => {
       setCodeError(null);
-      const r = await window.howdunnit.accountPasteCode(code);
+      const r = await window.howdunnit.accountPasteCode(codeToSend(code));
       if (r.ok) {
         setCode('');
         setSignInStarted(false);
@@ -218,14 +257,14 @@ export function AccountPanel({
 
   const closeConfirm = (): void => {
     setConfirm(CLOSED);
-    useButton.current?.focus();
+    if (afterConfirmClose('cancelled') === 'opener') useButton.current?.focus();
   };
 
   const openUse = (): Promise<void> =>
     act(async () => {
       const r = await openConfirm(window.howdunnit);
       if ('error' in r) setActionError(r.error);
-      else setConfirm(r.state);
+      else show(r.state);
     });
 
   const confirmed = async (): Promise<void> => {
@@ -233,9 +272,10 @@ export function AccountPanel({
     const shown = confirm.projects;
     setConfirm({ step: 'submitting', projects: shown });
     const outcome = await confirmUse(window.howdunnit, shown);
-    if (outcome.kind === 'stay') setConfirm(outcome.state);
+    if (outcome.kind === 'stay') show(outcome.state);
     else {
       setConfirm(CLOSED);
+      setPendingFocus(afterConfirmClose(outcome.kind === 'used' ? 'used' : 'signed-out') as 'sign-out' | 'sign-in');
       if (outcome.kind === 'signed-out') {
         setActionError(SIGNED_OUT);
         await refresh();
@@ -269,6 +309,8 @@ export function AccountPanel({
         onSignOut={() => void act(() => window.howdunnit.accountSignOut().then(() => refresh()))}
         onUse={() => void openUse()}
         useButtonRef={useButton}
+        signOutRef={signOutButton}
+        signInRef={signInButton}
       />
       {confirm.step !== 'closed' && (
         <HostedConfirm
@@ -278,6 +320,7 @@ export function AccountPanel({
           submitting={confirm.step === 'submitting'}
           onConfirm={() => void confirmed()}
           onCancel={closeConfirm}
+          focusKey={openCount}
         />
       )}
     </>

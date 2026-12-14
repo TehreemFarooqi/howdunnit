@@ -133,7 +133,7 @@ export type ClassifiedError =
   { category: ErrorCategory; status?: number } | { category: 'account'; reason: AccountReason; status?: number };
 
 /** Reads an error only to classify it. Nothing from its message, body or headers is returned. */
-export function classifyError(err: unknown, providerId?: string): ClassifiedError {
+export function classifyError(err: unknown, providerId: string): ClassifiedError {
   if (typeof err !== 'object' || err === null) return { category: 'provider error' };
   const e = err as { status?: unknown; code?: unknown; name?: unknown; message?: unknown };
   const status = typeof e.status === 'number' && e.status >= 100 && e.status <= 599 ? e.status : undefined;

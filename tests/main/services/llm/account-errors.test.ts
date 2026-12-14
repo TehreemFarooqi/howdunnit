@@ -267,3 +267,11 @@ describe('an account code is read only from the account provider', () => {
     expect(events).toEqual(['openai-compatible: auth (HTTP 401)']);
   });
 });
+
+describe('the provider id is required', () => {
+  it('a call without one is a type error, so no caller can forget it', () => {
+    // @ts-expect-error providerId is required
+    classifyAgentError(native('allowance_used', 402));
+    expect(true).toBe(true);
+  });
+});

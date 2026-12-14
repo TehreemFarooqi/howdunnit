@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
-import type { ModelInfo, ProviderInfo, VerifyResult } from '../../../shared/types';
+import type { AccountStatus, ModelInfo, ProviderInfo, VerifyResult } from '../../../shared/types';
 import { endpointOf } from '../../../shared/provider-endpoints';
 import { isAccountProviderId, specOf } from '../../../shared/providers';
 import { Icon, Mark } from '../../common/design/Icon';
@@ -62,6 +62,7 @@ export function LlmSection({
   onVerify,
   grouped,
   providerNotice,
+  onAccount,
 }: SettingsProps & {
   /** Called with each test result, and with null when a change makes the last result stale. */
   onVerify?: (r: VerifyResult | null) => void;
@@ -69,6 +70,8 @@ export function LlmSection({
   grouped?: boolean;
   /** Settings: say in one line, when the provider, its address or its key is about to change, that prepared projects follow it. */
   providerNotice?: boolean;
+  /** First-run setup: told what the account looks like while it is the provider shown (null otherwise), since it has no test to wait for. */
+  onAccount?: (a: { status: 'signed-out' | 'pending' | 'stopped' | 'active' } | null) => void;
 }): React.JSX.Element {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [keyStatus, setKeyStatus] = useState<Record<string, boolean>>({});
@@ -81,6 +84,7 @@ export function LlmSection({
   // The account chosen in the list but not in use yet: answers switch to it only in the confirmation (main writes that setting), so nothing is saved here.
   const [accountChosen, setAccountChosen] = useState<string | null>(null);
 
+  const [accountStatus, setAccountStatus] = useState<AccountStatus | null>(null);
   const providerId = useId();
   const addressId = useId();
   const modelId = useId();
@@ -119,6 +123,12 @@ export function LlmSection({
     };
   }
   const loadModels = (): void => modelsLoader()();
+
+  useEffect(() => {
+    if (!onAccount) return;
+    const s = accountStatus;
+    onAccount(accountShown ? { status: s?.signedIn ? s.status : 'signed-out' } : null);
+  }, [accountShown, accountStatus]);
 
   useEffect(() => {
     void window.howdunnit.providersList().then((p) => setProviders(p.llm));
@@ -222,7 +232,12 @@ export function LlmSection({
             />
           )
         )}
-        <AccountPanel providers={providers} chosen={accountShown} inUse={isAccountProviderId(llmId)} />
+        <AccountPanel
+          providers={providers}
+          chosen={accountShown}
+          inUse={isAccountProviderId(llmId)}
+          onStatus={setAccountStatus}
+        />
         <ProviderNotice
           shown={providerNoticeShown({
             enabled: !!providerNotice && !accountShown,

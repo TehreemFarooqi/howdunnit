@@ -794,7 +794,14 @@ describe('one record for a choice stated in history and in code', () => {
     return store;
   }
   const run = (store: Store, json: object) =>
-    mineDecisions({ store, model: 'm', shouldStop: () => false, call: codeCall(json), redact: noRedact });
+    mineDecisions({
+      store,
+      model: 'm',
+      providerId: 'anthropic',
+      shouldStop: () => false,
+      call: codeCall(json),
+      redact: noRedact,
+    });
 
   it('adds the code evidence to the history record instead of storing a second one', async () => {
     const store = withHistory();
@@ -847,6 +854,7 @@ describe('one record for a choice stated in history and in code', () => {
     await mineDecisions({
       store,
       model: 'm',
+      providerId: 'anthropic',
       shouldStop: () => false,
       call: async () => ({ text: '{"decisions": []}', costUsd: 0 }),
       redact: noRedact,
@@ -985,7 +993,14 @@ describe('code pieces that no longer exist', () => {
     };
   };
   const mine = (store: Store) =>
-    mineDecisions({ store, model: 'm', shouldStop: () => false, call: perPiece, redact: noRedact });
+    mineDecisions({
+      store,
+      model: 'm',
+      providerId: 'anthropic',
+      shouldStop: () => false,
+      call: perPiece,
+      redact: noRedact,
+    });
 
   it('drops the records of a piece whose id is gone after an edit, so a choice is stored once', async () => {
     const store = new Store(':memory:');

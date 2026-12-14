@@ -13,6 +13,8 @@ export interface HostedConfirmProps {
   submitting: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Changes each time the heading should take focus again (see confirmOpenCount). */
+  focusKey: number;
 }
 
 /**
@@ -27,6 +29,7 @@ export function HostedConfirm({
   submitting,
   onConfirm,
   onCancel,
+  focusKey,
 }: HostedConfirmProps): React.JSX.Element {
   const titleId = useId();
   const descId = useId();
@@ -37,6 +40,9 @@ export function HostedConfirm({
 
   useEffect(() => {
     heading.current?.focus();
+  }, [focusKey]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const items = Array.from(root.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
       const action = modalKey({

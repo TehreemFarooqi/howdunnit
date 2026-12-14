@@ -5,6 +5,8 @@ interface AdvanceState {
   verifyOk: boolean;
   /** A non-empty model is stored in the settings (a provider's default counts). Typing one and clearing it again leaves this false. */
   modelStored: boolean;
+  /** Set while the Howdunnit account is the provider shown: there is no test or model to wait for, only an active account that answers use. */
+  account?: { status: 'signed-out' | 'pending' | 'stopped' | 'active'; inUse: boolean } | null;
 }
 
 /**
@@ -14,6 +16,7 @@ interface AdvanceState {
  */
 export function canAdvance(step: SetupStep, s: AdvanceState): boolean {
   if (step === 2) return s.verifyOk;
+  if (s.account) return s.account.status === 'active' && s.account.inUse;
   return s.verifyOk && s.modelStored;
 }
 
@@ -25,9 +28,18 @@ export function canSkip(step: SetupStep): boolean {
   return step === 2;
 }
 
+/** Why Next waits when the account is the provider: each names only controls on the screen. */
+const ACCOUNT_HINTS = {
+  'signed-out': 'Sign in to continue.',
+  pending: 'Your account is not open yet.',
+  stopped: 'Your account has been stopped.',
+  active: 'Choose Use Howdunnit account for answers to continue.',
+} as const;
+
 /** Why Next is disabled on step 1, or null when it is enabled. */
 export function nextHint(s: AdvanceState): string | null {
   if (canAdvance(1, s)) return null;
+  if (s.account) return ACCOUNT_HINTS[s.account.status];
   return s.verifyOk ? 'Choose a model for this provider to continue.' : 'Test the connection to continue.';
 }
 

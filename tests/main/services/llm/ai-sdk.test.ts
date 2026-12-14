@@ -394,7 +394,7 @@ describe('runAgent', () => {
       throw new DOMException('aborted', 'AbortError');
     });
     const err = await runAgent({ ...base(), signal: mid.signal }).catch((e: unknown) => e);
-    expect(classifyAgentError(err).category).toBe('aborted');
+    expect(classifyAgentError(err, 'anthropic').category).toBe('aborted');
     expect(fetchSpy).toHaveBeenCalledTimes(1); // no retry after abort
   });
 
@@ -467,10 +467,11 @@ describe('runAgent', () => {
   it('surfaces a 401 as an auth error without retrying', async () => {
     stubFetch(() => errorReply(401, 'authentication_error'));
     const err = await runAgent(base()).catch((e: unknown) => e);
-    expect(classifyAgentError(err)).toEqual({ category: 'auth', status: 401 });
+    expect(classifyAgentError(err, 'anthropic')).toEqual({ category: 'auth', status: 401 });
     expect(
       classifyAgentError(
         Object.assign(new Error('registry.ollama.ai/library/tiny does not support tools'), { statusCode: 400 }),
+        'anthropic',
       ).category,
     ).toBe('no-tools');
     expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -479,42 +480,54 @@ describe('runAgent', () => {
   it('classifies a 429 after retries (wrapped in a RetryError) as a rate limit', async () => {
     stubFetch(() => errorReply(429, 'rate_limit_error', { 'retry-after-ms': '1' }));
     const err = await runAgent({ ...base(), maxRetries: 1 }).catch((e: unknown) => e);
-    expect(classifyAgentError(err)).toEqual({ category: 'rate limit', status: 429 });
+    expect(classifyAgentError(err, 'anthropic')).toEqual({ category: 'rate limit', status: 429 });
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('classifyAgentError', () => {
   it('reads status and statusCode, and walks lastError and cause', () => {
-    expect(classifyAgentError({ status: 401 })).toEqual({ category: 'auth', status: 401 });
-    expect(classifyAgentError({ statusCode: 403 })).toEqual({ category: 'auth', status: 403 });
-    expect(classifyAgentError({ statusCode: 429 })).toEqual({ category: 'rate limit', status: 429 });
-    expect(classifyAgentError({ lastError: { statusCode: 529 } })).toEqual({ category: 'overloaded', status: 529 });
-    expect(classifyAgentError({ lastError: { statusCode: 422 } })).toEqual({ category: 'provider error', status: 422 });
-    expect(classifyAgentError({ cause: { status: 504 } })).toEqual({ category: 'timeout', status: 504 });
-    expect(classifyAgentError({ statusCode: 408 }).category).toBe('timeout');
-    expect(classifyAgentError({ name: 'TimeoutError' }).category).toBe('timeout');
-    expect(classifyAgentError({ name: 'AbortError' }).category).toBe('aborted');
-    expect(classifyAgentError({ cause: { code: 'ECONNRESET' } }).category).toBe('network');
-    expect(classifyAgentError(new TypeError('fetch failed')).category).toBe('network');
-    expect(classifyAgentError({ status: 99999 })).toEqual({ category: 'provider error' });
-    expect(classifyAgentError(null)).toEqual({ category: 'provider error' });
+    expect(classifyAgentError({ status: 401 }, 'anthropic')).toEqual({ category: 'auth', status: 401 });
+    expect(classifyAgentError({ statusCode: 403 }, 'anthropic')).toEqual({ category: 'auth', status: 403 });
+    expect(classifyAgentError({ statusCode: 429 }, 'anthropic')).toEqual({ category: 'rate limit', status: 429 });
+    expect(classifyAgentError({ lastError: { statusCode: 529 } }, 'anthropic')).toEqual({
+      category: 'overloaded',
+      status: 529,
+    });
+    expect(classifyAgentError({ lastError: { statusCode: 422 } }, 'anthropic')).toEqual({
+      category: 'provider error',
+      status: 422,
+    });
+    expect(classifyAgentError({ cause: { status: 504 } }, 'anthropic')).toEqual({ category: 'timeout', status: 504 });
+    expect(classifyAgentError({ statusCode: 408 }, 'anthropic').category).toBe('timeout');
+    expect(classifyAgentError({ name: 'TimeoutError' }, 'anthropic').category).toBe('timeout');
+    expect(classifyAgentError({ name: 'AbortError' }, 'anthropic').category).toBe('aborted');
+    expect(classifyAgentError({ cause: { code: 'ECONNRESET' } }, 'anthropic').category).toBe('network');
+    expect(classifyAgentError(new TypeError('fetch failed'), 'anthropic').category).toBe('network');
+    expect(classifyAgentError({ status: 99999 }, 'anthropic')).toEqual({ category: 'provider error' });
+    expect(classifyAgentError(null, 'anthropic')).toEqual({ category: 'provider error' });
     expect(
-      classifyAgentError(Object.assign(new Error('tools are not supported right now, slow down'), { statusCode: 429 })),
+      classifyAgentError(
+        Object.assign(new Error('tools are not supported right now, slow down'), { statusCode: 429 }),
+        'anthropic',
+      ),
     ).toEqual({ category: 'rate limit', status: 429 });
     expect(
-      classifyAgentError(Object.assign(new Error('the tool_choice parameter is invalid'), { statusCode: 400 }))
-        .category,
+      classifyAgentError(
+        Object.assign(new Error('the tool_choice parameter is invalid'), { statusCode: 400 }),
+        'anthropic',
+      ).category,
     ).toBe('provider error');
     expect(
-      classifyAgentError(Object.assign(new Error('model does not support tools'), { statusCode: 503 })).category,
+      classifyAgentError(Object.assign(new Error('model does not support tools'), { statusCode: 503 }), 'anthropic')
+        .category,
     ).toBe('overloaded');
-    expect(classifyAgentError('boom')).toEqual({ category: 'provider error' });
+    expect(classifyAgentError('boom', 'anthropic')).toEqual({ category: 'provider error' });
   });
 
   it('terminates on a cyclic cause chain and never returns message text', () => {
     const a: Record<string, unknown> = { message: 'text that must not leak' };
     a.cause = a;
-    expect(JSON.stringify(classifyAgentError(a))).not.toContain('leak');
+    expect(JSON.stringify(classifyAgentError(a, 'anthropic'))).not.toContain('leak');
   });
 });

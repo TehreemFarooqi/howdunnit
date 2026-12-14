@@ -212,6 +212,7 @@ describe('mineDecisions with a kind list', () => {
     store,
     call,
     model: 'claude-haiku-5-5',
+    providerId: 'anthropic',
     shouldStop: () => false,
     redact: async (t) => t,
     ...over,

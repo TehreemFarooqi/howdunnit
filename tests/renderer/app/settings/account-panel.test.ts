@@ -12,6 +12,9 @@ import {
   CODE_ERRORS,
   accountState,
   codeErrorSentence,
+  afterConfirmClose,
+  codeToSend,
+  confirmOpenCount,
   confirmUse,
   modalKey,
   openConfirm,
@@ -206,6 +209,7 @@ describe('the confirmation dialog', () => {
     submitting: false,
     onConfirm: noop,
     onCancel: noop,
+    focusKey: 1,
     ...over,
   });
   const dialog = (over: Partial<HostedConfirmProps> = {}): string =>
@@ -337,5 +341,35 @@ describe('the confirmation flow', () => {
       kind: 'stay',
       state: { step: 'open', projects: shown, notice: null, error: 'A meeting is running.' },
     });
+  });
+});
+
+describe('where focus goes around the confirmation', () => {
+  it('after a switch that worked it goes to Sign out, since the button that opened the dialog is gone', () => {
+    expect(afterConfirmClose('used')).toBe('sign-out');
+  });
+  it('after a cancel it returns to the opener', () => {
+    expect(afterConfirmClose('cancelled')).toBe('opener');
+  });
+  it('a sign-out found while confirming leaves nothing to return to: the Sign in button', () => {
+    expect(afterConfirmClose('signed-out')).toBe('sign-in');
+  });
+  it('the dialog heading takes focus again each time the dialog is opened or its list is shown again', () => {
+    expect(confirmOpenCount(0, { step: 'closed' }, { step: 'open', projects: [], notice: null, error: null })).toBe(1);
+    const open = { step: 'open' as const, projects: [], notice: null, error: null };
+    expect(confirmOpenCount(1, open, { ...open, notice: 'changed' })).toBe(2);
+    expect(confirmOpenCount(1, open, { step: 'submitting', projects: [] })).toBe(1);
+    expect(confirmOpenCount(1, { step: 'submitting', projects: [] }, { ...open, error: 'x' })).toBe(2);
+    expect(confirmOpenCount(2, open, { step: 'closed' })).toBe(2);
+  });
+});
+
+describe('the pasted code', () => {
+  it('is sent without the blanks around it', () => {
+    expect(codeToSend('  ABCD\n')).toBe('ABCD');
+  });
+  it('the field takes at most what the channel accepts', () => {
+    const m = panel({ code: 'x' });
+    expect(attr(inputLabelled(m, 'Paste code') as Found, 'maxLength')).toBe('200');
   });
 });

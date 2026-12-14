@@ -87,7 +87,7 @@ export interface MiningDeps {
   call(instructions: string, message: string, signal: AbortSignal): Promise<{ text: string; costUsd: number | null }>;
   model: string;
   /** The provider the calls go to, so a failure is classified as that provider's (an account refusal only from the account provider). */
-  providerId?: string;
+  providerId: string;
   shouldStop(): boolean;
   /** The full redaction by default. */
   redact?(texts: string[]): Promise<string[]>;

@@ -202,3 +202,40 @@ describe('setup fixes', () => {
     for (const html of [setup(1), setup(2)]) expect(html).toContain('role="status"');
   });
 });
+
+describe('setup step 1 with the Howdunnit account', () => {
+  const base = { verifyOk: false, modelStored: false };
+  const acct = (status: 'signed-out' | 'pending' | 'stopped' | 'active', inUse: boolean) => ({
+    ...base,
+    account: { status, inUse },
+  });
+
+  it('advances only when the account is active and answers use it, whatever the test and model say', () => {
+    expect(canAdvance(1, acct('signed-out', false))).toBe(false);
+    expect(canAdvance(1, acct('pending', false))).toBe(false);
+    expect(canAdvance(1, acct('stopped', false))).toBe(false);
+    expect(canAdvance(1, acct('active', false))).toBe(false);
+    expect(canAdvance(1, acct('active', true))).toBe(true);
+    expect(canAdvance(1, acct('pending', true))).toBe(false);
+    expect(canAdvance(1, { verifyOk: true, modelStored: true, account: { status: 'active', inUse: false } })).toBe(
+      false,
+    );
+  });
+
+  it('keeps step 2 as it was', () => {
+    expect(canAdvance(2, acct('active', true))).toBe(false);
+  });
+
+  it('gives a hint for each state, none once it advances, and never asks for a test', () => {
+    const hints = [
+      nextHint(acct('signed-out', false)),
+      nextHint(acct('pending', false)),
+      nextHint(acct('stopped', false)),
+      nextHint(acct('active', false)),
+    ];
+    for (const h of hints) expect(h).toBeTruthy();
+    expect(new Set(hints).size).toBe(4);
+    for (const h of hints) expect(h).not.toMatch(/test/i);
+    expect(nextHint(acct('active', true))).toBeNull();
+  });
+});

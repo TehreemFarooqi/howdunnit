@@ -72,7 +72,7 @@ function chain(err: unknown): Loose[] {
  * The account server's reason code on the error or what it wraps (RetryError, cause), or null. Only the account provider is the account
  * server: another provider's error body that happens to carry one of the codes is that provider's error, so it gives null.
  */
-export function accountReasonInChain(err: unknown, providerId?: string): AccountReason | null {
+export function accountReasonInChain(err: unknown, providerId: string): AccountReason | null {
   if (providerId !== howdunnitSpec.id) return null;
   for (const e of chain(err)) {
     const r = accountReasonOf(e);
@@ -124,10 +124,10 @@ export function retryAfterMs(err: unknown): number | undefined {
   return undefined;
 }
 
-/** `providerId` is the provider the failed call went to: an account refusal is read only from the account provider (none given: not read). */
+/** `providerId` is the provider the failed call went to: an account refusal is read only from the account provider. */
 export function classifyAgentError(
   err: unknown,
-  providerId?: string,
+  providerId: string,
 ): { category: AgentErrorCategory; status?: number } {
   const links = chain(err);
   if (links.some((e) => e.name === 'AbortError')) return { category: 'aborted' };

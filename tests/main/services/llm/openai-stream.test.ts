@@ -63,7 +63,7 @@ describe('an OpenAI-style stream', () => {
       const err = await run(style).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ConnectionClosedError);
       expect((err as Error).message).toBe(STREAM_ENDED_EARLY);
-      expect(classifyError(err)).toEqual({ category: 'network' });
+      expect(classifyError(err, 'anthropic')).toEqual({ category: 'network' });
     },
   );
 

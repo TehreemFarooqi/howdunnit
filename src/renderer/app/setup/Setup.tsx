@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { VerifyResult } from '../../../shared/types';
+import { isAccountProviderId } from '../../../shared/providers';
 import type { SettingsProps } from '../useSettings';
 import { LlmSection } from '../fields/LlmSection';
 import { SttSection } from '../fields/SttSection';
@@ -26,6 +27,7 @@ export function Setup({
 }: SettingsProps & { onFinished: () => void; initialStep?: SetupStep; saveError?: string | null }): React.JSX.Element {
   const [step, setStep] = useState<SetupStep>(initialStep);
   const [llmVerify, setLlmVerify] = useState<VerifyResult | null>(null);
+  const [account, setAccount] = useState<{ status: 'signed-out' | 'pending' | 'stopped' | 'active' } | null>(null);
   const [sttVerify, setSttVerify] = useState<VerifyResult | null>(null);
   const sttName = useSttName(settings.stt.provider);
 
@@ -42,7 +44,12 @@ export function Setup({
     await p;
   };
 
-  const answers = { verifyOk: !!llmVerify?.ok, modelStored: settings.llm.model.trim() !== '' };
+  const answers = {
+    verifyOk: !!llmVerify?.ok,
+    modelStored: settings.llm.model.trim() !== '',
+    // Only `account:use` makes the account the stored provider.
+    account: account ? { status: account.status, inUse: isAccountProviderId(settings.llm.provider) } : null,
+  };
   const transcription = { verifyOk: !!sttVerify?.ok, modelStored: true };
   const hint = nextHint(answers);
   const doneHint = finishHint(transcription);
@@ -73,7 +80,7 @@ export function Setup({
 
       {step === 1 && (
         <div className="app-setup__body">
-          <LlmSection settings={settings} update={update} onVerify={setLlmVerify} />
+          <LlmSection settings={settings} update={update} onVerify={setLlmVerify} onAccount={setAccount} />
           {hint && (
             <p id="setup-next-hint" className="hd-muted body-s" data-testid="setup-next-hint">
               {hint}

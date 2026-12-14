@@ -262,17 +262,19 @@ describe('errors are sanitised', () => {
 
   it('maps errors to a short category plus the HTTP status where known', () => {
     const e = (message: string, extra: object = {}) => Object.assign(new Error(message), extra);
-    expect(classifyError(e('x', { status: 401 }))).toEqual({ category: 'auth', status: 401 });
-    expect(classifyError(e('x', { status: 403 }))).toEqual({ category: 'auth', status: 403 });
-    expect(classifyError(e('x', { status: 429 }))).toEqual({ category: 'rate limit', status: 429 });
-    expect(classifyError(e('x', { status: 504 }))).toEqual({ category: 'timeout', status: 504 });
-    expect(classifyError(e('x', { status: 500 }))).toEqual({ category: 'provider error', status: 500 });
-    expect(classifyError(e('fetch failed'))).toEqual({ category: 'network' });
-    expect(classifyError(e('x', { code: 'ECONNREFUSED' }))).toEqual({ category: 'network' });
-    expect(classifyError(Object.assign(new Error('x'), { name: 'TimeoutError' }))).toEqual({ category: 'timeout' });
-    expect(classifyError(new ConnectionClosedError(STREAM_ENDED_EARLY))).toEqual({ category: 'network' });
-    expect(classifyError('a string')).toEqual({ category: 'provider error' });
-    expect(classifyError(null)).toEqual({ category: 'provider error' });
+    expect(classifyError(e('x', { status: 401 }), 'anthropic')).toEqual({ category: 'auth', status: 401 });
+    expect(classifyError(e('x', { status: 403 }), 'anthropic')).toEqual({ category: 'auth', status: 403 });
+    expect(classifyError(e('x', { status: 429 }), 'anthropic')).toEqual({ category: 'rate limit', status: 429 });
+    expect(classifyError(e('x', { status: 504 }), 'anthropic')).toEqual({ category: 'timeout', status: 504 });
+    expect(classifyError(e('x', { status: 500 }), 'anthropic')).toEqual({ category: 'provider error', status: 500 });
+    expect(classifyError(e('fetch failed'), 'anthropic')).toEqual({ category: 'network' });
+    expect(classifyError(e('x', { code: 'ECONNREFUSED' }), 'anthropic')).toEqual({ category: 'network' });
+    expect(classifyError(Object.assign(new Error('x'), { name: 'TimeoutError' }), 'anthropic')).toEqual({
+      category: 'timeout',
+    });
+    expect(classifyError(new ConnectionClosedError(STREAM_ENDED_EARLY), 'anthropic')).toEqual({ category: 'network' });
+    expect(classifyError('a string', 'anthropic')).toEqual({ category: 'provider error' });
+    expect(classifyError(null, 'anthropic')).toEqual({ category: 'provider error' });
   });
 });
 
@@ -628,7 +630,7 @@ describe('empty answer', () => {
   const empty = () => new EmptyAnswerError('The model returned no text.');
 
   it('is classified as its own category', () => {
-    expect(classifyError(empty())).toEqual({ category: 'empty answer' });
+    expect(classifyError(empty(), 'anthropic')).toEqual({ category: 'empty answer' });
   });
 
   it('tells the user what happened, not "provider error"', async () => {
@@ -708,6 +710,6 @@ describe('how the stream ended', () => {
 
   it('classifies a refusal apart from a network failure and a provider error', async () => {
     const { AnswerRefusedError } = await import('../../../../src/main/services/llm/provider');
-    expect(classifyError(new AnswerRefusedError('x'))).toEqual({ category: 'refused' });
+    expect(classifyError(new AnswerRefusedError('x'), 'anthropic')).toEqual({ category: 'refused' });
   });
 });

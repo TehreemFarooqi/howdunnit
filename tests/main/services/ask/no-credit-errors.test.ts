@@ -63,12 +63,12 @@ describe('a key out of credit, or a quota used up for the day, during a build', 
     ['HTTP 402', billing402, 402],
     ['Gemini per-day quota', geminiPerDay, 429],
   ])('says no credit for %s', (_name, err, status) => {
-    expect(classifyAgentError(err)).toEqual({ category: 'no credit', status });
+    expect(classifyAgentError(err, 'anthropic')).toEqual({ category: 'no credit', status });
   });
 
   it('keeps a per-minute limit a rate limit, so the build waits and goes on', () => {
-    expect(classifyAgentError(geminiPerMinute).category).toBe('rate limit');
-    expect(classifyAgentError(openAiRateLimit).category).toBe('rate limit');
+    expect(classifyAgentError(geminiPerMinute, 'anthropic').category).toBe('rate limit');
+    expect(classifyAgentError(openAiRateLimit, 'anthropic').category).toBe('rate limit');
   });
 
   it('is not temporary: the build does not wait ten minutes for it', () => {
@@ -78,7 +78,7 @@ describe('a key out of credit, or a quota used up for the day, during a build', 
 
 describe('a key out of credit when answering', () => {
   it('says no credit, not rate limit', () => {
-    expect(classifyError(openAiNoCredit.sdk)).toEqual({ category: 'no credit', status: 429 });
-    expect(classifyError(anthropicSdkNoCredit)).toEqual({ category: 'no credit', status: 400 });
+    expect(classifyError(openAiNoCredit.sdk, 'anthropic')).toEqual({ category: 'no credit', status: 429 });
+    expect(classifyError(anthropicSdkNoCredit, 'anthropic')).toEqual({ category: 'no credit', status: 400 });
   });
 });

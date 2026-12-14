@@ -213,7 +213,14 @@ describe('a record from a group of short commits is tied to the files of the com
       }),
       costUsd: 0,
     });
-    await mineDecisions({ store, model: 'm', shouldStop: () => false, call: grounded, redact: noRedact });
+    await mineDecisions({
+      store,
+      model: 'm',
+      providerId: 'anthropic',
+      shouldStop: () => false,
+      call: grounded,
+      redact: noRedact,
+    });
     const kept = store.decisions.all();
     expect(kept).toHaveLength(1);
     expect(store.decisions.decisionFiles(kept[0].id)).toEqual(['src/file1.ts']);

@@ -81,7 +81,7 @@ export function scriptedCall(answers: Array<string | Error>, cost: number | null
 export const noRedact = async (t: string[]): Promise<string[]> => t;
 
 export function deps(store: Store, call: MiningDeps['call'], over: Partial<MiningDeps> = {}): MiningDeps {
-  return { store, call, model: 'claude-haiku-5-5', shouldStop: () => false, ...over };
+  return { store, call, model: 'claude-haiku-5-5', providerId: 'anthropic', shouldStop: () => false, ...over };
 }
 
 // ---- Bounds, order and resuming. Every commit below is a piece of history of its own and has the same length.

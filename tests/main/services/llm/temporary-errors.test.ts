@@ -20,13 +20,15 @@ const retryError = (last: unknown): Error =>
 
 describe('classifyAgentError: temporary overload', () => {
   it.each([500, 502, 503, 529])('says overloaded for HTTP %i, with the status', (status) => {
-    expect(classifyAgentError(Object.assign(new Error('x'), { statusCode: status }))).toEqual({
+    expect(classifyAgentError(Object.assign(new Error('x'), { statusCode: status }), 'anthropic')).toEqual({
       category: 'overloaded',
       status,
     });
   });
   it('says overloaded for a 503 inside a RetryError', () => {
-    expect(classifyAgentError(retryError(Object.assign(new Error('high demand'), { statusCode: 503 })))).toEqual({
+    expect(
+      classifyAgentError(retryError(Object.assign(new Error('high demand'), { statusCode: 503 })), 'anthropic'),
+    ).toEqual({
       category: 'overloaded',
       status: 503,
     });
@@ -35,17 +37,19 @@ describe('classifyAgentError: temporary overload', () => {
     const typed = Object.assign(new Error('x'), {
       data: { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } },
     });
-    expect(classifyAgentError(retryError(typed))).toEqual({ category: 'overloaded' });
+    expect(classifyAgentError(retryError(typed), 'anthropic')).toEqual({ category: 'overloaded' });
     expect(
-      classifyAgentError(Object.assign(new Error('x'), { status: 200, data: { error: { type: 'overloaded_error' } } }))
-        .category,
+      classifyAgentError(
+        Object.assign(new Error('x'), { status: 200, data: { error: { type: 'overloaded_error' } } }),
+        'anthropic',
+      ).category,
     ).toBe('overloaded');
   });
   it('keeps a 400 as a provider error, and 429, 504 and 401 as they were', () => {
-    expect(classifyAgentError({ statusCode: 400 })).toEqual({ category: 'provider error', status: 400 });
-    expect(classifyAgentError({ statusCode: 429 }).category).toBe('rate limit');
-    expect(classifyAgentError({ statusCode: 504 }).category).toBe('timeout');
-    expect(classifyAgentError({ statusCode: 401 }).category).toBe('auth');
+    expect(classifyAgentError({ statusCode: 400 }, 'anthropic')).toEqual({ category: 'provider error', status: 400 });
+    expect(classifyAgentError({ statusCode: 429 }, 'anthropic').category).toBe('rate limit');
+    expect(classifyAgentError({ statusCode: 504 }, 'anthropic').category).toBe('timeout');
+    expect(classifyAgentError({ statusCode: 401 }, 'anthropic').category).toBe('auth');
   });
   it('returns nothing from the response text', () => {
     const e = Object.assign(new Error('secret-sk-123'), {
@@ -53,7 +57,7 @@ describe('classifyAgentError: temporary overload', () => {
       responseBody: 'secret-sk-123',
       data: { error: { message: 'secret-sk-123' } },
     });
-    expect(JSON.stringify(classifyAgentError(e))).not.toContain('secret');
+    expect(JSON.stringify(classifyAgentError(e, 'anthropic'))).not.toContain('secret');
   });
   it('tells which categories are temporary', () => {
     expect(isTemporary('overloaded')).toBe(true);
