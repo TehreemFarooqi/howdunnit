@@ -253,15 +253,10 @@ describe('the requests the account provider sends', () => {
     await snapshot('answer-meeting', seen[0]);
   });
 
-  it('answer variants: a stored Haiku model turns thinking off and sends no effort; Opus sends the effort and no thinking field', async () => {
-    for (const [model, name] of [
-      [HAIKU, 'haiku'],
-      ['claude-opus-5-5', 'opus'],
-    ]) {
-      const seen = stubFetch(textStream);
-      await drain(howdunnitProvider.stream({ ...answerRequest(['Others: where is the queue']), model }, ctx()));
-      await snapshot(`answer-meeting-${name}`, seen[0]);
-    }
+  it('answer-meeting-haiku: Haiku chosen for answers turns thinking off and sends no effort', async () => {
+    const seen = stubFetch(textStream);
+    await drain(howdunnitProvider.stream({ ...answerRequest(['Others: where is the queue']), model: HAIKU }, ctx()));
+    await snapshot('answer-meeting-haiku', seen[0]);
   });
 
   it('warm: the cache-loading request', async () => {

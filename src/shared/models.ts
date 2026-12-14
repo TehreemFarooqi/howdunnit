@@ -46,8 +46,14 @@ export function questionModelFor(provider: string, answerModel: string): string 
 /**
  * The model to store for a provider: the one given, or, when it is empty and the provider has a default answer model, that default.
  * After this an empty model exists only for a provider with no default (Ollama, an OpenAI-compatible address).
+ * The account provider serves only the models of its own table, so a stored model outside it (one left from another provider's
+ * choice) becomes its answer model, and never reaches the account's server.
  */
 export function storedModel(provider: string, model: string): string {
+  const spec = specOf(provider);
+  if (spec?.kind === 'account') {
+    return (Object.values(spec.models) as string[]).includes(model) ? model : spec.models.answer;
+  }
   if (model.trim() !== '') return model;
   return roleModelsOf(provider)?.answer ?? '';
 }

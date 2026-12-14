@@ -34,6 +34,20 @@ describe('settings saved with the Howdunnit account provider', () => {
     expect(s.llm.model).toBe('claude-sonnet-5-5');
   });
 
+  it('the Store build replaces a stored model the account does not serve, and keeps Haiku', async () => {
+    for (const [stored, expected] of [
+      ['claude-opus-5-5', 'claude-sonnet-5-5'],
+      ['claude-haiku-5-5', 'claude-haiku-5-5'],
+    ]) {
+      vi.resetModules();
+      writeFileSync(
+        join(h.dir, 'settings.json'),
+        JSON.stringify({ llm: { provider: 'howdunnit', model: stored, maxTokens: 2000 } }),
+      );
+      expect((await loadIn('store')).llm.model).toBe(expected);
+    }
+  });
+
   it('the GitHub build starts on the default provider and its model', async () => {
     const { DEFAULT_PROVIDER } = await import('../../../../src/shared/providers');
     const { DEFAULT_SETTINGS } = await import('../../../../src/shared/constants');
