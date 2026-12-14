@@ -5,6 +5,7 @@
 ## First-time setup
 
 1. **Answers.** Choose a provider, enter its key if it needs one, then press **Test connection** and **Next**. With Ollama, choose a model your endpoint has. [Providers](providers.md) lists the options.
+   - **Howdunnit account (Store builds only).** The build installed from GitHub has no account and uses your own keys. In a Store build, choose **Howdunnit account** in the provider list and select **Sign in**. Your browser opens the sign-in page. When it finishes, the app takes the link back; if this window does not pick it up, paste the code from the page into **Paste code** and select **Use code**. Once the panel shows your email and an active account, select **Use Howdunnit account for answers**, read the projects the confirmation lists, and select **Use Howdunnit account** to confirm. **Next** then continues. There is no key to enter and no connection test. Signing in, pasting a code, signing out and switching to the account are not possible while a meeting runs. [Howdunnit account](providers.md#howdunnit-account)
 2. **Transcription.** For live meetings, enter a Deepgram key, press **Test connection**, then **Finish**. For typed questions only, choose **Skip for now**.
 
 ## Try the sample project first
@@ -72,6 +73,8 @@ The meeting bar is not hidden from screen shares unless you turn on **Hide the m
 | Build, packaging or installation fails | Read the lines above the failing step. If installing failed, close any open copy of Howdunnit and run setup again. |
 | Windows or antivirus blocks the unsigned build | Check the protection tool's history and put the exact message in a bug report. |
 | "Add an API key for _provider_ to use your projects." or "Choose a model for _provider_ to use your projects." | Open **Settings → Answers**, enter and test the key, or choose a model. |
+| The account panel says access is not open yet, or the account is stopped | **Use Howdunnit account for answers** stays off until the account is active. The panel names the state; the app has no control that changes it. |
+| An answer says the allowance for this month is used up, or that requests are paused | The Howdunnit account refused the request. The allowance starts again next month; for a pause, try again later. |
 | The provider reports no credit | Top up the provider's balance or quota, then choose **Continue preparing**. |
 | Ollama cannot be reached | Start Ollama and check the endpoint in **Settings → Answers**. |
 | The audio check hears nothing | Play sound on the PC. If the microphone is missing, allow desktop apps to use it in Windows' microphone privacy settings. |

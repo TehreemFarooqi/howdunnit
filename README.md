@@ -71,7 +71,7 @@ For live meetings, add a [Deepgram](https://deepgram.com/pricing) key. Deepgram 
 
 ## Data and costs
 
-Howdunnit has no account, telemetry or backend of its own. The project index and project notes are stored on your PC. You choose the answer provider and pay it directly.
+The build you install from source has no account, telemetry or backend of its own. The project index and project notes are stored on your PC. You choose the answer provider and pay it directly.
 
 - **Prepare:** Project files and development history are redacted before being sent to your chosen provider. Redaction can miss secrets. There is no spending cap; the app estimates costs when rates are known, and you can stop and resume preparation.
 - **Ask:** Questions, relevant project notes and history go to the answer provider. For local-only typed Q&A, use Ollama running on your PC.

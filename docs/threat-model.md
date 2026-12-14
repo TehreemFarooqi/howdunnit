@@ -89,7 +89,7 @@ Enforced in `src/renderer/common/markdown.ts` and `src/main/services/ask/referen
 
 Code and history are redacted before they are stored or sent, and a security exclusion list applies even to tracked files and to the file paths of commits and sessions. The notes writers read only redacted index text, and pages are redacted again, with secretlint too, before storage. No repository code goes with an answer, except the redacted comment lines a decision record rests on.
 
-Project notes are off until the user agrees for that project on the prepare sheet. The record says the user agreed and that it covers history; one that does not say both is no agreement. It names no provider, so each build, catch-up or answer uses the provider configured when it runs, and a change of provider or of its key stops a running build before its next request. Choosing the Howdunnit account provider is the one change that asks again: the main window shows a confirmation that names every prepared project and says their notes and questions then go through Howdunnit's server to Anthropic. The consent above still applies, and only main records the choice (T33).
+Project notes are off until the user agrees for that project on the prepare sheet. The record says the user agreed and that it covers history; one that does not say both is no agreement. It names no provider, so each build, catch-up or answer uses the provider configured when it runs, and a change of provider or of its key stops a running build before its next request. Choosing the Howdunnit account provider is the one change that asks again: the main window shows a confirmation that names every prepared project and says their notes and questions then go through Howdunnit's server to Anthropic. The confirmation covers the projects prepared at that moment, and main refuses it if that list has changed since the sheet was shown; a project prepared later goes to the account under its own prepare agreement, which names no provider. The consent above still applies, and only main records the choice (T33).
 
 Enforced in `src/main/brain/index/redact.ts`, `src/main/brain/index/path-policy.ts` and `src/main/services/notes/notes-usable.ts`; `tests/main/brain/sync-leaks.test.ts` checks every table an index sync writes for secret fragments.
 
@@ -203,7 +203,7 @@ Start meeting is a page button, so page code can call `meeting:agree`. Such a pa
 
 Controls: `meeting:disclosure` and `meeting:agree` take the main window only. The agreement is a note built in main from current settings, never page values; it is short-lived, single-use and cleared when the bar goes. The fingerprint covers the project id, so words shown for one project cannot be agreed for another, and a project that is unknown, not yet read or without usable notes is refused.
 
-Main refuses the agreement while a settings or key write is in progress, and during a meeting refuses every key change and every settings change but the bar's three. A meeting keeps its project. The bar may switch the microphone and automatic answers, which adds no destination and shows on the bar. The main window's page never receives the meeting's transcript or its answers.
+Main refuses the agreement while a settings or key write is in progress, and during a meeting refuses every key change and every settings change but the bar's three. In a Store build it also refuses account sign-in, pasting a code, sign-out and switching to the account provider (T34). `account:status` is read-only and is not refused: if the server rejects the stored token, it may clear that token, which removes access and never adds it. A meeting keeps its project. The bar may switch the microphone and automatic answers, which adds no destination and shows on the bar. The main window's page never receives the meeting's transcript or its answers.
 
 The meeting bounds the worst case: the bar is on screen with End one press away, nothing is stored or logged, audio goes only to Deepgram, and it all ends with the meeting. Enforced in `src/main/ipc/meeting.ts`, `src/main/services/meeting/meeting-agreement.ts`, `src/main/ipc/settings.ts` and `src/main/ipc/secrets.ts`; an ESLint rule keeps the agreement's real wiring in `ipc/meeting.ts`.
 
@@ -267,7 +267,7 @@ Controls on the server: it accepts only the request shapes the app sends (fields
 
 What it cannot prove: that a well-formed request is real Howdunnit use. The limits bound what a request can do and cost, not what the text in it says.
 
-Enforced on the server, whose code is not part of this repository; the app side is the fixed host (T3) and the confirmation in T9.
+Enforced on the server, whose code is not part of this repository; the app side is the fixed host (T3) and the confirmation in T9, in `src/main/ipc/account.ts` (`account:use` takes the main window only, needs a signed-in account and the confirmed project list) and `src/main/services/config/settings.ts`, which starts a build without the account on its default provider if the saved settings name the account.
 
 ### T34. A hostile page or program plants an account through the sign-in hand-back
 
@@ -275,13 +275,13 @@ Signing in opens the system browser on the account host, and the server hands th
 
 Controls: the app starts a sign-in with a one-time PKCE verifier (S256 challenge) and a `state` it keeps in memory for five minutes. It accepts a link only when the scheme and path are exactly `howdunnit://signed-in`, the `state` matches a sign-in this app started, that sign-in is under five minutes old and has not been used. Anything else is dropped without a message. The code is redeemed once, and only together with the pending sign-in's verifier; a pasted code goes through the same checks. Sign-in, pasting a code, sign-out and switching to the account provider are refused while a meeting runs (T26).
 
-Enforced in the account service in `src/main/services/account/` and its IPC handlers in `src/main/ipc/`, which take the main window only.
+Enforced in the account service in `src/main/services/account/` (`account-service.ts`, `hand-back.ts`, `pkce.ts`, `protocol.ts`) and its IPC handlers in `src/main/ipc/account.ts`, which take the main window only.
 
 ### T35. The account session token leaks or is sent to the wrong host
 
 The session token is a credential for Howdunnit's gateway. It is stored encrypted in main under the secret id `howdunnit`. That id is not in the list a page may write through `secrets:set`; only the account service writes it. Pages learn whether the user is signed in, the email and the account status, never the token. The token is kept with the origin that issued it and sent only to that origin, the fixed account host (T3). Sign-out deletes it locally and ends the session on the server.
 
-Enforced in `src/main/services/config/secrets.ts`, `src/main/services/account/`, `src/shared/secret-ids.ts` and `src/main/ipc/secrets.ts`.
+Enforced in `src/main/services/account/account-token.ts` (the one file that names the secret id), `src/main/services/config/secrets.ts`, `src/shared/secret-ids.ts` and `src/main/ipc/secrets.ts`; ESLint rules in `eslint.config.mjs` ban the id and the token module outside `src/main/services/account/` and the provider context.
 
 ## Out of scope
 

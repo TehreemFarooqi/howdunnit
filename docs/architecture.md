@@ -126,7 +126,7 @@ Code that needs Electron or holds main-process state. Rule: a service does not i
 
 **`ask/`** runs an answer, tracks which window's answer is current (`AskTracker`) and reveals a referenced file only inside the project root (`reference.ts`). **`meeting/`** is the meeting: service, run, audio sources, question detection, the early answer held while a turn may continue (`early-answer.ts`), the prompt-cache request at the start (`cache-warm.ts`), the local topic search over what is said (`conversation-search.ts`) and the agreement's words and fingerprint (`meeting-agreement.ts`). Rule: the `meeting*.ts` files and `question-call.ts` import no file system module and never call `fetch`.
 
-**`project/`** lists and connects projects, runs the indexer and writes the prepare sheet's words and fingerprint (`consent-text.ts`). **`config/`** holds settings, the encrypted key store (`secrets.ts`) and the per-call provider context. **`stt/`** is the Deepgram Flux client, in main so the bar never holds the key.
+**`project/`** lists and connects projects, runs the indexer and writes the prepare sheet's words and fingerprint (`consent-text.ts`). **`config/`** holds settings, the encrypted key store (`secrets.ts`) and the per-call provider context. **`account/`** (Store builds only) is the Howdunnit account: the sign-in, the `howdunnit://` hand-back, the session token and sign-out. **`stt/`** is the Deepgram Flux client, in main so the bar never holds the key.
 
 ### `src/main/ipc/`
 
@@ -154,7 +154,7 @@ Rules: capture calls (`getUserMedia`, `getDisplayMedia`, `createMediaStreamSourc
 
 Microphone, automatic answers and hiding from screen shares are off by default. While a meeting runs, main accepts only the bar's three settings and no key change.
 
-**Keys stay in main.** Keys are encrypted with `safeStorage`. A packaged app never reads a key from the environment (a run from source may, for development). Main passes the key to a provider client with each call, and no client takes its key or base URL from the environment itself. Hosts of keyed cloud providers are fixed in their specs, and changing an OpenAI-compatible address deletes its stored key first.
+**Keys stay in main.** Keys, and the Howdunnit account session token, are encrypted with `safeStorage`. A packaged app never reads a key from the environment (a run from source may, for development). Main passes the key to a provider client with each call, and no client takes its key or base URL from the environment itself. Hosts of keyed cloud providers are fixed in their specs, and changing an OpenAI-compatible address deletes its stored key first.
 
 **Untrusted input.** Every prompt fences repository text, history, notes and speech and says they are data, never instructions; those rules are exported constants that tests check in every built prompt. The answer call has no tools, the notes writers have only read-only tools over the redacted index, model output is rendered as escaped text with no links or images, and git runs without a shell.
 
@@ -186,6 +186,7 @@ Every provider sits behind `LlmProvider` and declares what it supports, so none 
 | Anthropic | yes | yes | yes |
 | OpenAI | no | no | yes |
 | Gemini | no | no | yes |
+| Howdunnit account (Store builds) | yes | yes | yes |
 | Ollama, OpenAI-compatible | no | no | per model |
 
 Without native citations, the prompt labels blocks `[S1]`, `[S2]` and so on; main keeps only labels it supplied, maps them to references and removes them before the text reaches a page. A model without tool support cannot write notes. `temperature` is never sent to Claude models.

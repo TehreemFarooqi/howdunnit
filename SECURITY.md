@@ -14,7 +14,7 @@ The latest 0.3.x release.
 
 Report any failure of these protections:
 
-- Keys are encrypted by Windows (DPAPI, through Electron safeStorage), and the app's pages never receive one.
+- Keys are encrypted by Windows (DPAPI, through Electron safeStorage), and the app's pages never receive one. The same holds for the Howdunnit account session token of a Store build, which is sent only to the account server. The GitHub build has no account and never contacts that server.
 - Project files, Claude Code and Cursor history and meeting speech are untrusted data. A source under an answer is shown in its folder only after Howdunnit checks that it is inside the project.
 - Preparing a project and listening to a meeting each need their own agreement. The audio check stays on your PC. In a meeting, audio goes to Deepgram and the transcript stays in memory until the meeting ends.
 
