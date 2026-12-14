@@ -1,0 +1,146 @@
+{
+  "method": "POST",
+  "path": "/v1/messages",
+  "headers": {
+    "anthropic-beta": "structured-outputs-2025-11-13",
+    "anthropic-version": "2023-06-01",
+    "content-type": "<string>"
+  },
+  "body": {
+    "max_tokens": 8000,
+    "messages": [
+      {
+        "content": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "text": "<string>",
+            "type": "text"
+          }
+        ],
+        "role": "user"
+      }
+    ],
+    "model": "claude-sonnet-5-5",
+    "system": [
+      {
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "text": "<string>",
+        "type": "text"
+      }
+    ],
+    "tool_choice": {
+      "type": "auto"
+    },
+    "tools": [
+      {
+        "description": "<string>",
+        "input_schema": {
+          "$schema": "<string>",
+          "additionalProperties": false,
+          "properties": {
+            "end": {
+              "maximum": "<number>",
+              "minimum": "<number>",
+              "type": "integer"
+            },
+            "path": {
+              "maxLength": "<number>",
+              "minLength": "<number>",
+              "type": "string"
+            },
+            "start": {
+              "maximum": "<number>",
+              "minimum": "<number>",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path",
+            "start",
+            "end"
+          ],
+          "type": "object"
+        },
+        "name": "read_range"
+      },
+      {
+        "description": "<string>",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "dependsOn": {
+              "description": "<string>",
+              "type": "string"
+            },
+            "does": {
+              "description": "<string>",
+              "type": "string"
+            },
+            "how": {
+              "description": "<string>",
+              "type": "string"
+            },
+            "lead": {
+              "description": "<string>",
+              "type": "string"
+            },
+            "setsUp": {
+              "description": "<string>",
+              "type": "string"
+            },
+            "sources": {
+              "description": "<string>",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "end": {
+                    "description": "<string>",
+                    "type": "integer"
+                  },
+                  "file": {
+                    "description": "<string>",
+                    "type": "string"
+                  },
+                  "part": {
+                    "description": "<string>",
+                    "enum": [
+                      "<string>"
+                    ],
+                    "type": "string"
+                  },
+                  "start": {
+                    "description": "<string>",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "file",
+                  "start",
+                  "end",
+                  "part"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "lead",
+            "does",
+            "how",
+            "setsUp",
+            "dependsOn",
+            "sources"
+          ],
+          "type": "object"
+        },
+        "name": "submit_page",
+        "strict": true
+      }
+    ]
+  }
+}

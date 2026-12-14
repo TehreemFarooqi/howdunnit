@@ -19,15 +19,17 @@ vi.mock('../../../../src/shared/flavour', () => ({ FLAVOUR: 'store', accountAvai
 import { buildCachePrefixRequest, prepareAsk } from '../../../../src/main/brain/answer/pipeline';
 import { Store } from '../../../../src/main/brain/index/store';
 import { NoteTree } from '../../../../src/main/brain/understand/tree';
-import { noteTools } from '../../../../src/main/services/notes/build/run-tools';
-import { runStage } from '../../../../src/main/services/notes/build/context';
-import { MINING_MAX_OUTPUT_TOKENS } from '../../../../src/main/services/notes/decision-mining';
+import { buildNotes, rebuildPage } from '../../../../src/main/services/notes/build/orchestrator';
 import { askQuestionCall } from '../../../../src/main/services/meeting/question-call';
-import { runAgent } from '../../../../src/main/services/llm/ai-sdk';
+import { runAgent, type RunAgentOptions } from '../../../../src/main/services/llm/ai-sdk';
 import { howdunnitProvider } from '../../../../src/main/services/llm/anthropic';
 import { HOSTED_ANSWER_MAX_TOKENS } from '../../../../src/shared/constants';
 import type { LlmRequest } from '../../../../src/shared/types';
 import { shapeOf } from '../../../helpers/request-shape';
+import { scriptedNotesRun } from '../../../e2e/app/notes-scripted';
+import { kindOf } from '../../../helpers/build-scenarios';
+import { noRedact, seed } from '../../../helpers/decision-mining';
+import { buildDeps, giveText, newStore, rawMap, stagedAgent, MODEL } from '../../../helpers/staged-agent';
 
 const TOKEN = 'synthetic-session-token';
 const HOST = 'https://api.howdunnit.com';
@@ -206,6 +208,35 @@ describe('shapeOf', () => {
   });
 });
 
+describe('shapeOf names and required fields', () => {
+  it('keeps a name only where it names a tool, and the required entries whole and in order', () => {
+    const body = {
+      tools: [{ name: 'note', input_schema: { required: ['b', 'a', 'a'], properties: { name: { type: 'string' } } } }],
+      tool_choice: { type: 'auto', name: 'note' },
+      messages: [
+        { role: 'assistant', content: [{ type: 'tool_use', name: 'note', input: { name: 'a name' } }] },
+        { role: 'user', content: [{ type: 'text', text: 'x', name: 'words here' }] },
+      ],
+      metadata: { name: 'words' },
+    };
+    type Block = { name: string; input: { name: string } };
+    const shaped = shapeOf(body) as {
+      tools: Array<{ name: string; input_schema: { required: string[]; properties: object } }>;
+      tool_choice: { name: string };
+      messages: Array<{ content: Block[] }>;
+      metadata: { name: string };
+    };
+    expect(shaped.tools[0].name).toBe('note');
+    expect(shaped.tools[0].input_schema.required).toEqual(['b', 'a', 'a']);
+    expect(shaped.tools[0].input_schema.properties).toEqual({ name: { type: 'string' } });
+    expect(shaped.tool_choice.name).toBe('note');
+    expect(shaped.messages[0].content[0].name).toBe('note');
+    expect(shaped.messages[0].content[0].input.name).toBe('<string>');
+    expect(shaped.messages[1].content[0].name).toBe('<string>');
+    expect(shaped.metadata.name).toBe('<string>');
+  });
+});
+
 describe('the requests the account provider sends', () => {
   it('answer: a typed question, answered at the hosted ceiling', async () => {
     const seen = stubFetch(textStream);
@@ -220,6 +251,17 @@ describe('the requests the account provider sends', () => {
     const seen = stubFetch(textStream);
     await drain(howdunnitProvider.stream(answerRequest(['Others: where is the queue']), ctx()));
     await snapshot('answer-meeting', seen[0]);
+  });
+
+  it('answer variants: a stored Haiku model turns thinking off and sends no effort; Opus sends the effort and no thinking field', async () => {
+    for (const [model, name] of [
+      [HAIKU, 'haiku'],
+      ['claude-opus-5-5', 'opus'],
+    ]) {
+      const seen = stubFetch(textStream);
+      await drain(howdunnitProvider.stream({ ...answerRequest(['Others: where is the queue']), model }, ctx()));
+      await snapshot(`answer-meeting-${name}`, seen[0]);
+    }
   });
 
   it('warm: the cache-loading request', async () => {
@@ -278,63 +320,93 @@ describe('the requests the account provider sends', () => {
     await snapshot('question', seen[0]);
   });
 
-  it('notes-step and its second request after a tool round', async () => {
-    const seen = stubFetch((n) =>
-      n === 0
-        ? message(
-            [
-              {
-                type: 'tool_use',
-                id: 'toolu_1',
-                name: 'note',
-                input: { step: 's', note: 'n', file: 'src/a.ts', start: 1, end: 2 },
-              },
-            ],
-            'tool_use',
-          )
-        : message([{ type: 'text', text: 'done' }], 'end_turn'),
-    );
-    const notebook = { add: () => 'taken', done: () => 'done' };
-    const stage = {
-      llm: { provider: 'howdunnit', model: SONNET, apiKey: TOKEN, baseURL: HOST, pricing: 'unknown' },
-      checkStop: () => null,
-      stopped: () => null,
-      stages: [],
-      run: runAgent,
-      maxRetries: 0,
-      signal: new AbortController().signal,
+  // Notes requests: the real stages (map, trace, page, system, settings, history) run over synthetic notes with a recording run hook, so
+  // each distinct tool set is the one the stage builds. Each recorded call is then sent through the real agent loop to the stubbed
+  // gateway: once, and once more after a tool round for the stages that have tools.
+  //
+  // runStage/runAgent callers and their tool sets (kind: caller -> tools):
+  //   planner:         stage-map.ts:195 runStage -> list_tree, read_range, search, find_symbol, callers, callees, submit_map (strict)
+  //   trace:           stage-page.ts:336 and stage-settings.ts:80 runStage -> the read tools, note (strict), done_tracing
+  //   page-single:     stage-page.ts:401/424 runStage -> the read tools, submit_page (strict)
+  //   page-write:      text-page.ts:140 runStage after a trace -> read_range, submit_page (strict)
+  //   system:          text-page.ts:140 runStage, no trace -> the read tools, submit_system (strict)
+  //   settings-write:  text-page.ts:140 runStage after a trace -> read_range, submit_settings (strict, an array of objects)
+  //   history:         stage-history.ts:50 deps.run -> no tools
+  // (the settings trace has the tool set of the trace, so it is not recorded twice.)
+  describe('notes builds', () => {
+    const NOTES_KINDS = [
+      'planner',
+      'trace',
+      'page-single',
+      'page-write',
+      'system',
+      'settings-write',
+      'mining',
+    ] as const;
+    const FIXTURE_OF: { [kind: string]: string } = {
+      planner: 'notes-map',
+      trace: 'notes-trace',
+      'page-single': 'notes-page-single',
+      'page-write': 'notes-page-write',
+      system: 'notes-system',
+      'settings-write': 'notes-settings-write',
+      mining: 'history',
     };
-    const r = await runStage(stage as never, {
-      name: 'trace',
-      instructions: 'x',
-      message: 'y',
-      tools: noteTools(notebook as never, 'functionality'),
-      maxSteps: 3,
-    });
-    expect(r.stop).toBeNull();
-    expect(seen).toHaveLength(2);
-    await snapshot('notes-step', seen[0]);
-    await snapshot('notes-step-tool-round', seen[1]);
-  });
+    // A tool round with a hand-in the stage's own tool accepts, so the second request carries a realistic tool_use block.
+    const ROUND: { [kind: string]: { name: string; input: object } } = {
+      trace: { name: 'note', input: { step: 's', note: 'n', file: 'src/a.ts', start: 1, end: 2 } },
+    };
 
-  it('history: one history record read, no tools', async () => {
-    const seen = stubFetch(() => message([{ type: 'text', text: '{}' }], 'end_turn'));
-    await runAgent({
-      provider: 'howdunnit',
-      capabilities: howdunnitProvider.capabilities,
-      apiKey: TOKEN,
-      baseURL: HOST,
-      model: HAIKU,
-      instructions: 'x',
-      messages: [{ role: 'user', content: 'y' }],
-      tools: {},
-      maxSteps: 1,
-      maxRetries: 0,
-      maxOutputTokens: MINING_MAX_OUTPUT_TOKENS,
-      cache: false,
+    /** The first run of each kind a whole build over synthetic notes makes, with the account provider as the notes provider. */
+    async function collectRuns(): Promise<{ [kind: string]: RunAgentOptions }> {
+      const runs: { [kind: string]: RunAgentOptions } = {};
+      // Two scripted agents: one takes a note while tracing (so a writing run follows), the other maps a settings file.
+      const agents = [scriptedNotesRun(0), stagedAgent({ map: { ...rawMap(), settingsFiles: ['src/app.ts'] } }).run];
+      for (const inner of agents) {
+        const store = newStore();
+        giveText(store);
+        seed(store, 1);
+        const deps = buildDeps(store, {
+          run: (o) => {
+            runs[kindOf(o)] ??= o;
+            return inner(o);
+          },
+          redact: noRedact,
+          llm: () => ({ provider: 'howdunnit', model: SONNET, apiKey: TOKEN, baseURL: HOST, pricing: 'unknown' }),
+          currentProvider: () => 'howdunnit',
+        });
+        try {
+          await buildNotes(deps);
+          await rebuildPage(deps, 'billing');
+        } finally {
+          store.close();
+        }
+      }
+      return runs;
+    }
+
+    it('records every kind of notes request', async () => {
+      const runs = await collectRuns();
+      expect(Object.keys(runs).sort()).toEqual([...NOTES_KINDS, 'settings-trace'].sort());
+      for (const kind of NOTES_KINDS) {
+        const o = runs[kind];
+        expect(MODEL).toBe(SONNET);
+        // The stages hand the loop the account provider, whatever the vendor: this is the request it sends.
+        expect(o.provider).toBe('howdunnit');
+        const tools = Object.keys(o.tools);
+        const round = ROUND[kind] ?? { name: tools[tools.length - 1], input: {} };
+        const seen = stubFetch((n) =>
+          n === 0 && tools.length > 0
+            ? message([{ type: 'tool_use', id: 'toolu_1', name: round.name, input: round.input }], 'tool_use')
+            : message([{ type: 'text', text: 'done' }], 'end_turn'),
+        );
+        await runAgent({ ...o, maxRetries: 0, signal: undefined });
+        expect(seen).toHaveLength(tools.length > 0 ? 2 : 1);
+        expect(seen[0].path).toBe('/v1/messages');
+        await snapshot(FIXTURE_OF[kind], seen[0]);
+        if (seen[1]) await snapshot(`${FIXTURE_OF[kind]}-tool-round`, seen[1]);
+      }
     });
-    expect(seen).toHaveLength(1);
-    await snapshot('history', seen[0]);
   });
 
   it('models: the model list and the sign-in check', async () => {
