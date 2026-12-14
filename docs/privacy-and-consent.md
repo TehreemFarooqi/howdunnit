@@ -79,6 +79,8 @@ The Howdunnit account provider exists only in Store builds. The GitHub build has
 
 When you choose it, Howdunnit asks you to confirm first. The confirmation names every prepared project and says that, from then on, its notes and your questions go through Howdunnit's server to Anthropic, and that Howdunnit pays for these Claude calls. Your project agreement stays as it is.
 
+The prepare sheet and the before-you-start screen of a meeting name who is billed: with the account it is Howdunnit, against your plan, and otherwise the provider whose key you set. The sheet's fingerprint and the meeting's include the provider, so a sheet or agreement made for another provider is not accepted for the account.
+
 What passes through the server: the notes written for a project (the notes build), questions, the recent meeting text sent with an answer, and the heard-question call. The server does not redact it. What the server keeps: counts only, such as tokens, cost and reason codes, tied to your account. It does not keep questions, notes, answers, transcripts, audio or request and response bodies. Your email and sign-in method are kept for the account.
 
 Meeting audio is not part of the account. It goes from your PC straight to Deepgram with the Deepgram key you set in Settings, and never passes through Howdunnit's server.

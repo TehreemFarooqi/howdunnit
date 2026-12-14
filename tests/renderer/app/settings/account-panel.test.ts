@@ -13,6 +13,7 @@ import {
   accountState,
   codeErrorSentence,
   afterConfirmClose,
+  focusRequest,
   codeToSend,
   confirmOpenCount,
   confirmUse,
@@ -371,5 +372,15 @@ describe('the pasted code', () => {
   it('the field takes at most what the channel accepts', () => {
     const m = panel({ code: 'x' });
     expect(attr(inputLabelled(m, 'Paste code') as Found, 'maxLength')).toBe('200');
+  });
+});
+
+describe('focus after the confirmation closes', () => {
+  it('waits until the control it asked for is drawn, then hands it over', () => {
+    expect(focusRequest(null, { signOut: true, signIn: false })).toEqual({ focus: null, keep: false });
+    expect(focusRequest('sign-in', { signOut: true, signIn: false })).toEqual({ focus: null, keep: true });
+    expect(focusRequest('sign-in', { signOut: false, signIn: true })).toEqual({ focus: 'sign-in', keep: false });
+    expect(focusRequest('sign-out', { signOut: true, signIn: false })).toEqual({ focus: 'sign-out', keep: false });
+    expect(focusRequest('sign-out', { signOut: false, signIn: false })).toEqual({ focus: null, keep: true });
   });
 });

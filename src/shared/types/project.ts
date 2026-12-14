@@ -98,6 +98,8 @@ export interface PrepareDisclosure {
   estimate: { lead: string; items: string[]; note: string };
   /** Hash of the provider, the model that writes the project notes and the endpoint, made in main. The sheet sends it back with the agreement. It holds no key. */
   fingerprint: string;
+  /** Who is billed for the calls: 'howdunnit' for the Howdunnit account, 'provider' for a key of the user's own. Decided in main from the provider id. */
+  billedBy: 'howdunnit' | 'provider';
   pricing: 'known' | 'free' | 'unknown';
   hasConsent: boolean;
   /** Why "Prepare project" cannot run now (no key, no model, indexing, meeting); null when it can. */

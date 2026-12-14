@@ -5,6 +5,7 @@ import {
   MEETING_NOTE,
   createAgreementStore,
   meetingDisclosure,
+  meetingFingerprint,
 } from '../../../../src/main/services/meeting/meeting-agreement';
 
 const base = {
@@ -259,5 +260,21 @@ describe('the agreement note', () => {
     s.grant(given);
     given.destination = 'b';
     expect(s.take()?.destination).toBe('a');
+  });
+});
+
+describe('account mode on the meeting sheet', () => {
+  it('says Howdunnit pays for the answers only when the account is the answers provider', () => {
+    const account = meetingDisclosure({ ...base, providerName: 'Howdunnit account', billedByHowdunnit: true });
+    const own = meetingDisclosure(base);
+    expect(account.billedBy).toBe('howdunnit');
+    expect(own.billedBy).toBe('provider');
+    expect(account.map[1]!.text).toContain('Howdunnit');
+    expect(own.map[1]!.text).not.toContain('Howdunnit');
+  });
+  it('an agreement made for another provider does not carry over to the account', () => {
+    const own = meetingFingerprint({ ...base, destination: '["anthropic","","claude-sonnet-5-5"]' });
+    const account = meetingFingerprint({ ...base, destination: '["howdunnit","","claude-sonnet-5-5"]' });
+    expect(account).not.toBe(own);
   });
 });

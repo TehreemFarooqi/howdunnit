@@ -59,6 +59,8 @@ export interface MeetingDisclosure {
   autoAnswer: boolean;
   /** Whether the bar will be left out of screen capture. */
   hideFromScreenShare: boolean;
+  /** Who is billed for the answers: 'howdunnit' for the Howdunnit account, 'provider' for a key of the user's own. */
+  billedBy: 'howdunnit' | 'provider';
   /** True when no key is stored for the transcription provider: the screen shows the key field, not the Start button. */
   needsKey: boolean;
   /** Main's own sentence when no answers provider is usable ("Add an API key for X first." or "Choose a model for X first."), or null. The screen shows it and no Start button; `meeting:agree` refuses with the same sentence. */

@@ -127,6 +127,19 @@ export function afterConfirmClose(why: 'cancelled' | 'used' | 'signed-out'): 'op
 }
 
 /**
+ * What the panel does with a focus request: hand focus to the control once it is drawn, and keep the request while it is not (after
+ * "signed out" the Sign in button appears only when the status has been read again).
+ */
+export function focusRequest(
+  pending: 'sign-out' | 'sign-in' | null,
+  present: { signOut: boolean; signIn: boolean },
+): { focus: 'sign-out' | 'sign-in' | null; keep: boolean } {
+  if (pending === null) return { focus: null, keep: false };
+  const there = pending === 'sign-out' ? present.signOut : present.signIn;
+  return there ? { focus: pending, keep: false } : { focus: null, keep: true };
+}
+
+/**
  * Counts the times the dialog's heading should take focus: when it opens, and when it comes back from a request (its buttons were
  * disabled, so focus was lost) or shows a new notice. The dialog's effect is keyed on this count.
  */

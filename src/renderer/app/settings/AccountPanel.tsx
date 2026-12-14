@@ -9,6 +9,7 @@ import {
   CLOSED,
   CODE_MAX_LENGTH,
   afterConfirmClose,
+  focusRequest,
   codeToSend,
   confirmOpenCount,
   accountState,
@@ -218,9 +219,12 @@ export function AccountPanel({
 
   // Focus the control that stands in for the one that opened the dialog, once the panel has drawn it.
   useEffect(() => {
-    if (!pendingFocus) return;
-    (pendingFocus === 'sign-out' ? signOutButton : signInButton).current?.focus();
-    setPendingFocus(null);
+    const r = focusRequest(pendingFocus, {
+      signOut: signOutButton.current !== null,
+      signIn: signInButton.current !== null,
+    });
+    if (r.focus) (r.focus === 'sign-out' ? signOutButton : signInButton).current?.focus();
+    if (!r.keep) setPendingFocus(null);
   }, [pendingFocus, status, inUse]);
 
   useEffect(() => {

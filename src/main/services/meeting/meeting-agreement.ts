@@ -46,6 +46,8 @@ export interface MeetingDisclosureInput {
   answersHost: string | null;
   /** The answers go to an address on this PC (`addressIsThisPc`): the sheet says the provider runs here. False for a hosted provider and for another machine. */
   answersHere: boolean;
+  /** The Howdunnit account is the answers provider, so Howdunnit is billed (`billedByOf`). Absent means false. */
+  billedByHowdunnit?: boolean;
   /** The answers provider caches prompts and a model is set, so one request with the project notes goes out when listening starts (`warmAnswerCache`). */
   warmsCache: boolean;
   /** The answer destination (provider, address and model). */
@@ -98,7 +100,8 @@ export function meetingDisclosure(i: MeetingDisclosureInput): MeetingDisclosure 
         'Each question you ask, or that is answered for you, with the project notes and the last part of the meeting.' +
         (i.warmsCache
           ? ' The project notes are also sent once when listening starts, before anyone speaks, to speed up the first answer.'
-          : ''),
+          : '') +
+        (i.billedByHowdunnit ? ' Howdunnit is billed for these answers, against your plan.' : ''),
     },
   ];
   // Automatic answers are a live switch, so their row is always there: what is sent now, or what switching them on sends. What is judged
@@ -117,6 +120,7 @@ export function meetingDisclosure(i: MeetingDisclosureInput): MeetingDisclosure 
     map,
     note: MEETING_NOTE,
     fingerprint: meetingFingerprint(i),
+    billedBy: i.billedByHowdunnit ? 'howdunnit' : 'provider',
     microphone: i.microphone,
     autoAnswer: i.autoAnswer,
     hideFromScreenShare: i.hideFromScreenShare,

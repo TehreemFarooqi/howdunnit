@@ -4,6 +4,7 @@ import type { NotesStatus, PrepareDisclosure, Settings } from '../../../shared/t
 import type { Pricing } from '../llm/prices';
 import { effectiveAddress, endpointOf, usesCustomAddress } from '../../../shared/provider-endpoints';
 import { clean } from '../../brain/model/text';
+import { isAccountProviderId } from '../../../shared/providers';
 
 // The words of the prepare sheet. They are written here, in the main process, and reach the window through one IPC channel:
 // the renderer never supplies the text of what a person agrees to. Keep it in step with docs/privacy-and-consent.md.
@@ -42,6 +43,14 @@ export function providerFingerprint(i: { providerId: string; model: string; base
     .digest('hex')
     .slice(0, 16);
 }
+
+/** Who is billed for the calls: Howdunnit, when the Howdunnit account is the provider, or the provider whose key the user set. A constant, so nothing compares a sentence. */
+export const BILLED_BY_HOWDUNNIT = 'howdunnit';
+export const BILLED_BY_PROVIDER = 'provider';
+export type BilledBy = typeof BILLED_BY_HOWDUNNIT | typeof BILLED_BY_PROVIDER;
+
+export const billedByOf = (providerId: string): BilledBy =>
+  isAccountProviderId(providerId) ? BILLED_BY_HOWDUNNIT : BILLED_BY_PROVIDER;
 
 /** A project name safe to show on one line: control characters become spaces, at most 80 characters. */
 export const cleanProjectName = (s: string): string => clean(s, 80) || 'this project';
@@ -125,6 +134,8 @@ function apiName(providerName: string): string {
  * The card shows the spend as the build runs, from the tokens each call used (`prices.ts`).
  */
 function costItem(i: DisclosureInfo): string {
+  if (billedByOf(i.providerId) === BILLED_BY_HOWDUNNIT)
+    return 'Cost: billed by Howdunnit, against your plan. It grows with the number of features in the project, and the card shows the spend as the build runs';
   const other = otherMachine(i);
   if (other) return `Cost: none tracked, the model runs at ${other}, which is not this PC`;
   if (i.pricing === 'free') return 'Cost: none, the model runs on this PC';
@@ -221,6 +232,7 @@ export function prepareDisclosure(i: {
     lines: d.lines,
     estimate: d.estimate,
     fingerprint: i.fingerprint,
+    billedBy: billedByOf(i.providerId),
     pricing: i.pricing,
     hasConsent: i.notes.consent?.on === true,
     blocked: i.notes.blocked === PREPARE_FIRST ? null : i.notes.blocked,

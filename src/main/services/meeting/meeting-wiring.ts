@@ -9,7 +9,7 @@ import { askQuestion } from '../ask/ask';
 import { askTracker } from '../ask/ask-tracker';
 import { warmAnswerCache } from './cache-warm';
 import { defaultWarmDeps } from './cache-warm-default';
-import { addressIsThisPc, configuredEndpoint, remoteHost } from '../project/consent-text';
+import { addressIsThisPc, billedByOf, configuredEndpoint, remoteHost } from '../project/consent-text';
 import { callContextForProject, topicSearchForProject } from './conversation-search';
 import { startEarlyAnswer } from './early-answer';
 import { answerDestination } from '../llm/destination';
@@ -57,6 +57,7 @@ function liveInputs(notes: () => Pick<NotesService, 'llmGap'>, o: MeetingOverrid
   return {
     answersHost: remoteHost(s.llm.provider, configuredEndpoint(s)),
     answersHere: addressIsThisPc(s.llm.provider, configuredEndpoint(s)),
+    billedByHowdunnit: billedByOf(s.llm.provider) === 'howdunnit',
     // The same conditions `warmAnswerCache` checks first: the provider caches prompts and a model is chosen.
     warmsCache: cachesPrompt && s.llm.model.trim() !== '',
     microphone: s.meeting.microphone,

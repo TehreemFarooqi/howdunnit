@@ -5,6 +5,10 @@ import {
   disclosure,
   prepareDisclosure,
   providerFingerprint,
+  addressIsThisPc,
+  remoteHost,
+  BILLED_BY_HOWDUNNIT,
+  BILLED_BY_PROVIDER,
   PREPARE_FIRST,
   type DisclosureInfo,
 } from '../../../../src/main/services/project/consent-text';
@@ -278,5 +282,33 @@ describe('PREPARE_FIRST does not block the sheet', () => {
     expect(prepareDisclosure({ ...base, notes: { consent: null, blocked: 'A meeting is running.' } }).blocked).toBe(
       'A meeting is running.',
     );
+  });
+});
+
+describe('account mode: Howdunnit is the payer', () => {
+  const account: DisclosureInfo = { providerId: 'howdunnit', providerName: 'Howdunnit account', pricing: 'known' };
+  const sheet = (i: { providerId: string; providerName: string; pricing: 'known' | 'free' | 'unknown' }) =>
+    prepareDisclosure({ projectName: 'a', ...i, fingerprint: 'f', notes: { consent: null, blocked: null } });
+
+  it('the sheet carries the account constant for the account and the provider constant for a key of your own', () => {
+    expect(BILLED_BY_HOWDUNNIT).toBe('howdunnit');
+    expect(sheet(account).billedBy).toBe(BILLED_BY_HOWDUNNIT);
+    expect(sheet(known).billedBy).toBe(BILLED_BY_PROVIDER);
+    expect(BILLED_BY_PROVIDER).toBe('provider');
+    expect(sheet(ollama()).billedBy).toBe(BILLED_BY_PROVIDER);
+  });
+  it('the cost line names Howdunnit, not the provider display name, and no other provider is named as the biller', () => {
+    expect(disclosure(account).estimate.items[0]).toContain('Howdunnit');
+    expect(disclosure(account).estimate.items[0]).not.toContain('Anthropic');
+    expect(disclosure({ ...account, providerName: 'Account' }).estimate.items[0]).toContain('Howdunnit');
+    expect(disclosure(known).estimate.items[0]).not.toContain('Howdunnit');
+  });
+  it('the destination of the account is never this PC and never an address the user typed', () => {
+    expect(remoteHost('howdunnit', '')).toBeNull();
+    expect(addressIsThisPc('howdunnit', '')).toBe(false);
+  });
+  it('an agreement made for anthropic does not carry over to howdunnit: the sheet fingerprint differs', () => {
+    const f = (providerId: string) => providerFingerprint({ providerId, model: 'claude-sonnet-5-5' });
+    expect(f('howdunnit')).not.toBe(f('anthropic'));
   });
 });
