@@ -124,7 +124,7 @@ Enforced in `src/main/brain/index/git.ts` and `src/main/brain/index/repo.ts`.
 
 Sessions are matched by project path, tool calls outside the project are reduced to a name and description, nested repositories are excluded, and symbolic links that leave the root are skipped. A worktree's Claude Code session folder is read only while git lists that worktree; once it is removed, what was indexed from it is frozen and nothing new is taken in, because its path may now belong to another repository.
 
-Enforced in `src/main/brain/index/scope.ts`, `src/main/brain/index/sources/claude-code.ts`, `src/main/brain/index/sync.ts` and the walk in `src/main/brain/index/repo.ts`; tested in `tests/main/brain/index/isolation.test.ts`.
+Enforced in `src/main/brain/index/scope.ts`, `src/main/brain/index/sources/claude-code.ts`, `src/main/brain/index/sources/exchanges.ts` (which reduces stored text to what lies inside the project), `src/main/brain/index/sync.ts` and the walk in `src/main/brain/index/repo.ts`; tested in `tests/main/brain/index/isolation.test.ts`.
 
 ### T15. Spending runs away
 
