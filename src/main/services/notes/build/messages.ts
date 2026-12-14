@@ -1,3 +1,4 @@
+import { ACCOUNT_REASONS, ACCOUNT_SENTENCES } from '../../../../shared/account-reasons';
 import { PREPARE_FIRST } from '../../project/consent-text';
 import { TEMPORARY_GIVE_UP_TEXT } from '../../temporary';
 import type { StopReason } from './types';
@@ -32,6 +33,8 @@ export const ERROR_TEXT: Record<string, string> = {
   network: 'The AI provider could not be reached. Check the connection.',
   timeout: 'The AI provider took too long. Try again.',
   'provider error': 'The AI provider returned an error. Try again.',
+  // A refusal by the Howdunnit account server: one sentence per reason code, keyed `account:<code>` as classifyAgentError names it.
+  ...Object.fromEntries(ACCOUNT_REASONS.map((r) => [`account:${r}`, ACCOUNT_SENTENCES[r]])),
 };
 
 export const MAP_FAILED = 'The map of the project could not be made. Try again.';

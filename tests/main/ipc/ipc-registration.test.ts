@@ -40,8 +40,10 @@ beforeAll(async () => {
 describe('IPC registration', () => {
   it('registers every channel of the contract through handle(), with the contract schema', () => {
     const { registeredChannels, registeredSchema, registeredSendChannels, registeredSendSchema } = handle;
-    const { INVOKE_ARGS, SEND_ARGS } = contract;
-    expect(registeredChannels()).toEqual(Object.keys(INVOKE_ARGS).sort());
+    const { INVOKE_ARGS, SEND_ARGS, ACCOUNT_CHANNELS } = contract;
+    // This is the GitHub build, which has no account: its channels are registered only in the Store build (account-flavour.test.ts).
+    const own = Object.keys(INVOKE_ARGS).filter((c) => !(ACCOUNT_CHANNELS as readonly string[]).includes(c));
+    expect(registeredChannels()).toEqual(own.sort());
     for (const channel of registeredChannels()) {
       expect(registeredSchema(channel), channel).toBe(INVOKE_ARGS[channel as keyof typeof INVOKE_ARGS]);
     }

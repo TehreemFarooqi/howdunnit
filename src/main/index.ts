@@ -1,5 +1,6 @@
 import { app, nativeTheme, session, shell } from 'electron';
 import { registerIpc, meetingActive } from './ipc';
+import { notifyAccountChanged } from './ipc/account';
 import { defaultSenderPolicy } from './ipc/handle';
 import { barWatch, configureServices, getMeeting, overlayGone } from './services/registry';
 import { existsSync } from 'node:fs';
@@ -38,8 +39,8 @@ const primary = claimSingleInstance(app, { showMain: () => showMainWindow(), ove
   void account?.acceptLink(link);
 });
 
-// Task 9 replaces this one function with the broadcast of the account status to the main window.
-const onAccountChange = (): void => undefined;
+// The one place the account state reaches a page: the main window is told it changed and asks for the state again.
+const onAccountChange = (): void => notifyAccountChanged();
 
 // The taskbar groups the windows under the product's icon only when the app has its own id; set it before any window is made.
 if (primary) applyAppIdentity();
@@ -90,7 +91,7 @@ app
     });
     installDisplayMediaHandler(session.defaultSession, electronDisplayMedia(gate.allowed, pages));
 
-    registerIpc();
+    registerIpc(account);
     // A meeting ends whenever the overlay goes away or reloads: closed, crashed, or navigated. The overlay is created on demand.
     configureWindows({
       onOverlayGone: overlayGone,

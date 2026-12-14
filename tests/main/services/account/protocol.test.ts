@@ -30,4 +30,13 @@ describe('account protocol', () => {
     expect(registerAccountProtocol(app, { isPackaged: false, execPath: 'C:\\e.exe', argv: ['C:\\e.exe'] })).toBe(false);
     expect(app.setAsDefaultProtocolClient).not.toHaveBeenCalled();
   });
+  it('a development run whose first argument is an option registers nothing', () => {
+    for (const first of ['--inspect', '-r', '--remote-debugging-port=9222']) {
+      const app = { setAsDefaultProtocolClient: vi.fn(() => true) };
+      expect(
+        registerAccountProtocol(app, { isPackaged: false, execPath: 'C:\\e.exe', argv: ['C:\\e.exe', first] }),
+      ).toBe(false);
+      expect(app.setAsDefaultProtocolClient, first).not.toHaveBeenCalled();
+    }
+  });
 });

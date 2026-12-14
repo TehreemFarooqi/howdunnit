@@ -116,7 +116,25 @@ export const INVOKE_ARGS = {
   ]),
   // What the audio test's hidden window measured: a level of 0 to 3 per source (null: not opened), whether each source could not be opened, and the microphones Windows lists. The audio test's window only.
   [IPC.audioTestReport]: z.tuple([audioTestReportSchema]),
+  // The Howdunnit account. Registered only in the Store build. Main window only; the four that change state are refused while a meeting runs (T26).
+  [IPC.accountStatus]: z.tuple([]),
+  [IPC.accountSignIn]: z.tuple([]),
+  [IPC.accountPasteCode]: z.tuple([z.string().max(200)]),
+  [IPC.accountSignOut]: z.tuple([]),
+  // The project ids the confirmation listed, never anything else. Main compares them with the prepared projects as they are now.
+  [IPC.accountUse]: z.tuple([z.object({ confirmedProjectIds: z.array(z.string().max(200)).max(500) }).strict()]),
+  [IPC.accountHostedProjects]: z.tuple([]),
 } as const;
+
+/** The invoke channels that exist only in the Store build. */
+export const ACCOUNT_CHANNELS = [
+  IPC.accountStatus,
+  IPC.accountSignIn,
+  IPC.accountPasteCode,
+  IPC.accountSignOut,
+  IPC.accountUse,
+  IPC.accountHostedProjects,
+] as const;
 
 export type InvokeChannel = keyof typeof INVOKE_ARGS;
 
@@ -177,5 +195,11 @@ export const CHANNEL_AUDIENCE: Record<InvokeChannel | SendChannel, Audience> = {
   [IPC.meetingSetSource]: 'bar',
   [IPC.audioTest]: 'main',
   [IPC.audioTestReport]: 'test',
+  [IPC.accountStatus]: 'main',
+  [IPC.accountSignIn]: 'main',
+  [IPC.accountPasteCode]: 'main',
+  [IPC.accountSignOut]: 'main',
+  [IPC.accountUse]: 'main',
+  [IPC.accountHostedProjects]: 'main',
   [IPC.sendMeetingAudio]: 'bar',
 };

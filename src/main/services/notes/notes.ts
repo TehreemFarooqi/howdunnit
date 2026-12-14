@@ -179,6 +179,12 @@ export class NotesService {
     return null;
   }
 
+  /** The project's agreement to send it to the AI provider is on record: what the project card calls prepared. False for a project with no index. */
+  agreed(id: string): boolean {
+    this.project(id);
+    return this.withStore(id, (s) => readConsent(s)?.on === true) === true;
+  }
+
   /** `notesInUse` for one project: false for a project with no index. */
   usable(id: string): boolean {
     this.project(id);

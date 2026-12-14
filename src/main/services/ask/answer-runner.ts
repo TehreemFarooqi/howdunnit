@@ -9,7 +9,8 @@ import {
 } from '../llm/provider';
 import { getLlmProvider } from '../llm/registry';
 import { makeUsage } from '../llm/prices';
-import { EmptyAnswerError, noCredit } from '../llm/errors';
+import { accountReasonInChain, EmptyAnswerError, noCredit } from '../llm/errors';
+import { ACCOUNT_SENTENCES, type AccountReason } from '../../../shared/account-reasons';
 import type { AnswerTrace } from '../../brain/answer/pipeline';
 import { providerContext } from '../config/provider-context';
 import { settings } from '../config/settings';
@@ -128,12 +129,18 @@ export function cancelAnswer(): void {
 export type ErrorCategory =
   'auth' | 'no credit' | 'rate limit' | 'network' | 'timeout' | 'empty answer' | 'refused' | 'provider error';
 
+export type ClassifiedError =
+  { category: ErrorCategory; status?: number } | { category: 'account'; reason: AccountReason; status?: number };
+
 /** Reads an error only to classify it. Nothing from its message, body or headers is returned. */
-export function classifyError(err: unknown): { category: ErrorCategory; status?: number } {
+export function classifyError(err: unknown): ClassifiedError {
   if (typeof err !== 'object' || err === null) return { category: 'provider error' };
   const e = err as { status?: unknown; code?: unknown; name?: unknown; message?: unknown };
   const status = typeof e.status === 'number' && e.status >= 100 && e.status <= 599 ? e.status : undefined;
   const withStatus = (category: ErrorCategory) => (status === undefined ? { category } : { category, status });
+  // Before the 401/403 check: a refusal by the account server must not send the user to check a key they do not have.
+  const reason = accountReasonInChain(err);
+  if (reason) return status === undefined ? { category: 'account', reason } : { category: 'account', reason, status };
   if (err instanceof EmptyAnswerError) return { category: 'empty answer' };
   if (err instanceof AnswerRefusedError) return { category: 'refused' };
   if (err instanceof ConnectionClosedError) return { category: 'network' };
@@ -155,7 +162,9 @@ export function classifyError(err: unknown): { category: ErrorCategory; status?:
 export const REFUSED_SENTENCE = 'the provider declined to answer this question.';
 
 function describeError(providerId: string, err: unknown): string {
-  const { category, status } = classifyError(err);
+  const classified = classifyError(err);
+  if (classified.category === 'account') return `${providerId}: ${ACCOUNT_SENTENCES[classified.reason]}`;
+  const { category, status } = classified;
   if (category === 'empty answer') {
     return `${providerId}: the model returned no text, likely because its output went to reasoning. Pick a non-reasoning model or a longer answer length.`;
   }

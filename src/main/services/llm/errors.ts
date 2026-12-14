@@ -3,7 +3,13 @@
 // Nothing from a message, response body or header is returned, so a provider error cannot carry a key or user text
 // into logs or the UI.
 
+import { accountReasonOf, type AccountReason } from '../../../shared/account-reasons';
+
+/** A refusal by the Howdunnit account server, with its reason code. It is never temporary: the server's refusals are not retried. */
+export type AccountCategory = `account:${AccountReason}`;
+
 export type AgentErrorCategory =
+  | AccountCategory
   | 'auth'
   | 'no credit'
   | 'rate limit'
@@ -61,6 +67,15 @@ function chain(err: unknown): Loose[] {
   return out;
 }
 
+/** The account server's reason code on the error or what it wraps (RetryError, cause), or null. */
+export function accountReasonInChain(err: unknown): AccountReason | null {
+  for (const e of chain(err)) {
+    const r = accountReasonOf(e);
+    if (r) return r;
+  }
+  return null;
+}
+
 /** True when the error carries Anthropic's overloaded_error type (parsed body or raw body). Only tested, never returned. */
 function overloadedType(e: Loose): boolean {
   const data = e.data as { type?: unknown; error?: { type?: unknown } } | null | undefined;
@@ -113,6 +128,9 @@ export function classifyAgentError(err: unknown): { category: AgentErrorCategory
     if (status !== undefined) break;
   }
   const withStatus = (category: AgentErrorCategory) => (status === undefined ? { category } : { category, status });
+  // Before the 401/403 check: a refusal by the account server must not tell the user to check a key they do not have.
+  const reason = accountReasonInChain(err);
+  if (reason) return withStatus(`account:${reason}`);
   if (status === 401 || status === 403) return withStatus('auth');
   if (noCredit(err)) return withStatus('no credit');
   if (status === 429) return withStatus('rate limit');

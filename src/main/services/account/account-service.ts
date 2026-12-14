@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { newSignIn, type PendingSignIn } from './pkce';
+import type { AccountResult, AccountStatus } from '../../../shared/types';
 import { normalisePastedCode, parseHandBack } from './hand-back';
 
 export const SIGN_IN_WINDOW_MS = 5 * 60_000;
@@ -24,19 +25,7 @@ const accountBody = z.object({
 });
 const tokenBody = z.object({ token: z.string().min(1).max(512) });
 
-export type AccountStatus =
-  | { signedIn: false }
-  | {
-      signedIn: true;
-      email: string;
-      status: 'pending' | 'active' | 'stopped';
-      allowanceUsedMicros: number;
-      allowanceMicros: number;
-    };
-
-export type AccountResult =
-  | { ok: true }
-  | { ok: false; reason: 'bad-code' | 'no-sign-in' | 'expired' | 'server' | 'meeting-running' | 'superseded' };
+export type { AccountResult, AccountStatus };
 
 type Refused = Extract<AccountResult, { ok: false }>['reason'];
 
@@ -63,6 +52,11 @@ export class AccountService {
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: AccountDeps) {}
+
+  /** Whether a session token is stored for this build's server. Says nothing about whether the server still accepts it. */
+  hasToken(): boolean {
+    return this.deps.readToken() !== null;
+  }
 
   async startSignIn(): Promise<void> {
     const p = await this.serial(async () => {

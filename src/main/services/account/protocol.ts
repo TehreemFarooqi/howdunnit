@@ -20,6 +20,7 @@ export function registerAccountProtocol(
 ): boolean {
   if (rt.isPackaged) return app.setAsDefaultProtocolClient(SCHEME);
   const entry = rt.argv[1];
-  if (!entry) return false;
+  // No entry script, or an option in its place (`electron --inspect`): registering that would make the system start Electron with no app.
+  if (!entry || entry.startsWith('-')) return false;
   return app.setAsDefaultProtocolClient(SCHEME, rt.execPath, [resolve(entry)]);
 }

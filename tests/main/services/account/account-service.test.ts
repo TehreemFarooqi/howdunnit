@@ -404,3 +404,24 @@ describe('sign-in bookkeeping', () => {
     expect(revokedWith(t.calls, 'old-tok')).toBe(true);
   });
 });
+
+describe('status: a 401 clears only the token that was sent', () => {
+  it('keeps a newer token that was stored after the 401 came back, while the clear waited its turn', async () => {
+    let stored: string | null = 'old-tok';
+    let reads = 0;
+    const t = setup({
+      fetch: vi.fn(async () => new Response(null, { status: 401 })) as unknown as typeof fetch,
+      // Reads: 1 the token to send, 2 the check after the reply, 3 the check inside the lock. A sign-in lands just before the third.
+      readToken: () => {
+        reads += 1;
+        if (reads === 3) stored = 'new-tok';
+        return stored;
+      },
+      writeToken: async (v: string) => void (stored = v),
+      clearToken: vi.fn(async () => void (stored = null)),
+    });
+    expect(await t.svc.status()).toEqual({ signedIn: false });
+    expect(t.deps.clearToken).not.toHaveBeenCalled();
+    expect(stored).toBe('new-tok');
+  });
+});

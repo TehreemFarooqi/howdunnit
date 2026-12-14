@@ -5,3 +5,4 @@ export type * from './types/answer';
 export type * from './types/project';
 export type * from './types/meeting';
 export type * from './types/audio-test';
+export type * from './types/account';

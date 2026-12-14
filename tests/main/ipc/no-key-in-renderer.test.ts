@@ -130,6 +130,9 @@ const SAMPLE_ARGS: Record<string, unknown[][]> = {
   ], // the bar's call, here from the main window: refused
   audioTest: [[true, true, 'abc'], [false]], // start or end a test from the main window; the reply holds no key
   audioTestReport: [[{ mic: 1, pc: 0, micError: false, pcError: false }]], // the test window's call, here from the main window: refused
+  // The account channels exist only in the Store build, so in this build a call finds no handler; the reply holds no key either way.
+  accountPasteCode: [['abc']],
+  accountUse: [[['abc123']]],
 };
 const NO_ARGS = new Set([
   'settingsGet',
@@ -142,6 +145,10 @@ const NO_ARGS = new Set([
   'meetingStatus',
   'meetingCaptureFailed',
   'showMain',
+  'accountStatus',
+  'accountSignIn',
+  'accountSignOut',
+  'accountHostedProjects',
 ]);
 const NO_DATA = new Set(['meetingStop', 'sendMeetingAudio']);
 
@@ -236,6 +243,7 @@ describe('no stored key is reachable through any IPC channel or preload method',
   it('every on* event delivers its payload, free of the key, and can be unsubscribed', () => {
     const api = h.api!;
     const EVENTS: Record<string, [string, unknown]> = {
+      onAccountChanged: ['account:changed', undefined],
       onAnswerDelta: ['answer:delta', { requestId: 1, text: 'some text' }],
       onAnswerReference: [
         'answer:reference',
