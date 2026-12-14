@@ -1,6 +1,8 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  // The GitHub build; src/shared/flavour.ts reads this constant.
+  define: { __HOWDUNNIT_FLAVOUR__: JSON.stringify('github') },
   test: {
     include: ['tests/**/*.test.ts'],
     // The tests of the built app need out/: npm run test:built runs them after the build.

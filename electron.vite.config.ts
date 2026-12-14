@@ -16,8 +16,13 @@ const devServerCsp = (): Plugin => ({
   },
 });
 
+// Which build this is, fixed when the app is built (see src/shared/flavour.ts).
+const flavour = process.env.HOWDUNNIT_FLAVOUR === 'store' ? 'store' : 'github';
+const define = { __HOWDUNNIT_FLAVOUR__: JSON.stringify(flavour) };
+
 export default defineConfig({
   main: {
+    define,
     plugins: [externalizeDepsPlugin(), copyGrammarsPlugin()],
     build: {
       rollupOptions: {
@@ -38,11 +43,13 @@ export default defineConfig({
     },
   },
   preload: {
+    define,
     // A sandboxed preload can only require('electron'). It imports channel names from
     // shared/ipc-channels.ts, which has no imports, so nothing else is left to bundle.
     plugins: [externalizeDepsPlugin()],
   },
   renderer: {
+    define,
     plugins: [react(), devServerCsp()],
     build: {
       rollupOptions: {
