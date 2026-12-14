@@ -77,15 +77,15 @@ You choose on the **Start a meeting** screen or in **Settings → Meetings**, an
 
 The Howdunnit account provider exists only in Store builds. The GitHub build has no account and never contacts Howdunnit's server.
 
-When you choose it, Howdunnit asks you to confirm first. The confirmation names every prepared project and says that, from then on, its notes and your questions go through Howdunnit's server to Anthropic, and that Howdunnit pays for these Claude calls. Your project agreement stays as it is.
+When you choose it, Howdunnit asks you to confirm first. The confirmation names every prepared project and says that, from then on, its notes and your questions go through Howdunnit's server to Anthropic, that the redacted code and the Claude Code and Cursor history go the same way when the notes are built or caught up, and that Howdunnit pays for these Claude calls. Your project agreement stays as it is.
 
 The prepare sheet and the before-you-start screen of a meeting say the data goes through Howdunnit's server to Anthropic, and name who is billed: with the account it is Howdunnit, against your plan, and otherwise the provider whose key you set. The prepare sheet's stale check and the meeting's agreement are bound to the provider, so a sheet or a meeting agreement made for another provider is not accepted for the account. The project agreement stays as it is.
 
-What passes through the server: the notes written for a project (the notes build), questions, the recent meeting text sent with an answer, and the heard-question call. The server does not redact it. What the server keeps: counts only, such as tokens, cost and reason codes, tied to your account. It does not keep questions, notes, answers, transcripts, audio or request and response bodies. Your email and sign-in method are kept for the account.
+What passes through the server: when notes are built or caught up, the redacted code and the Claude Code and Cursor history the build reads, and the notes written from them; with a question, the project notes, the question and the redacted history excerpts that go with an answer; the recent meeting text sent with an answer; and the heard-question call. The server does not redact it. What the server keeps for usage: counts only, such as tokens, cost, request sizes, the model and reason codes, tied to your account. It does not keep questions, notes, answers, transcripts, audio or request and response bodies. For the account itself it keeps your email, your name and picture as GitHub or Google gave them, and how you signed in. The sign-in session you open in the browser also keeps the IP address and the browser (user agent) it was opened from, for as long as the session lasts (up to 30 days), and the server counts requests to its sign-in routes by IP address to limit abuse. It never stores the tokens GitHub or Google issue.
 
 Meeting audio is not part of the account. It goes from your PC straight to Deepgram with the Deepgram key you set in Settings, and never passes through Howdunnit's server.
 
-Signing in, pasting a sign-in code, signing out and switching to the account provider are refused while a meeting runs. Signing out deletes the session on your PC and ends it on the server.
+Signing in, pasting a sign-in code, signing out and switching to the account provider are refused while a meeting runs. Signing out deletes the session on your PC and asks the server to end it; the PC does not wait long for the server's answer.
 
 ## Removing local data
 

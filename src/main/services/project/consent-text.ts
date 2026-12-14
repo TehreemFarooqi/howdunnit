@@ -4,6 +4,7 @@ import type { NotesStatus, PrepareDisclosure, Settings } from '../../../shared/t
 import type { Pricing } from '../llm/prices';
 import { effectiveAddress, endpointOf, usesCustomAddress } from '../../../shared/provider-endpoints';
 import { clean } from '../../brain/model/text';
+import { accountAvailable } from '../../../shared/flavour';
 import { isAccountProviderId } from '../../../shared/providers';
 
 // The words of the prepare sheet. They are written here, in the main process, and reach the window through one IPC channel:
@@ -167,6 +168,18 @@ function estimate(i: DisclosureInfo): Estimate {
   };
 }
 
+/**
+ * The agreement names no provider, so a change in Settings is followed without asking again. The one exception is the Howdunnit account,
+ * which exists in the Store build only: choosing it asks first, so only that build says so.
+ */
+function changeOfProviderLine(): string {
+  const base =
+    'If you change the AI provider in Settings, the new one is used from then on, for builds and for answers, without asking again.';
+  return accountAvailable()
+    ? `${base} Choosing the Howdunnit account is the exception: it asks you to confirm first.`
+    : base;
+}
+
 /** What the person agrees to when they press "Prepare project". */
 export function disclosure(i: DisclosureInfo): Disclosure {
   const account = billedByOf(i.providerId);
@@ -196,7 +209,7 @@ export function disclosure(i: DisclosureInfo): Disclosure {
       mapLine(i),
       'The project notes are kept on this PC, in the project index. Nothing else is sent while they are written.',
       `Once written, the project notes go with each question to ${provider}, together with redacted history excerpts: a few with any question, more with a question about why something was built. Code goes only where a decision record rests on a comment in the code: the redacted lines of that comment.`,
-      'If you change the AI provider in Settings, the new one is used from then on, for builds and for answers, without asking again.',
+      changeOfProviderLine(),
       'Secret removal covers common key and password formats. It can miss others.',
       'Remove project, on the project card, deletes the project notes together with the project index.',
     ],

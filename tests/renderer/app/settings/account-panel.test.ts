@@ -18,9 +18,12 @@ import {
   confirmOpenCount,
   confirmUse,
   modalKey,
+  setupAccountStatus,
+  unavailableSentence,
   openConfirm,
   type ConfirmApi,
 } from '../../../../src/renderer/app/settings/account-flow';
+import { ACCOUNT_SENTENCES } from '../../../../src/shared/account-reasons';
 import type { AccountStatus, ProviderInfo } from '../../../../src/shared/types';
 
 // There is no DOM in this suite, so a screen is drawn to markup and read back by role and accessible name: a button by its text, a field by
@@ -75,6 +78,7 @@ const view = (over: Partial<AccountPanelViewProps> = {}): AccountPanelViewProps 
   onUseCode: noop,
   onSignOut: noop,
   onUse: noop,
+  onRetry: noop,
   ...over,
 });
 const signedIn = (status: 'pending' | 'active' | 'stopped'): AccountStatus => ({
@@ -123,10 +127,50 @@ describe('the account panel, signed out', () => {
     expect(codeErrorSentence('a-reason-from-a-newer-server').length).toBeGreaterThan(10);
   });
 
-  it('says why when the state could not be read', () => {
-    expect(panel({ status: null, statusError: 'The server could not be reached.' })).toContain(
-      'The server could not be reached.',
-    );
+  it('says why when the state could not be read, and offers to try again', () => {
+    const m = panel({ status: null, statusError: 'The server could not be reached.' });
+    expect(m).toContain('The server could not be reached.');
+    expect(isDisabled(buttonNamed(m, 'Try again'))).toBe(false);
+    expect(isDisabled(buttonNamed(panel({ status: null, statusError: 'x', busy: true }), 'Try again'))).toBe(true);
+  });
+});
+
+describe('the account panel, signed in but the state not available', () => {
+  it.each(['hosted_paused', 'account_stopped', 'rate_limited'] as const)(
+    'says the sentence of the server code %s, keeps Sign out, and offers Try again',
+    (unavailable) => {
+      const m = panel({ status: { signedIn: true, unavailable } });
+      expect(strip(m)).toContain(ACCOUNT_SENTENCES[unavailable]);
+      expect(isDisabled(buttonNamed(m, 'Sign out'))).toBe(false);
+      expect(isDisabled(buttonNamed(m, 'Try again'))).toBe(false);
+      expect(buttonNamed(m, 'Use Howdunnit account for answers')).toBeUndefined();
+      expect(buttonNamed(m, 'Sign in')).toBeUndefined();
+    },
+  );
+
+  it('a read that failed some other way says so, and keeps Sign out and Try again', () => {
+    const m = panel({ status: { signedIn: true, unavailable: 'unreadable' } });
+    expect(strip(m)).toContain(unavailableSentence('unreadable'));
+    expect(unavailableSentence('unreadable')).not.toBe(unavailableSentence('hosted_paused'));
+    expect(isDisabled(buttonNamed(m, 'Sign out'))).toBe(false);
+    expect(isDisabled(buttonNamed(m, 'Try again'))).toBe(false);
+  });
+
+  it('greys both while a request is on its way', () => {
+    const m = panel({ status: { signedIn: true, unavailable: 'unreadable' }, busy: true });
+    expect(isDisabled(buttonNamed(m, 'Sign out'))).toBe(true);
+    expect(isDisabled(buttonNamed(m, 'Try again'))).toBe(true);
+  });
+
+  it('first-run setup sees each state apart: loading or signed out, a usable state, a paused or refused account, an unreadable one', () => {
+    expect(setupAccountStatus(null)).toBe('signed-out');
+    expect(setupAccountStatus({ signedIn: false })).toBe('signed-out');
+    expect(setupAccountStatus(signedIn('active'))).toBe('active');
+    expect(setupAccountStatus(signedIn('pending'))).toBe('pending');
+    expect(setupAccountStatus({ signedIn: true, unavailable: 'account_stopped' })).toBe('stopped');
+    expect(setupAccountStatus({ signedIn: true, unavailable: 'account_pending' })).toBe('pending');
+    expect(setupAccountStatus({ signedIn: true, unavailable: 'hosted_paused' })).toBe('unavailable');
+    expect(setupAccountStatus({ signedIn: true, unavailable: 'unreadable' })).toBe('unreadable');
   });
 });
 

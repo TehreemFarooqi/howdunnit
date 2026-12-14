@@ -1,4 +1,5 @@
 import React from 'react';
+import type { NotesNeeds } from '../../../shared/types';
 import { Mark } from '../../common/design/Icon';
 import { needsBannerLine } from './project-card';
 
@@ -13,7 +14,7 @@ export function MissingBanner({
   textTestId,
   buttonTestId,
 }: {
-  needs: 'key' | 'model';
+  needs: NotesNeeds;
   provider: string;
   onOpenSettings?: () => void;
   textTestId: string;

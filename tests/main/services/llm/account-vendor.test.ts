@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false }, safeStorage: {} }));
 
+import { ACCOUNT_SENTENCES, accountReasonOf } from '../../../../src/shared/account-reasons';
 import { anthropicProvider, howdunnitProvider } from '../../../../src/main/services/llm/anthropic';
 import { runAgent } from '../../../../src/main/services/llm/ai-sdk';
 
@@ -143,11 +144,13 @@ describe('the account vendor', () => {
   it('refuses a call with no token before any request', async () => {
     const server = await listen((_req, res) => res.end('{}'));
     try {
-      await expect(
-        drain(
-          howdunnitProvider.stream(REQ, { apiKey: null, baseURL: server.url, signal: new AbortController().signal }),
-        ),
-      ).rejects.toThrow('Not signed in.');
+      const refused = await drain(
+        howdunnitProvider.stream(REQ, { apiKey: null, baseURL: server.url, signal: new AbortController().signal }),
+      ).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(accountReasonOf(refused)).toBe('not_signed_in');
       await agent({ apiKey: null, baseURL: server.url }).catch(() => undefined);
       expect(server.hits).toBe(0);
     } finally {
@@ -159,6 +162,26 @@ describe('the account vendor', () => {
     const seen = recordFetch();
     await expect(agent({})).rejects.toThrow();
     expect(seen).toHaveLength(0);
+  });
+
+  it('a refused connection test gives the sentence of the code the server sent, not "not signed in" for every refusal', async () => {
+    const refuse = (status: number, type: string | null) =>
+      vi.stubGlobal('fetch', async () =>
+        type === null
+          ? new Response('', { status })
+          : new Response(JSON.stringify({ type: 'error', error: { type, message: 'm' } }), { status }),
+      );
+    const ctx = { apiKey: 'session-tok', baseURL: 'https://api.howdunnit.com' };
+    refuse(403, 'hosted_paused');
+    expect(await howdunnitProvider.verify(ctx)).toEqual({ ok: false, message: ACCOUNT_SENTENCES.hosted_paused });
+    refuse(403, 'account_stopped');
+    expect(await howdunnitProvider.verify(ctx)).toEqual({ ok: false, message: ACCOUNT_SENTENCES.account_stopped });
+    refuse(401, 'not_signed_in');
+    expect(await howdunnitProvider.verify(ctx)).toEqual({ ok: false, message: ACCOUNT_SENTENCES.not_signed_in });
+    refuse(403, null);
+    expect(await howdunnitProvider.verify(ctx)).toEqual({ ok: false, message: 'HTTP 403' });
+    refuse(500, 'overloaded_error');
+    expect(await howdunnitProvider.verify(ctx)).toEqual({ ok: false, message: 'HTTP 500' });
   });
 
   it('leaves the Anthropic provider pinned to Anthropic even with ANTHROPIC_BASE_URL set', async () => {

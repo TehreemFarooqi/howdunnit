@@ -1,4 +1,6 @@
-import type { NotesConsent, NotesStatus } from '../../../shared/types';
+import type { NotesConsent, NotesNeeds, NotesStatus } from '../../../shared/types';
+import { ACCOUNT_SENTENCES } from '../../../shared/account-reasons';
+import { isAccountProviderId } from '../../../shared/providers';
 import type { Store } from '../../brain/index/store';
 import { NoteTree } from '../../brain/understand/tree';
 import { markStaleNotes, saveStaleReasons } from '../../brain/understand/refresh';
@@ -142,9 +144,13 @@ export class NotesService {
   /**
    * What is missing for the answers provider to be used for notes now, with main's sentence for it, or null when it is usable.
    * The one function behind the "Add an API key" and "Choose a model" sentences and the status flags, so they cannot disagree.
-   * 'key': the provider needs a key and none is stored. 'model': every other case (no model, no address, a provider that cannot write notes).
+   * 'sign-in': the account provider is chosen and no session token is stored. 'key': the provider needs a key and none is stored. 'model': every other case (no model, no address, a provider that cannot write notes).
    */
-  llmGap(): { needs: 'key' | 'model'; sentence: string } | null {
+  llmGap(): { needs: NotesNeeds; sentence: string } | null {
+    // The account has no key to be missing: its token is a sign-in. With no token stored, nothing that calls a model can work, and the
+    // sentence is the one the server's refusal would give (`not_signed_in`), so it is said up front, before any request.
+    if (isAccountProviderId(this.deps.provider()) && !(this.deps.hasKey?.() ?? false))
+      return { needs: 'sign-in', sentence: ACCOUNT_SENTENCES.not_signed_in };
     if (this.deps.llm()) {
       // Notes of a cloud provider use a fixed model, but an answer uses the user's: with none stored, a model is needed.
       const answerModel = this.deps.answerModel?.();

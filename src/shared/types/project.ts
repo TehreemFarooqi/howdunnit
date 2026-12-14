@@ -119,11 +119,14 @@ export interface CatchUpResult {
   cancelled?: boolean;
 }
 
+/** What stops the answers provider from being used: a stored key, a chosen model (an address, or a provider that cannot write notes), or a sign-in to the Howdunnit account. */
+export type NotesNeeds = 'key' | 'model' | 'sign-in';
+
 export interface NotesStatus {
   /** True when the chosen answers provider cannot be used for lack of a stored key or a chosen model (the same test as the "Add an API key" and "Choose a model" sentences). Not about the project. */
   needsKey: boolean;
   /** What is missing: a stored key, or a model (an address, or a provider that cannot write notes); null when the provider is usable. `needsKey` is true exactly when this is not null. */
-  needs: 'key' | 'model' | null;
+  needs: NotesNeeds | null;
   /** The display name of the chosen answers provider. */
   keyProvider: string;
   consent: NotesConsent | null;

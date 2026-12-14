@@ -1,4 +1,4 @@
-import type { CatchUpResult, IndexProgress, NotesStatus, ProjectInfo } from '../../../shared/types';
+import type { CatchUpResult, IndexProgress, NotesNeeds, NotesStatus, ProjectInfo } from '../../../shared/types';
 import { plural } from '../../common/format';
 import { backgroundLine, progressView, type ProgressView } from './progress-rows';
 
@@ -59,7 +59,7 @@ export interface CardView {
   /** The display name of the AI provider when no answers key is usable and something on this card needs one; the card says so and disables what needs it. Null otherwise. */
   keyMissing: string | null;
   /** What is missing when `keyMissing` is set: a stored key, or a model. Null with it. */
-  keyNeeds: 'key' | 'model' | null;
+  keyNeeds: NotesNeeds | null;
   /** Which Stop is offered: the one that ends the reading of the folder, the one that ends a running build (it keeps what was written), or none. */
   stop: 'index' | 'build' | null;
   menu: CardMenu;
@@ -183,19 +183,26 @@ function withKeyRule(v: CardView, n: NotesStatus | null): CardView {
 /** The short red lines of a card that cannot work without an answers key or model; the sentence that names the provider is the banner on Home. */
 export const KEY_NEEDED_LINE = 'Needs an API key.';
 export const MODEL_NEEDED_LINE = 'Needs a model.';
-export const needsCardLine = (needs: 'key' | 'model'): string =>
-  needs === 'key' ? KEY_NEEDED_LINE : MODEL_NEEDED_LINE;
+export const SIGN_IN_NEEDED_LINE = 'Needs a sign-in.';
+const CARD_LINES: Record<NotesNeeds, string> = {
+  key: KEY_NEEDED_LINE,
+  model: MODEL_NEEDED_LINE,
+  'sign-in': SIGN_IN_NEEDED_LINE,
+};
+export const needsCardLine = (needs: NotesNeeds): string => CARD_LINES[needs];
 
 /** The one sentence on Home (and on the Ask view) when no answers provider is usable. */
-export const needsBannerLine = (needs: 'key' | 'model', provider: string): string =>
+export const needsBannerLine = (needs: NotesNeeds, provider: string): string =>
   needs === 'key'
     ? `Add an API key for ${provider} to use your projects.`
-    : `Choose a model for ${provider} to use your projects.`;
+    : needs === 'sign-in'
+      ? `Sign in to your ${provider} to use your projects.`
+      : `Choose a model for ${provider} to use your projects.`;
 
 /** What the banner says is missing and for which provider, or null when it shows nothing. The flag is the same for every project, so any loaded status answers; statuses still loading (null) are skipped. */
 export function homeKeyBanner(
   statuses: ReadonlyArray<NotesStatus | null>,
-): { needs: 'key' | 'model'; provider: string } | null {
+): { needs: NotesNeeds; provider: string } | null {
   const n = statuses.find((s) => s !== null && s.needs !== null);
   return n && n.needs ? { needs: n.needs, provider: n.keyProvider } : null;
 }

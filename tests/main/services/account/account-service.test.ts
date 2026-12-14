@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AccountService, SIGN_IN_WINDOW_MS } from '../../../../src/main/services/account/account-service';
+import {
+  AccountService,
+  REVOKE_TIMEOUT_MS,
+  SIGN_IN_WINDOW_MS,
+} from '../../../../src/main/services/account/account-service';
 
 const CODE = 'B'.repeat(32);
 
@@ -84,15 +88,24 @@ describe('account sign-in', () => {
     expect(await t.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'expired' });
   });
 
-  it('reports server for a refused or malformed redemption and stores nothing', async () => {
-    for (const reply of [
-      new Response('no', { status: 400 }),
-      Response.json({ token: '' }),
-      Response.json({ nope: 1 }),
-    ]) {
-      const t = setup({ fetch: (async () => reply) as unknown as typeof fetch });
+  it('says the code was refused for a 400, and server for a network failure, a 5xx or a malformed reply; nothing is stored', async () => {
+    const cases: Array<[() => Promise<Response>, string]> = [
+      [async () => Response.json({ type: 'error', error: { type: 'invalid_grant' } }, { status: 400 }), 'code-refused'],
+      [async () => new Response('no', { status: 400 }), 'code-refused'],
+      [async () => new Response('x', { status: 503 }), 'server'],
+      [
+        async () => {
+          throw new TypeError('offline');
+        },
+        'server',
+      ],
+      [async () => Response.json({ token: '' }), 'server'],
+      [async () => Response.json({ nope: 1 }), 'server'],
+    ];
+    for (const [reply, reason] of cases) {
+      const t = setup({ fetch: reply as unknown as typeof fetch });
       await t.svc.startSignIn();
-      expect(await t.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'server' });
+      expect(await t.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason });
       expect(t.token()).toBeNull();
     }
   });
@@ -139,19 +152,40 @@ describe('account status', () => {
     expect(token).toBeNull();
     expect(t.deps.onChange).toHaveBeenCalledTimes(1);
   });
-  it('any other failure or a malformed body throws, without the token in the message', async () => {
-    for (const reply of [
-      new Response('x', { status: 500 }),
-      Response.json({ email: 1 }),
-      Response.json({ ...body, status: 'weird' }),
-    ]) {
-      const t = setup({ readToken: () => 'secret-tok', fetch: (async () => reply) as unknown as typeof fetch });
-      const err = await t.svc.status().then(
-        () => null,
-        (e: Error) => e,
-      );
-      expect(err).toBeInstanceOf(Error);
-      expect(String(err?.message)).not.toContain('secret-tok');
+  it('a refusal with one of the server codes is reported with that code, and the token stays stored', async () => {
+    let token: string | null = 'tok';
+    const t = setup({
+      readToken: () => token,
+      clearToken: async () => void (token = null),
+      fetch: (async () =>
+        Response.json(
+          { type: 'error', error: { type: 'hosted_paused', message: 'm' } },
+          { status: 403 },
+        )) as unknown as typeof fetch,
+    });
+    expect(await t.svc.status()).toEqual({ signedIn: true, unavailable: 'hosted_paused' });
+    expect(token).toBe('tok');
+    expect(t.deps.onChange).not.toHaveBeenCalled();
+  });
+  it('a code that is not one of the eight, a 5xx, a network failure and a malformed body are all unreadable, with nothing of them kept', async () => {
+    const replies: Array<() => Promise<Response>> = [
+      async () => new Response('x', { status: 500 }),
+      async () =>
+        Response.json({ type: 'error', error: { type: 'overloaded_error', message: 'secret-tok' } }, { status: 529 }),
+      async () => Response.json({ type: 'error', error: { type: 'allowance_used' } }, { status: 500 }),
+      async () => {
+        throw new TypeError('offline secret-tok');
+      },
+      async () => Response.json({ email: 1 }),
+      async () => Response.json({ ...body, status: 'weird' }),
+      async () => new Response('SECRET-BODY-TEXT'),
+    ];
+    for (const [i, reply] of replies.entries()) {
+      const t = setup({ readToken: () => 'secret-tok', fetch: reply as unknown as typeof fetch });
+      const got = await t.svc.status();
+      // The one reply that carries a real code under a 500 is still its code: the code, not the status, says why.
+      expect(got).toEqual({ signedIn: true, unavailable: i === 2 ? 'allowance_used' : 'unreadable' });
+      expect(JSON.stringify(got)).not.toContain('secret-tok');
     }
   });
 });
@@ -356,27 +390,17 @@ describe('what the server may send back', () => {
     { ...good, email: 'a'.repeat(321) },
   ])('status refuses %j', async (bad) => {
     const t = setup({ readToken: () => 'tok', fetch: (async () => Response.json(bad)) as unknown as typeof fetch });
-    await expect(t.svc.status()).rejects.toThrow();
+    expect(await t.svc.status()).toEqual({ signedIn: true, unavailable: 'unreadable' });
   });
 
-  it('redeem refuses an over-long token and stores nothing', async () => {
-    const t = setup({ fetch: (async () => Response.json({ token: 'x'.repeat(513) })) as unknown as typeof fetch });
+  it('redeem refuses a token the server would itself refuse as too long (over 256), and stores nothing', async () => {
+    const t = setup({ fetch: (async () => Response.json({ token: 'x'.repeat(257) })) as unknown as typeof fetch });
     await t.svc.startSignIn();
     expect(await t.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'server' });
     expect(t.token()).toBeNull();
-  });
-
-  it('a body that is not JSON throws a fixed message with no body text in it', async () => {
-    const t = setup({
-      readToken: () => 'tok',
-      fetch: (async () => new Response('SECRET-BODY-TEXT')) as unknown as typeof fetch,
-    });
-    const err = await t.svc.status().then(
-      () => null,
-      (e: Error) => e,
-    );
-    expect(err).toBeInstanceOf(Error);
-    expect(err?.message).not.toContain('SECRET-BODY-TEXT');
+    const ok = setup({ fetch: (async () => Response.json({ token: 'x'.repeat(256) })) as unknown as typeof fetch });
+    await ok.svc.startSignIn();
+    expect(await ok.svc.acceptPastedCode(CODE)).toEqual({ ok: true });
   });
 });
 
@@ -388,7 +412,10 @@ describe('sign-in bookkeeping', () => {
     expect(await t.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'no-sign-in' });
     const f = setup({ fetch: (async () => new Response('no', { status: 400 })) as unknown as typeof fetch });
     await f.svc.startSignIn();
-    expect(await f.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'server' });
+    expect(await f.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'code-refused' });
+    // The sign-in was spent, and its time is not up: the person is told to start again, not that it ran out of time.
+    expect(await f.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'code-refused' });
+    f.advance(SIGN_IN_WINDOW_MS + 1);
     expect(await f.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'expired' });
   });
 
@@ -402,6 +429,55 @@ describe('sign-in bookkeeping', () => {
     await expect(t.svc.signOut()).rejects.toThrow();
     expect(t.deps.onChange).toHaveBeenCalled();
     expect(revokedWith(t.calls, 'old-tok')).toBe(true);
+  });
+});
+
+describe('revoking is best effort and bounded', () => {
+  it('sign-out finishes when the server never answers: the local sign-out is done at once and the revoke gives up', async () => {
+    vi.useFakeTimers();
+    try {
+      let aborted = false;
+      const t = setup({
+        fetch: ((_u: unknown, init?: RequestInit) => {
+          init?.signal?.addEventListener('abort', () => (aborted = true));
+          return new Promise<Response>(() => undefined);
+        }) as unknown as typeof fetch,
+      });
+      await t.deps.writeToken('old-tok');
+      let done = false;
+      const out = t.svc.signOut().then(() => (done = true));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.token()).toBeNull();
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(REVOKE_TIMEOUT_MS);
+      await out;
+      expect(done).toBe(true);
+      expect(aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a replaced token is revoked within the same bound, and the new sign-in has finished by then', async () => {
+    vi.useFakeTimers();
+    try {
+      let token: string | null = 'old-tok';
+      const t = setup({
+        readToken: () => token,
+        writeToken: async (v: string) => void (token = v),
+        fetch: ((input: RequestInfo | URL) =>
+          new URL(String(input)).pathname === '/app/token'
+            ? Promise.resolve(Response.json({ token: 'new-tok', email: 'a@b.test' }))
+            : new Promise<Response>(() => undefined)) as unknown as typeof fetch,
+      });
+      await t.svc.startSignIn();
+      const pasted = t.svc.acceptPastedCode(CODE);
+      await vi.advanceTimersByTimeAsync(REVOKE_TIMEOUT_MS + 1);
+      expect(await pasted).toEqual({ ok: true });
+      expect(token).toBe('new-tok');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

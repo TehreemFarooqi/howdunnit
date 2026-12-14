@@ -1,3 +1,5 @@
+import type { SetupAccountStatus } from '../settings/account-flow';
+
 export type SetupStep = 1 | 2;
 
 interface AdvanceState {
@@ -6,7 +8,7 @@ interface AdvanceState {
   /** A non-empty model is stored in the settings (a provider's default counts). Typing one and clearing it again leaves this false. */
   modelStored: boolean;
   /** Set while the Howdunnit account is the provider shown: there is no test or model to wait for, only an active account that answers use. */
-  account?: { status: 'signed-out' | 'pending' | 'stopped' | 'active'; inUse: boolean } | null;
+  account?: { status: SetupAccountStatus; inUse: boolean } | null;
 }
 
 /**
@@ -34,7 +36,9 @@ const ACCOUNT_HINTS = {
   pending: 'Your account is not open yet.',
   stopped: 'Your account has been stopped.',
   active: 'Choose Use Howdunnit account for answers to continue.',
-} as const;
+  unavailable: 'Your account cannot be used right now. Try again later.',
+  unreadable: 'The account could not be read. Press Try again to continue.',
+} as const satisfies Record<SetupAccountStatus, string>;
 
 /** Why Next is disabled on step 1, or null when it is enabled. */
 export function nextHint(s: AdvanceState): string | null {

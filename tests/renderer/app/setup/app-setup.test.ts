@@ -1,6 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import type { SetupAccountStatus } from '../../../../src/renderer/app/settings/account-flow';
 import { KeyField } from '../../../../src/renderer/app/fields/KeyField';
 import { Setup } from '../../../../src/renderer/app/setup/Setup';
 import { LlmSection, VerifyResultView } from '../../../../src/renderer/app/fields/LlmSection';
@@ -205,7 +206,7 @@ describe('setup fixes', () => {
 
 describe('setup step 1 with the Howdunnit account', () => {
   const base = { verifyOk: false, modelStored: false };
-  const acct = (status: 'signed-out' | 'pending' | 'stopped' | 'active', inUse: boolean) => ({
+  const acct = (status: SetupAccountStatus, inUse: boolean) => ({
     ...base,
     account: { status, inUse },
   });
@@ -214,6 +215,8 @@ describe('setup step 1 with the Howdunnit account', () => {
     expect(canAdvance(1, acct('signed-out', false))).toBe(false);
     expect(canAdvance(1, acct('pending', false))).toBe(false);
     expect(canAdvance(1, acct('stopped', false))).toBe(false);
+    expect(canAdvance(1, acct('unavailable', true))).toBe(false);
+    expect(canAdvance(1, acct('unreadable', true))).toBe(false);
     expect(canAdvance(1, acct('active', false))).toBe(false);
     expect(canAdvance(1, acct('active', true))).toBe(true);
     expect(canAdvance(1, acct('pending', true))).toBe(false);
@@ -232,9 +235,11 @@ describe('setup step 1 with the Howdunnit account', () => {
       nextHint(acct('pending', false)),
       nextHint(acct('stopped', false)),
       nextHint(acct('active', false)),
+      nextHint(acct('unavailable', false)),
+      nextHint(acct('unreadable', false)),
     ];
     for (const h of hints) expect(h).toBeTruthy();
-    expect(new Set(hints).size).toBe(4);
+    expect(new Set(hints).size).toBe(6);
     for (const h of hints) expect(h).not.toMatch(/test/i);
     expect(nextHint(acct('active', true))).toBeNull();
   });

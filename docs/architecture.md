@@ -202,7 +202,7 @@ Providers come in three kinds: `hosted` (a cloud service at a host fixed in its 
 | Recent meeting turns, not redacted | The AI provider's small model | Each finished turn of the other side while automatic answers are on, and each press of Answer |
 | The answer rules and project notes, no speech | The AI provider, if it caches prompts | Once at meeting start |
 | PC audio, and the microphone when on | Deepgram | Only while a meeting listens |
-| Notes, questions and meeting text as above, in account mode (Store builds only) | Howdunnit's server, then Anthropic | The same moments as the rows above, when the Howdunnit account is the provider |
+| Redacted code and Claude Code and Cursor history while notes are built or caught up, and notes, questions and meeting text as above, in account mode (Store builds only) | Howdunnit's server, then Anthropic | The same moments as the rows above, when the Howdunnit account is the provider |
 | Each provider key | Only the provider it belongs to | With every request to it, including a connection test and the model list (`verify-http.ts`) |
 | Text for the local embedding model | Nowhere | It runs in the app with no network code |
 | The index, settings, keys | Nowhere | Stored on this PC; transcripts stay in memory and are dropped when the meeting ends |

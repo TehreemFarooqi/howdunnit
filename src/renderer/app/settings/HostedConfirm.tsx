@@ -76,10 +76,16 @@ export function HostedConfirm({
           Use Howdunnit account
         </h2>
         <div className="prepare-sheet__body" tabIndex={0} role="region" aria-label="Prepared projects">
-          <p id={descId} className="body-s">
-            The notes of these projects, and the questions you ask about them, will go through Howdunnit&apos;s server
-            to Anthropic.
-          </p>
+          <div id={descId}>
+            <p className="body-s">
+              The notes of these projects, and the questions you ask about them, will go through Howdunnit&apos;s server
+              to Anthropic.
+            </p>
+            <p className="body-s">
+              When project notes are built or caught up, redacted code and your Claude Code and Cursor history go the
+              same way. When you ask a question, it goes with the project notes.
+            </p>
+          </div>
           {notice && (
             <p className="body-s hd-muted" role="status">
               {notice}

@@ -1,4 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
+import { ACCOUNT_SENTENCES, AccountRefusal, accountReasonOfResponse } from '../../../shared/account-reasons';
 import { UNTRUSTED_NOTE } from '../../../shared/evidence';
 import { anthropicSpec } from '../../../shared/provider-specs/anthropic';
 import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
@@ -192,7 +193,7 @@ export function makeAnthropicVendor<Id extends string>(o: {
 
     async verify(ctx): Promise<VerifyResult> {
       // The account has no key to be missing or invalid: its token is a sign-in, and the words say so.
-      if (!o.needsApiKey && !ctx.apiKey) return { ok: false, message: 'Not signed in' };
+      if (!o.needsApiKey && !ctx.apiKey) return { ok: false, message: ACCOUNT_SENTENCES.not_signed_in };
       let target: string;
       try {
         target = url(ctx, '/models?limit=1');
@@ -207,8 +208,12 @@ export function makeAnthropicVendor<Id extends string>(o: {
         ...(o.needsApiKey
           ? {}
           : {
-              statusMessage: (status: number) =>
-                status === 401 || status === 403 ? 'Not signed in' : `HTTP ${status}`,
+              // The server's code says why it refused; a status alone does not (403 is a stopped account, a pause, a rate limit).
+              statusMessage: async (status: number, res: Response) => {
+                const reason = await accountReasonOfResponse(res);
+                if (reason) return ACCOUNT_SENTENCES[reason];
+                return status === 401 ? ACCOUNT_SENTENCES.not_signed_in : `HTTP ${status}`;
+              },
             }),
       });
     },
@@ -216,7 +221,7 @@ export function makeAnthropicVendor<Id extends string>(o: {
     async *stream(req: LlmRequest, ctx: ProviderContext): AsyncIterable<LlmEvent> {
       const baseURL = o.hostOf(ctx);
       // An account call with no token is refused here, before any client or request.
-      if (!o.needsApiKey && !ctx.apiKey) throw new Error('Not signed in.');
+      if (!o.needsApiKey && !ctx.apiKey) throw new AccountRefusal('not_signed_in');
       const client = await createAnthropicClient(ctx.apiKey ?? '', {
         baseURL,
         maxRetries: ctx.maxRetries,

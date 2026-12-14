@@ -19,14 +19,14 @@ export async function verifyByGet(o: {
   headers: Record<string, string>;
   fetch?: typeof fetch;
   hasKey: boolean;
-  statusMessage?: (status: number) => string;
+  statusMessage?: (status: number, res: Response) => string | Promise<string>;
   networkMessage?: (err: unknown) => string;
 }): Promise<VerifyResult> {
   if (!o.hasKey) return { ok: false, message: 'No API key set.' };
   try {
     const res = await (o.fetch ?? fetch)(o.url, { headers: o.headers });
     if (res.ok) return { ok: true };
-    return { ok: false, message: (o.statusMessage ?? defaultStatusMessage)(res.status) };
+    return { ok: false, message: await (o.statusMessage ?? defaultStatusMessage)(res.status, res) };
   } catch (err) {
     return { ok: false, message: (o.networkMessage ?? defaultNetworkMessage)(err) };
   }

@@ -11,10 +11,11 @@ import type {
   ToolSet,
 } from 'ai';
 import type { z } from 'zod';
+import { AccountRefusal } from '../../../shared/account-reasons';
 import type { Usage } from '../../../shared/types';
 import { ollamaUrls } from '../../../shared/provider-endpoints';
 import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
-import type { ProviderId } from '../../../shared/providers';
+import { isAccountProviderId, type ProviderId } from '../../../shared/providers';
 import { PROVIDER_HOSTS } from './hosts';
 import { noRedirectFetch } from './no-redirect-fetch';
 import type { ProviderCapabilities } from './provider';
@@ -158,6 +159,8 @@ function safeErrorMessage(err: unknown, apiKey: string): string {
 }
 
 function needKey(o: RunAgentOptions): string {
+  // The account's token is a sign-in, not a key the person types: its absence is the server's own `not_signed_in`.
+  if (!o.apiKey && isAccountProviderId(o.provider)) throw new AccountRefusal('not_signed_in');
   if (!o.apiKey) throw new Error(`An API key is required for ${o.provider}.`);
   return o.apiKey;
 }

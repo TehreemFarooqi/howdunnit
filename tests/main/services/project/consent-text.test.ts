@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanProjectName,
   disclosure,
@@ -326,5 +326,32 @@ describe('account mode: where the data goes and who is billed', () => {
   it('a sheet made for anthropic does not carry over to howdunnit: the sheet fingerprint differs', () => {
     const f = (providerId: string) => providerFingerprint({ providerId, model: 'claude-sonnet-5-5' });
     expect(f('howdunnit')).not.toBe(f('anthropic'));
+  });
+});
+
+describe('the line about changing the provider is true in each build', () => {
+  afterEach(() => {
+    vi.resetModules();
+    vi.doUnmock('../../../../src/shared/flavour');
+  });
+  async function linesIn(flavour: 'github' | 'store'): Promise<string[]> {
+    vi.doMock('../../../../src/shared/flavour', () => ({
+      FLAVOUR: flavour,
+      accountAvailable: () => flavour === 'store',
+    }));
+    const m = await import('../../../../src/main/services/project/consent-text');
+    return m.disclosure({ providerId: 'anthropic', providerName: 'Anthropic (Claude)', pricing: 'known' }).lines;
+  }
+
+  it('the Store build, which has the account, says that choosing it asks first; the GitHub build, which has none, names nothing of it', async () => {
+    vi.resetModules();
+    const github = (await linesIn('github')).filter((l) => /without asking again/.test(l));
+    vi.resetModules();
+    const store = (await linesIn('store')).filter((l) => /without asking again/.test(l));
+    expect(github).toHaveLength(1);
+    expect(store).toHaveLength(1);
+    expect(github[0]).not.toMatch(/Howdunnit account/);
+    expect(store[0]).toMatch(/Howdunnit account/);
+    expect(store[0]).toMatch(/confirm/);
   });
 });

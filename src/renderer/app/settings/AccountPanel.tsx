@@ -15,6 +15,7 @@ import {
   confirmOpenCount,
   accountState,
   codeErrorSentence,
+  unavailableSentence,
   confirmUse,
   openConfirm,
   SIGNED_OUT,
@@ -46,6 +47,8 @@ export interface AccountPanelViewProps {
   onUseCode: () => void;
   onSignOut: () => void;
   onUse: () => void;
+  /** Asks for the state again. */
+  onRetry: () => void;
   /** Where focus returns when the confirmation closes. */
   useButtonRef?: React.Ref<HTMLButtonElement>;
   signOutRef?: React.Ref<HTMLButtonElement>;
@@ -71,7 +74,18 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
   if (status === null) {
     return (
       <SettingsGroup title="Howdunnit account">
-        {p.statusError ? <ErrorLine text={p.statusError} /> : <p className="body-s hd-muted">Loading the account.</p>}
+        {p.statusError ? (
+          <>
+            <ErrorLine text={p.statusError} />
+            <div className="field">
+              <button className="hd-btn hd-btn--secondary hd-btn--sm" disabled={p.busy} onClick={p.onRetry}>
+                Try again
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="body-s hd-muted">Loading the account.</p>
+        )}
       </SettingsGroup>
     );
   }
@@ -123,6 +137,33 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
             </button>
           </div>
           <ErrorLine id={codeErrorId} text={p.codeError} />
+        </div>
+        <ErrorLine text={p.actionError} />
+      </SettingsGroup>
+    );
+  }
+
+  // A session is stored but its state could not be read (a pause, a refusal, no network): Sign out stays, so nobody is stuck with it.
+  if (status.unavailable !== undefined) {
+    return (
+      <SettingsGroup title="Howdunnit account">
+        <p className="body-s hd-muted" role="status">
+          {unavailableSentence(status.unavailable)}
+        </p>
+        <div className="field">
+          <div className="row">
+            <button className="hd-btn hd-btn--secondary hd-btn--sm" disabled={p.busy} onClick={p.onRetry}>
+              Try again
+            </button>
+            <button
+              ref={p.signOutRef}
+              className="hd-btn hd-btn--secondary hd-btn--sm"
+              disabled={p.busy}
+              onClick={p.onSignOut}
+            >
+              Sign out
+            </button>
+          </div>
         </div>
         <ErrorLine text={p.actionError} />
       </SettingsGroup>
@@ -328,6 +369,7 @@ export function AccountPanel({
         onUseCode={() => void useCode()}
         onSignOut={() => void act(() => window.howdunnit.accountSignOut().then(() => refresh()))}
         onUse={() => void openUse()}
+        onRetry={() => void act(() => refresh())}
         useButtonRef={useButton}
         signOutRef={signOutButton}
         signInRef={signInButton}

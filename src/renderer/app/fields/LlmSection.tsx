@@ -10,6 +10,7 @@ import { Success } from '../../common/Success';
 import type { SettingsProps } from '../useSettings';
 import { SettingsGroup } from '../settings/controls';
 import { AccountPanel } from '../settings/AccountPanel';
+import { setupAccountStatus, type SetupAccountStatus } from '../settings/account-flow';
 import { CommitInput } from './CommitInput';
 import { KeyField } from './KeyField';
 import { modelHint, ProviderNotice, providerNoticeShown, providerSelectHandler } from './provider-change';
@@ -71,7 +72,7 @@ export function LlmSection({
   /** Settings: say in one line, when the provider, its address or its key is about to change, that prepared projects follow it. */
   providerNotice?: boolean;
   /** First-run setup: told what the account looks like while it is the provider shown (null otherwise), since it has no test to wait for. */
-  onAccount?: (a: { status: 'signed-out' | 'pending' | 'stopped' | 'active' } | null) => void;
+  onAccount?: (a: { status: SetupAccountStatus } | null) => void;
 }): React.JSX.Element {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [keyStatus, setKeyStatus] = useState<Record<string, boolean>>({});
@@ -127,7 +128,7 @@ export function LlmSection({
   useEffect(() => {
     if (!onAccount) return;
     const s = accountStatus;
-    onAccount(accountShown ? { status: s?.signedIn ? s.status : 'signed-out' } : null);
+    onAccount(accountShown ? { status: setupAccountStatus(s) } : null);
   }, [accountShown, accountStatus]);
 
   useEffect(() => {

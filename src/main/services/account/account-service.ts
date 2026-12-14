@@ -1,9 +1,14 @@
 import { z } from 'zod';
 import { newSignIn, type PendingSignIn } from './pkce';
+import { accountReasonOfResponse } from '../../../shared/account-reasons';
 import type { AccountResult, AccountStatus } from '../../../shared/types';
 import { normalisePastedCode, parseHandBack } from './hand-back';
 
 export const SIGN_IN_WINDOW_MS = 5 * 60_000;
+/** How long a revoke waits for the server. It is best effort: the local sign-out never waits for it. */
+export const REVOKE_TIMEOUT_MS = 5_000;
+/** The longest session token the server takes in `x-api-key` (the server's `session.ts`); a longer one would be refused on every request. */
+export const TOKEN_MAX = 256;
 
 export interface AccountDeps {
   openExternal(url: string): Promise<void>;
@@ -23,7 +28,7 @@ const accountBody = z.object({
   allowanceUsedMicros: z.number().int().nonnegative(),
   allowanceMicros: z.number().int().nonnegative(),
 });
-const tokenBody = z.object({ token: z.string().min(1).max(512) });
+const tokenBody = z.object({ token: z.string().min(1).max(TOKEN_MAX) });
 
 export type { AccountResult, AccountStatus };
 
@@ -82,7 +87,11 @@ export class AccountService {
   async acceptPastedCode(text: string): Promise<AccountResult> {
     if (this.deps.meetingActive()) return { ok: false, reason: 'meeting-running' };
     const p = this.livePending();
-    if (!p) return { ok: false, reason: this.pending ? 'expired' : 'no-sign-in' };
+    if (!p)
+      return {
+        ok: false,
+        reason: this.pending ? (this.expired(this.pending) ? 'expired' : 'code-refused') : 'no-sign-in',
+      };
     const code = normalisePastedCode(text);
     if (!code) return { ok: false, reason: 'bad-code' };
     try {
@@ -116,9 +125,10 @@ export class AccountService {
   }
 
   /**
-   * Signed out on no token or a 401; any other failure, or a body that is not the server's, throws (the caller shows an error).
-   * A reply for a token that is no longer the stored one (sign-out or a new sign-in landed meanwhile) is not reported: the current
-   * state is asked for once more.
+   * Signed out on no token or a 401. A stored session whose state cannot be read is still a session: the answer says why (`unavailable`),
+   * with the server's code when it refused the read (a pause answers 403 hosted_paused) and `unreadable` for anything else, so the
+   * caller can keep Sign out in reach. A reply for a token that is no longer the stored one (sign-out or a new sign-in landed meanwhile)
+   * is not reported: the current state is asked for once more.
    */
   async status(): Promise<AccountStatus> {
     return this.statusFor(true);
@@ -127,12 +137,17 @@ export class AccountService {
   private async statusFor(mayRetry: boolean): Promise<AccountStatus> {
     const token = this.deps.readToken();
     if (!token) return { signedIn: false };
-    const res = await this.deps.fetch(new URL('/app/account', this.deps.host()), {
-      headers: { 'x-api-key': token },
-      redirect: 'error',
-    });
+    let res: Response | null;
+    try {
+      res = await this.deps.fetch(new URL('/app/account', this.deps.host()), {
+        headers: { 'x-api-key': token },
+        redirect: 'error',
+      });
+    } catch {
+      res = null; // no network, or a redirect: nothing of the error is kept
+    }
     if (this.deps.readToken() !== token) return mayRetry ? this.statusFor(false) : { signedIn: false };
-    if (res.status === 401) {
+    if (res?.status === 401) {
       // The server no longer knows this token. It is cleared only if it is still the one that was sent: a newer sign-in keeps its own.
       await this.serial(async () => {
         if (this.deps.readToken() !== token) return;
@@ -144,16 +159,25 @@ export class AccountService {
       });
       return { signedIn: false };
     }
-    if (!res.ok) throw new Error(`account status ${res.status}`);
-    const parsed = accountBody.safeParse(await readJson(res));
-    if (!parsed.success) throw new Error('account status reply was not understood');
-    return { signedIn: true, ...parsed.data };
+    if (!res) return { signedIn: true, unavailable: 'unreadable' };
+    if (!res.ok) return { signedIn: true, unavailable: (await accountReasonOfResponse(res)) ?? 'unreadable' };
+    let json: unknown;
+    try {
+      json = await readJson(res);
+    } catch {
+      return { signedIn: true, unavailable: 'unreadable' };
+    }
+    const parsed = accountBody.safeParse(json);
+    return parsed.success ? { signedIn: true, ...parsed.data } : { signedIn: true, unavailable: 'unreadable' };
+  }
+
+  private expired(p: PendingSignIn): boolean {
+    return this.deps.now() - p.startedAt > SIGN_IN_WINDOW_MS;
   }
 
   private livePending(): PendingSignIn | null {
     const p = this.pending;
-    if (!p || p.used || this.deps.now() - p.startedAt > SIGN_IN_WINDOW_MS) return null;
-    return p;
+    return !p || p.used || this.expired(p) ? null : p;
   }
 
   private async redeem(code: string, p: PendingSignIn): Promise<void> {
@@ -165,6 +189,9 @@ export class AccountService {
       body: JSON.stringify({ code, verifier: p.verifier }),
       redirect: 'error',
     });
+    // The server refuses a code it cannot redeem (unknown, used, expired, wrong verifier) with a 400: that is the code's fault, where a
+    // network failure or a 5xx is the server's. The sign-in was spent either way.
+    if (res.status === 400) throw new Discarded('code-refused');
     if (!res.ok) throw new Error(`token ${res.status}`);
     const parsed = tokenBody.safeParse(await readJson(res));
     if (!parsed.success) throw new Error('token reply was not understood');
@@ -199,13 +226,32 @@ export class AccountService {
     return run;
   }
 
+  /** Asks the server to end the session. Best effort, and bounded: a server that does not answer is given up on after `REVOKE_TIMEOUT_MS`. */
   private async revoke(token: string): Promise<void> {
-    await this.deps
-      .fetch(new URL('/app/sign-out', this.deps.host()), {
-        method: 'POST',
-        headers: { 'x-api-key': token },
-        redirect: 'error',
-      })
-      .catch(() => undefined);
+    const stop = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const gaveUp = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        stop.abort();
+        resolve();
+      }, REVOKE_TIMEOUT_MS);
+    });
+    const asked = (async () => {
+      try {
+        await this.deps.fetch(new URL('/app/sign-out', this.deps.host()), {
+          method: 'POST',
+          headers: { 'x-api-key': token },
+          redirect: 'error',
+          signal: stop.signal,
+        });
+      } catch {
+        // Best effort: the session on this PC is already gone.
+      }
+    })();
+    try {
+      await Promise.race([asked, gaveUp]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }

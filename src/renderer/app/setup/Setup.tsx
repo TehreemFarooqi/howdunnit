@@ -5,6 +5,7 @@ import type { SettingsProps } from '../useSettings';
 import { LlmSection } from '../fields/LlmSection';
 import { SttSection } from '../fields/SttSection';
 import { useSttName } from '../fields/use-stt-name';
+import type { SetupAccountStatus } from '../settings/account-flow';
 import { canAdvance, canSkip, finishHint, nextHint, previousStep, type SetupStep } from './setup-steps';
 
 const STEPS: { n: SetupStep; label: string }[] = [
@@ -27,7 +28,7 @@ export function Setup({
 }: SettingsProps & { onFinished: () => void; initialStep?: SetupStep; saveError?: string | null }): React.JSX.Element {
   const [step, setStep] = useState<SetupStep>(initialStep);
   const [llmVerify, setLlmVerify] = useState<VerifyResult | null>(null);
-  const [account, setAccount] = useState<{ status: 'signed-out' | 'pending' | 'stopped' | 'active' } | null>(null);
+  const [account, setAccount] = useState<{ status: SetupAccountStatus } | null>(null);
   const [sttVerify, setSttVerify] = useState<VerifyResult | null>(null);
   const sttName = useSttName(settings.stt.provider);
 

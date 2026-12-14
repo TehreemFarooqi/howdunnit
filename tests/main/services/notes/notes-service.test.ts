@@ -24,6 +24,7 @@ import {
   markHistoryMined,
 } from '../../../helpers/notes-service';
 import { MEETING_RUNNING, PREPARE_FIRST } from '../../../../src/main/services/project/consent-text';
+import { ACCOUNT_SENTENCES } from '../../../../src/shared/account-reasons';
 
 describe('the project notes can be used (the one rule: agreement on and a page written)', () => {
   const putPage = (): void => {
@@ -94,6 +95,26 @@ describe('status says when no answers key is usable', () => {
       keyProvider: 'Anthropic (Claude)',
       blocked: expect.stringContaining('Anthropic (Claude)'),
     });
+  });
+
+  it('the account provider with no token stored: the flag asks for a sign-in, with the not-signed-in sentence, and Build, Catch up and the meeting are blocked up front', async () => {
+    const { svc, state } = setup({
+      hasKey: () => state.key !== null,
+      llm: () => ({ provider: 'howdunnit', model: MODEL, apiKey: state.key, pricing: 'known' }),
+    });
+    state.provider = 'howdunnit';
+    state.key = null;
+    // The account needs no key, so the notes model call is built (it is the token that is missing).
+    expect(svc.status('p1')).toMatchObject({
+      needsKey: true,
+      needs: 'sign-in',
+      blocked: ACCOUNT_SENTENCES.not_signed_in,
+    });
+    expect(svc.llmGap()).toEqual({ needs: 'sign-in', sentence: ACCOUNT_SENTENCES.not_signed_in });
+    svc.grantConsent('p1');
+    await expect(svc.build('p1')).rejects.toThrow(ACCOUNT_SENTENCES.not_signed_in);
+    state.key = 'session-token';
+    expect(svc.status('p1')).toMatchObject({ needsKey: false, needs: null, blocked: null });
   });
 
   it('a usable provider needs nothing', () => {

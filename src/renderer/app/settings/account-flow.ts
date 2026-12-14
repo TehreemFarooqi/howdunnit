@@ -1,4 +1,5 @@
-import type { AccountResult, AccountStatus, AccountUseResult } from '../../../shared/types';
+import { ACCOUNT_SENTENCES } from '../../../shared/account-reasons';
+import type { AccountResult, AccountStatus, AccountUnavailable, AccountUseResult } from '../../../shared/types';
 import { cleanIpcError } from '../../common/format';
 import { cycleIndex } from '../home/prepare-flow';
 
@@ -10,6 +11,7 @@ type Refused = Extract<AccountResult, { ok: false }>['reason'];
 /** What a refused code says. Each names only controls the panel has: Sign in, the Paste code field and Use code. */
 export const CODE_ERRORS: Record<Refused, string> = {
   'bad-code': 'That code was not accepted. Copy it again from the browser page and paste it here.',
+  'code-refused': 'The server did not accept that code. Press Sign in to start again.',
   'no-sign-in': 'Press Sign in first, then paste the code from the browser page.',
   expired: 'This sign-in ran out of time. Press Sign in to start again.',
   server: 'Howdunnit could not be reached. Try again in a moment.',
@@ -24,8 +26,35 @@ export function codeErrorSentence(reason: string): string {
   return (CODE_ERRORS as Record<string, string>)[reason] ?? CODE_ERROR_FALLBACK;
 }
 
+/** The sentence for a stored session whose state could not be read: the server's own for a code it sent, and one for any other failure. */
+export const UNREADABLE_SENTENCE =
+  'The state of your account could not be read. Check your connection, then press Try again.';
+
+export function unavailableSentence(why: AccountUnavailable): string {
+  return why === 'unreadable' ? UNREADABLE_SENTENCE : ACCOUNT_SENTENCES[why];
+}
+
+/** What first-run setup knows of the account, for what Next waits on. A state still loading counts as signed out. */
+export type SetupAccountStatus = 'signed-out' | 'pending' | 'stopped' | 'active' | 'unavailable' | 'unreadable';
+
+export function setupAccountStatus(s: AccountStatus | null): SetupAccountStatus {
+  if (!s || !s.signedIn) return 'signed-out';
+  switch (s.unavailable) {
+    case undefined:
+      return s.status;
+    case 'unreadable':
+      return 'unreadable';
+    case 'account_pending':
+      return 'pending';
+    case 'account_stopped':
+      return 'stopped';
+    default:
+      return 'unavailable';
+  }
+}
+
 /** What the signed-in line says about the account's state, and whether answers may be switched to it now. */
-export function accountState(status: Extract<AccountStatus, { signedIn: true }>['status']): {
+export function accountState(status: Extract<AccountStatus, { email: string }>['status']): {
   line: string;
   canUse: boolean;
   /** Why the switch is greyed out; null when it is not. */
