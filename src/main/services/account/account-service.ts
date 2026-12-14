@@ -17,12 +17,12 @@ export interface AccountDeps {
 }
 
 const accountBody = z.object({
-  email: z.string(),
+  email: z.string().min(1).max(320),
   status: z.enum(['pending', 'active', 'stopped']),
-  allowanceUsedMicros: z.number(),
-  allowanceMicros: z.number(),
+  allowanceUsedMicros: z.number().int().nonnegative(),
+  allowanceMicros: z.number().int().nonnegative(),
 });
-const tokenBody = z.object({ token: z.string().min(1) });
+const tokenBody = z.object({ token: z.string().min(1).max(512) });
 
 export type AccountStatus =
   | { signedIn: false }
@@ -44,6 +44,15 @@ type Refused = Extract<AccountResult, { ok: false }>['reason'];
 class Discarded extends Error {
   constructor(readonly reason: Refused) {
     super(reason);
+  }
+}
+
+/** A reply body as JSON; a body that is not JSON throws a constant message, never a piece of the body. */
+async function readJson(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch {
+    throw new Error('account reply was not JSON');
   }
 }
 
@@ -95,28 +104,43 @@ export class AccountService {
    * afterwards, outside the lock, so a slow server never holds up or undoes what happens next.
    */
   async signOut(): Promise<void> {
-    const old = await this.serial(async () => {
-      this.generation += 1;
-      this.pending = null;
-      const token = this.deps.readToken();
-      await this.deps.clearToken();
-      this.deps.onChange();
-      return token;
-    });
-    if (old) await this.revoke(old);
+    const held: { token: string | null } = { token: null };
+    try {
+      await this.serial(async () => {
+        this.generation += 1;
+        this.pending = null;
+        held.token = this.deps.readToken();
+        try {
+          await this.deps.clearToken();
+        } finally {
+          this.deps.onChange(); // pages learn the state even when the delete failed
+        }
+      });
+    } finally {
+      if (held.token) await this.revoke(held.token);
+    }
   }
 
-  /** Signed out on no token or a 401; any other failure, or a body that is not the server's, throws (the caller shows an error). */
+  /**
+   * Signed out on no token or a 401; any other failure, or a body that is not the server's, throws (the caller shows an error).
+   * A reply for a token that is no longer the stored one (sign-out or a new sign-in landed meanwhile) is not reported: the current
+   * state is asked for once more.
+   */
   async status(): Promise<AccountStatus> {
+    return this.statusFor(true);
+  }
+
+  private async statusFor(mayRetry: boolean): Promise<AccountStatus> {
     const token = this.deps.readToken();
     if (!token) return { signedIn: false };
     const res = await this.deps.fetch(new URL('/app/account', this.deps.host()), {
       headers: { 'x-api-key': token },
       redirect: 'error',
     });
+    if (this.deps.readToken() !== token) return mayRetry ? this.statusFor(false) : { signedIn: false };
     if (res.status === 401) return { signedIn: false };
     if (!res.ok) throw new Error(`account status ${res.status}`);
-    const parsed = accountBody.safeParse(await res.json());
+    const parsed = accountBody.safeParse(await readJson(res));
     if (!parsed.success) throw new Error('account status reply was not understood');
     return { signedIn: true, ...parsed.data };
   }
@@ -137,26 +161,30 @@ export class AccountService {
       redirect: 'error',
     });
     if (!res.ok) throw new Error(`token ${res.status}`);
-    const parsed = tokenBody.safeParse(await res.json());
+    const parsed = tokenBody.safeParse(await readJson(res));
     if (!parsed.success) throw new Error('token reply was not understood');
     const { token } = parsed.data;
     // Checked inside the lock, after the await: sign-out, a newer sign-in or a meeting may have happened while the server answered.
-    const late = await this.serial(async (): Promise<Refused | null> => {
+    const outcome = await this.serial(async (): Promise<{ late: Refused | null; replaced: string | null }> => {
       const why: Refused | null =
         generation !== this.generation || this.pending !== p
           ? 'superseded'
           : this.deps.meetingActive()
             ? 'meeting-running'
             : null;
-      if (why) return why;
+      if (why) return { late: why, replaced: null };
+      const replaced = this.deps.readToken();
       await this.deps.writeToken(token);
+      this.pending = null; // a finished sign-in leaves nothing to redeem
       this.deps.onChange();
-      return null;
+      return { late: null, replaced };
     });
-    if (late) {
+    if (outcome.late) {
       await this.revoke(token);
-      throw new Discarded(late);
+      throw new Discarded(outcome.late);
     }
+    // Signing in while signed in: the old session ends on the server too, after the lock, as sign-out does.
+    if (outcome.replaced && outcome.replaced !== token) await this.revoke(outcome.replaced);
   }
 
   /** Runs account mutations one at a time, in call order; a failure does not block the next. */

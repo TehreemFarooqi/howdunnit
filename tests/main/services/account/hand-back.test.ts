@@ -18,8 +18,31 @@ describe('the sign-in hand-back link', () => {
     `howdunnit://signed-in?code=${code}&state=${state}#x`,
     `howdunnit://user@signed-in?code=${code}&state=${state}`,
     'not a url',
-  ])('drops %s', (link) => {
+    `howdunnit://SIGNED-IN?code=${code}&state=${state}`,
+    `howdunnit:signed-in?code=${code}&state=${state}`,
+    `howdunnit://signed-in?code=${code}&code=${code}&state=${state}`,
+    `howdunnit://signed-in?code=${code}&state=${state}&state=${state}`,
+    `howdunnit://signed-in?code=&state=${state}`,
+    `howdunnit://signed-in?code=${code.slice(0, 31)}+&state=${state}`,
+    `howdunnit://signed-in:80?code=${code}&state=${state}`,
+    `howdunnit://signed-in\\?code=${code}&state=${state}`,
+    `howdunnit://signed-in?code=${code}&state=${state}\n`,
+    `howdunnit://signed-in?code=${code}&sta\tte=${state}`,
+    `howdunnit://signed-in?code=${code}\u0000&state=${state}`,
+    `howdunnit://signed-in?code=${code}&state=${state}\u007f`,
+    `howdunnit://signed-in?code=${code}&state=${state}&${'a'.repeat(512)}`,
+  ])('drops %j', (link) => {
     expect(parseHandBack(link)).toBeNull();
+  });
+});
+
+describe('spellings the URL parser normalises', () => {
+  it('accepts an upper-case scheme, which is the same scheme', () => {
+    expect(parseHandBack(`HOWDUNNIT://signed-in?code=${code}&state=${state}`)).toEqual({ code, state });
+  });
+  it('accepts a percent-encoded value only as the value it decodes to', () => {
+    expect(parseHandBack(`howdunnit://signed-in?code=%41${code.slice(1)}&state=${state}`)).toEqual({ code, state });
+    expect(parseHandBack(`howdunnit://signed-in?code=${code}&state=%2F${state.slice(3)}`)).toBeNull();
   });
 });
 

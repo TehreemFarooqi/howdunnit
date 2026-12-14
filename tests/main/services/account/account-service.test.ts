@@ -3,6 +3,11 @@ import { AccountService, SIGN_IN_WINDOW_MS } from '../../../../src/main/services
 
 const CODE = 'B'.repeat(32);
 
+const revokedWith = (calls: Request[], tok: string) =>
+  calls.some(
+    (c) => c.method === 'POST' && new URL(c.url).pathname === '/app/sign-out' && c.headers.get('x-api-key') === tok,
+  );
+
 function setup(over: Partial<ConstructorParameters<typeof AccountService>[0]> = {}) {
   let now = 1_000_000;
   let token: string | null = null;
@@ -227,6 +232,7 @@ describe('sign-in races', () => {
     slow.release();
     expect(await done).toEqual({ ok: false, reason: 'superseded' });
     expect(t.token()).toBeNull();
+    expect(revokedWith(slow.calls, 'late-tok')).toBe(true);
   });
 
   it('a redemption that finishes once a meeting has started stores nothing', async () => {
@@ -239,6 +245,7 @@ describe('sign-in races', () => {
     slow.release();
     expect(await done).toEqual({ ok: false, reason: 'meeting-running' });
     expect(t.token()).toBeNull();
+    expect(revokedWith(slow.calls, 'late-tok')).toBe(true);
   });
 
   it('during a meeting a link is dropped and a pasted code refused, both without a network call', async () => {
@@ -251,5 +258,137 @@ describe('sign-in races', () => {
     expect(t.calls).toHaveLength(0);
     meeting = false;
     expect(await t.svc.acceptPastedCode(CODE)).toEqual({ ok: true }); // the pending sign-in survived the meeting
+  });
+});
+
+describe('request shapes', () => {
+  it('pins the redeem, status and revoke requests', async () => {
+    const t = setup();
+    await t.svc.startSignIn();
+    await t.svc.acceptPastedCode(CODE);
+    await t.svc.status();
+    await t.svc.signOut();
+    const [redeem, status, revoke] = t.calls;
+    expect(redeem.method).toBe('POST');
+    expect(new URL(redeem.url).origin + new URL(redeem.url).pathname).toBe('https://api.howdunnit.com/app/token');
+    expect(redeem.headers.get('content-type')).toBe('application/json');
+    expect(redeem.headers.get('x-api-key')).toBeNull();
+    expect(status.method).toBe('GET');
+    expect(new URL(status.url).origin + new URL(status.url).pathname).toBe('https://api.howdunnit.com/app/account');
+    expect(status.headers.get('x-api-key')).toBe('session-tok');
+    expect(revoke.method).toBe('POST');
+    expect(new URL(revoke.url).origin + new URL(revoke.url).pathname).toBe('https://api.howdunnit.com/app/sign-out');
+    expect(revoke.headers.get('x-api-key')).toBe('session-tok');
+  });
+});
+
+describe('a second sign-in while signed in', () => {
+  it('stores the new token and revokes the old one on the server', async () => {
+    const t = setup();
+    await t.deps.writeToken('old-tok');
+    await t.svc.startSignIn();
+    expect(await t.svc.acceptPastedCode(CODE)).toEqual({ ok: true });
+    expect(t.token()).toBe('session-tok');
+    expect(revokedWith(t.calls, 'old-tok')).toBe(true);
+    expect(revokedWith(t.calls, 'session-tok')).toBe(false);
+  });
+});
+
+describe('status races', () => {
+  const body = { email: 'a@b.test', status: 'active', allowanceUsedMicros: 1, allowanceMicros: 9 };
+  function gated(replies: (tok: string) => Response) {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let first = true;
+    const calls: Request[] = [];
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const r = new Request(input, init);
+      calls.push(r);
+      if (first) {
+        first = false;
+        await gate;
+      }
+      return replies(r.headers.get('x-api-key') ?? '');
+    }) as unknown as typeof globalThis.fetch;
+    return { fetch, release, calls };
+  }
+
+  it('an old-token reply that lands after sign-out says signed out', async () => {
+    const g = gated(() => Response.json(body));
+    let token: string | null = 'old-tok';
+    const t = setup({ fetch: g.fetch, readToken: () => token, clearToken: async () => void (token = null) });
+    const pending = t.svc.status();
+    await t.svc.signOut();
+    g.release();
+    expect(await pending).toEqual({ signedIn: false });
+  });
+
+  it('an old-token 401 that lands after a new sign-in reports the new session', async () => {
+    const g = gated((tok) => (tok === 'old-tok' ? new Response(null, { status: 401 }) : Response.json(body)));
+    let token: string | null = 'old-tok';
+    const t = setup({ fetch: g.fetch, readToken: () => token });
+    const pending = t.svc.status();
+    token = 'new-tok';
+    g.release();
+    expect(await pending).toEqual({ signedIn: true, ...body });
+    expect(g.calls.map((c) => c.headers.get('x-api-key'))).toEqual(['old-tok', 'new-tok']);
+  });
+});
+
+describe('what the server may send back', () => {
+  const good = { email: 'a@b.test', status: 'active', allowanceUsedMicros: 1, allowanceMicros: 9 };
+  it.each([
+    { ...good, allowanceUsedMicros: -1 },
+    { ...good, allowanceMicros: 1.5 },
+    { ...good, email: '' },
+    { ...good, email: 'a'.repeat(321) },
+  ])('status refuses %j', async (bad) => {
+    const t = setup({ readToken: () => 'tok', fetch: (async () => Response.json(bad)) as unknown as typeof fetch });
+    await expect(t.svc.status()).rejects.toThrow();
+  });
+
+  it('redeem refuses an over-long token and stores nothing', async () => {
+    const t = setup({ fetch: (async () => Response.json({ token: 'x'.repeat(513) })) as unknown as typeof fetch });
+    await t.svc.startSignIn();
+    expect(await t.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'server' });
+    expect(t.token()).toBeNull();
+  });
+
+  it('a body that is not JSON throws a fixed message with no body text in it', async () => {
+    const t = setup({
+      readToken: () => 'tok',
+      fetch: (async () => new Response('SECRET-BODY-TEXT')) as unknown as typeof fetch,
+    });
+    const err = await t.svc.status().then(
+      () => null,
+      (e: Error) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect(err?.message).not.toContain('SECRET-BODY-TEXT');
+  });
+});
+
+describe('sign-in bookkeeping', () => {
+  it('a finished sign-in leaves nothing pending, a failed one stays used', async () => {
+    const t = setup();
+    await t.svc.startSignIn();
+    expect(await t.svc.acceptPastedCode(CODE)).toEqual({ ok: true });
+    expect(await t.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'no-sign-in' });
+    const f = setup({ fetch: (async () => new Response('no', { status: 400 })) as unknown as typeof fetch });
+    await f.svc.startSignIn();
+    expect(await f.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'server' });
+    expect(await f.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'expired' });
+  });
+
+  it('sign-out still tells the page and revokes the token when deleting it fails', async () => {
+    const t = setup({
+      clearToken: async () => {
+        throw new Error('disk');
+      },
+    });
+    await t.deps.writeToken('old-tok');
+    await expect(t.svc.signOut()).rejects.toThrow();
+    expect(t.deps.onChange).toHaveBeenCalled();
+    expect(revokedWith(t.calls, 'old-tok')).toBe(true);
   });
 });
