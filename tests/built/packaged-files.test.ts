@@ -9,6 +9,8 @@ const MARKERS = [
   'HOWDUNNIT_E2E_AUDIO',
   'HOWDUNNIT_E2E_PICK_FOLDER',
   'HOWDUNNIT_E2E_MAX_RETRIES',
+  'HOWDUNNIT_E2E_OPEN_EXTERNAL',
+  '__howdunnitOpenedUrls',
   'fake-model',
   'Fake (end-to-end tests)',
   'Fake speech (end-to-end tests)',

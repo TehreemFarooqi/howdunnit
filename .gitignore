@@ -1,5 +1,6 @@
 node_modules/
 out/
+out-store/
 dist/
 release/
 .env

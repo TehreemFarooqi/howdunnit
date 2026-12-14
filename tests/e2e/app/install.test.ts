@@ -15,6 +15,22 @@ describe('install (the end-to-end test build)', () => {
     expect(run({ HOWDUNNIT_E2E_CURSOR_DIR: 'C:\\cursor-fixture' }).overrides.cursorDir).toBe('C:\\cursor-fixture');
   });
 
+  it('stands in for the system browser only with HOWDUNNIT_E2E_OPEN_EXTERNAL=capture, and records the addresses it was given', async () => {
+    const g = globalThis as { __howdunnitOpenedUrls?: string[] };
+    delete g.__howdunnitOpenedUrls;
+    for (const v of [undefined, '', '1', 'true']) {
+      expect(
+        run(v === undefined ? {} : { HOWDUNNIT_E2E_OPEN_EXTERNAL: v }).overrides.openExternal,
+        String(v),
+      ).toBeUndefined();
+      expect(g.__howdunnitOpenedUrls).toBeUndefined();
+    }
+    const { overrides } = run({ HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture' });
+    await overrides.openExternal!('http://127.0.0.1:1/app/sign-in?challenge=c');
+    expect(g.__howdunnitOpenedUrls).toEqual(['http://127.0.0.1:1/app/sign-in?challenge=c']);
+    delete g.__howdunnitOpenedUrls;
+  });
+
   it('reads a whole number of retries from 0 to 5 and ignores anything else', () => {
     expect(run().overrides.maxRetries).toBeUndefined();
     expect(run({ HOWDUNNIT_E2E_MAX_RETRIES: '0' }).overrides.maxRetries).toBe(0);

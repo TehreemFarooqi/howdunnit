@@ -35,7 +35,7 @@ npm run build
 npm run test:built
 ```
 
-Run `npm run test:e2e` (after `npm run build`) when your change touches an app flow, and `npm run check:licenses` when dependencies change. CI runs all of these on x64, and the tests, the build and the arm64 installer on a Windows 11 Arm runner.
+Run `npm run test:e2e` (after `npm run build`) when your change touches an app flow (it first builds the Store flavour into `out-store/`, beside `out/`, for the account tests, and fails if that build wrote into `out/`), and `npm run check:licenses` when dependencies change. CI runs all of these on x64, and the tests, the build and the arm64 installer on a Windows 11 Arm runner.
 
 Keep the pull request focused and say how you verified it. Test fixtures are synthetic. Keep keys, transcripts and private project data out of commits and reports. Ask in an issue before adding a dependency or a provider integration. Packages whose output ships or whose API we call directly (the AI SDK, the tokenizer, onnxruntime, tree-sitter) are pinned to exact versions; the rest take compatible updates (`^`).
 

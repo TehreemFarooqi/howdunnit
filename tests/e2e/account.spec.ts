@@ -1,0 +1,198 @@
+// The Howdunnit account, on the built app. The Store flavour is a build of its own (out-store/, made by global-setup.ts) pointed at a fake
+// account server on 127.0.0.1: sign in through the pasted-code path, switch answers to the account through the confirmation, and get one
+// typed answer. The GitHub flavour (out/) shows no account and answers on a keyed provider with the server stopped.
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { createFixtureProject } from '../helpers/fixture-project';
+import { tempDir } from '../helpers/temp';
+import { startFakeAccountServer, type FakeAccountServer } from './app/fake-account-server';
+import { built, indexFixture, launchApp, mainPage, removeTempDir, showAsk, storeMain, storeDummyKey } from './helpers';
+
+test.describe('Howdunnit account', () => {
+  test.skip(!built && !process.env.CI, 'run `npm run build` first');
+  test.beforeAll(() => {
+    if (!built && process.env.CI) throw new Error('out/main/index.js is missing: run `npm run build` before test:e2e');
+  });
+
+  /** The page a sign-in opened in the system browser, as the test build recorded it instead of opening it. */
+  async function openedSignIn(app: ElectronApplication): Promise<URL> {
+    await expect
+      .poll(() =>
+        app.evaluate(() => (globalThis as { __howdunnitOpenedUrls?: string[] }).__howdunnitOpenedUrls?.length),
+      )
+      .toBe(1);
+    const [opened] = await app.evaluate(
+      () => (globalThis as { __howdunnitOpenedUrls?: string[] }).__howdunnitOpenedUrls!,
+    );
+    return new URL(opened!);
+  }
+
+  const inDialog = (page: Page): Promise<boolean> =>
+    page.evaluate(() => !!document.activeElement?.closest('[data-testid="hosted-confirm"]'));
+  const focusedName = (page: Page): Promise<string> =>
+    page.evaluate(() => (document.activeElement as HTMLElement | null)?.textContent?.trim() ?? '');
+
+  test('Store flavour: sign in with a pasted code, switch answers to the account, get one answer', async () => {
+    test.setTimeout(180_000);
+    const server: FakeAccountServer = await startFakeAccountServer();
+    const base = tempDir('howdunnit-account-');
+    const fx = createFixtureProject(join(base, 'fixture'));
+    const userData = join(base, 'userData');
+    mkdirSync(userData, { recursive: true });
+    const app = await launchApp(
+      userData,
+      {
+        HOWDUNNIT_E2E: '1',
+        HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture',
+        HOWDUNNIT_E2E_PICK_FOLDER: fx.project,
+        HOWDUNNIT_SERVER_URL: server.url,
+        CLAUDE_CONFIG_DIR: fx.claudeDir,
+      },
+      storeMain,
+    );
+    let challenge = '';
+    try {
+      const main = await mainPage(app);
+      await indexFixture(main); // the fake provider reads the project: the account takes over once it is signed in
+
+      await test.step('Settings lists the account; Sign in opens the sign-in page with a challenge', async () => {
+        await main.getByTestId('open-settings').click();
+        await expect(main.getByTestId('settings-view')).toBeVisible();
+        await main.getByTestId('llm-provider').selectOption({ label: 'Howdunnit account' });
+        await expect(main.getByRole('button', { name: 'Sign in' })).toBeVisible();
+        await main.getByRole('button', { name: 'Sign in' }).click();
+        const url = await openedSignIn(app);
+        expect(`${url.origin}${url.pathname}`).toBe(`${server.url}/app/sign-in`);
+        expect([...url.searchParams.keys()].sort()).toEqual(['challenge', 'state']);
+        challenge = url.searchParams.get('challenge')!;
+      });
+
+      await test.step('a code minted for that challenge, pasted, signs in', async () => {
+        await main.getByLabel('Paste code').fill(server.mintCode(challenge));
+        await main.getByRole('button', { name: 'Use code' }).click();
+        await expect(main.getByText(server.email)).toBeVisible({ timeout: 30_000 });
+        await expect(main.getByText('Account: Active')).toBeVisible();
+        const [redeem] = server.to('/app/token');
+        const sent = JSON.parse(redeem!.body) as Record<string, string>;
+        expect(Object.keys(sent).sort()).toEqual(['code', 'verifier']); // exactly these two, nothing else leaves
+        expect(createHash('sha256').update(sent.verifier!).digest('base64url')).toBe(challenge);
+      });
+
+      await test.step('the confirmation: focus goes in and stays in, Escape closes it and gives focus back to its opener', async () => {
+        const use = main.getByRole('button', { name: 'Use Howdunnit account for answers' });
+        await use.click();
+        const dialog = main.getByRole('dialog', { name: 'Use Howdunnit account' });
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByText('howdunnit billing sample')).toBeVisible(); // the prepared project it names
+        expect(await inDialog(main)).toBe(true);
+        for (let i = 0; i < 6; i++) {
+          await main.keyboard.press('Tab');
+          expect(await inDialog(main), `after Tab ${i + 1}`).toBe(true);
+        }
+        await main.keyboard.press('Shift+Tab');
+        expect(await inDialog(main)).toBe(true);
+        await main.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+        await expect(use).toBeFocused();
+        expect((await main.evaluate(() => window.howdunnit.settingsGet())).llm.provider).toBe('fake'); // cancelling changed nothing
+      });
+
+      await test.step('confirming switches answers to the account and puts focus on Sign out', async () => {
+        await main.getByRole('button', { name: 'Use Howdunnit account for answers' }).click();
+        const dialog = main.getByRole('dialog', { name: 'Use Howdunnit account' });
+        await dialog.getByRole('button', { name: 'Use Howdunnit account' }).click();
+        await expect(dialog).toHaveCount(0);
+        await expect(main.getByText('Answers use this account.')).toBeVisible();
+        await expect.poll(() => focusedName(main)).toBe('Sign out');
+        expect((await main.evaluate(() => window.howdunnit.settingsGet())).llm.provider).toBe('howdunnit');
+      });
+
+      await test.step('one typed question is answered through the server, with a source', async () => {
+        await main.getByTestId('go-home').click();
+        await showAsk(main);
+        await main.getByTestId('ask-input').fill('Where do we claim jobs from the queue?');
+        await main.getByTestId('ask-submit').click();
+        await expect(main.getByTestId('answer-text')).toContainText('Answer through the account server.', {
+          timeout: 30_000,
+        });
+        await expect(main.getByTestId('source-file').first()).toHaveText(/^src\//);
+      });
+
+      await test.step('what the app sent: the issued token on every call to the server, and nothing elsewhere', async () => {
+        const calls = server.to('/v1/messages');
+        expect(calls.length).toBeGreaterThanOrEqual(1);
+        for (const r of [...calls, ...server.to('/app/account')])
+          expect(r.apiKey, `${r.method} ${r.path}`).toBe(server.token);
+        // The fake records every request it gets. The answer on screen is its own fixed text, so the provider call went to it and to no other
+        // host. The limit: a request that went somewhere else would not show here, as the main process's own fetch is not watched.
+        for (const r of server.requests)
+          expect(['/app/sign-in', '/app/token', '/app/account', '/v1/messages', '/v1/models']).toContain(r.path);
+      });
+    } finally {
+      await app.close();
+      await server.close();
+      removeTempDir(base);
+    }
+  });
+
+  test('GitHub flavour: no account in Settings, and a keyed provider answers with the server stopped', async () => {
+    test.setTimeout(180_000);
+    const server = await startFakeAccountServer();
+    const stoppedUrl = server.url;
+    await server.close(); // stopped: nothing listens at the address the app is told
+    const base = tempDir('howdunnit-github-');
+    const fx = createFixtureProject(join(base, 'fixture'));
+    const userData = join(base, 'userData');
+    mkdirSync(userData, { recursive: true });
+    const app = await launchApp(userData, {
+      HOWDUNNIT_E2E: '1',
+      HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture',
+      HOWDUNNIT_E2E_PICK_FOLDER: fx.project,
+      HOWDUNNIT_SERVER_URL: stoppedUrl,
+      CLAUDE_CONFIG_DIR: fx.claudeDir,
+    });
+    try {
+      const main = await mainPage(app);
+      await storeDummyKey(main);
+      await indexFixture(main);
+
+      await test.step('Settings lists no Howdunnit account, and the main process has none', async () => {
+        const providers = await main.evaluate(() => window.howdunnit.providersList());
+        expect(providers.llm.map((p) => p.id)).not.toContain('howdunnit');
+        await main.getByTestId('open-settings').click();
+        await expect(main.getByTestId('settings-view')).toBeVisible();
+        await expect(main.getByTestId('llm-provider').locator('option', { hasText: 'Howdunnit account' })).toHaveCount(
+          0,
+        );
+        await expect(main.getByRole('button', { name: 'Sign in' })).toHaveCount(0);
+        const refused = await main.evaluate(() =>
+          window.howdunnit.accountStatus().then(
+            () => 'answered',
+            () => 'refused',
+          ),
+        );
+        expect(refused).toBe('refused');
+        const opened = await app.evaluate(
+          () => (globalThis as { __howdunnitOpenedUrls?: string[] }).__howdunnitOpenedUrls?.length,
+        );
+        expect(opened).toBe(0);
+        await main.getByTestId('go-home').click();
+      });
+
+      await test.step('the typed flow answers as before', async () => {
+        await showAsk(main);
+        await main.getByTestId('ask-input').fill('Where do we claim jobs from the queue?');
+        await main.getByTestId('ask-submit').click();
+        await expect(main.getByTestId('answer-text')).toContainText('Fake answer from Project note:', {
+          timeout: 30_000,
+        });
+        await expect(main.getByTestId('source-file').first()).toHaveText(/^src\//);
+      });
+    } finally {
+      await app.close();
+      removeTempDir(base);
+    }
+  });
+});

@@ -22,6 +22,8 @@ export interface ServiceOverrides extends MeetingOverrides, NotesOverrides {
    * so indexing reads the real Cursor user folder.
    */
   cursorDir?: string;
+  /** Stands in for the system browser when the account sign-in opens its page. Set only by the test build. */
+  openExternal?: (url: string) => Promise<void>;
 }
 
 let overrides: Readonly<ServiceOverrides> = {};

@@ -10,6 +10,9 @@ export const appRoot = process.cwd();
 export const DUMMY_KEY = ['sk', 'ant', 'e2e', 'DUMMY', '0123456789abcdef'].join('-'); // pieces: no key-shaped literal in source
 export const REQUIRE_KEYSTORE = process.env.HOWDUNNIT_REQUIRE_KEYSTORE === '1';
 export const built = existsSync(join(appRoot, 'out', 'main', 'index.js'));
+/** The main bundle of the Store flavour build that tests/e2e/global-setup.ts makes, in a folder of its own: `out/` is the GitHub flavour and is what the installer packs. */
+export const STORE_BUILD_DIR = 'out-store';
+export const storeMain = join(appRoot, STORE_BUILD_DIR, 'main', 'index.js');
 
 /**
  * Deletes a test's temporary folder. On Windows the delete sometimes fails with EBUSY right after the app has closed: something still
@@ -43,8 +46,15 @@ function lockHolders(dir: string): string {
   }
 }
 
-/** Starts the built app with a throwaway userData folder, no provider keys from the environment, and the extra variables. */
-export function launchApp(userData: string, extraEnv: Record<string, string> = {}): Promise<ElectronApplication> {
+/**
+ * Starts the built app with a throwaway userData folder, no provider keys from the environment, and the extra variables. `entry` is the
+ * main bundle to run: by default the repository (its package.json names out/, the GitHub flavour); the Store flavour passes `storeMain`.
+ */
+export function launchApp(
+  userData: string,
+  extraEnv: Record<string, string> = {},
+  entry: string = appRoot,
+): Promise<ElectronApplication> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue;
@@ -64,7 +74,7 @@ export function launchApp(userData: string, extraEnv: Record<string, string> = {
   const cursorHome = join(userData, 'e2e-cursor-default');
   mkdirSync(cursorHome, { recursive: true });
   return electron.launch({
-    args: [appRoot, `--user-data-dir=${userData}`],
+    args: [entry, `--user-data-dir=${userData}`],
     cwd: userData,
     env: { ...env, ...gate, HOWDUNNIT_E2E_CURSOR_DIR: cursorHome, ...extraEnv },
   });

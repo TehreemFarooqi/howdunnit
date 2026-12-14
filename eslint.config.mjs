@@ -165,7 +165,17 @@ const noServices = { regex: '(^|/)services(/|$)', message: 'brain/ must not impo
 
 export default tseslint.config(
   {
-    ignores: ['out/', 'dist/', 'node_modules/', 'release/', 'scripts/sample/', 'eval/**', '.claude/', '.superpowers/'],
+    ignores: [
+      'out/',
+      'out-store/',
+      'dist/',
+      'node_modules/',
+      'release/',
+      'scripts/sample/',
+      'eval/**',
+      '.claude/',
+      '.superpowers/',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

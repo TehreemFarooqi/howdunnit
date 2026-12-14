@@ -2,7 +2,7 @@ import { app, nativeTheme, session, shell } from 'electron';
 import { registerIpc, meetingActive } from './ipc';
 import { notifyAccountChanged } from './ipc/account';
 import { defaultSenderPolicy } from './ipc/handle';
-import { barWatch, configureServices, getMeeting, overlayGone } from './services/registry';
+import { barWatch, configureServices, getMeeting, overlayGone, serviceOverrides } from './services/registry';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { registerLlmProvider } from './services/llm/registry';
@@ -71,7 +71,10 @@ app
       flavourOn: accountAvailable(),
       app,
       rt: { isPackaged: app.isPackaged, execPath: process.execPath, argv: process.argv },
-      openExternal: (url) => shell.openExternal(url),
+      openExternal: (url) => {
+        const stand = serviceOverrides().openExternal; // the end-to-end build's, never set in a real run
+        return stand ? stand(url) : shell.openExternal(url);
+      },
       fetch,
       now: Date.now,
       meetingActive,
