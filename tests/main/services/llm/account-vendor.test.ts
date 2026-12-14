@@ -78,6 +78,7 @@ describe('the account vendor', () => {
     expect(seen).toHaveLength(1);
     expect(new URL(seen[0].url).origin).toBe('https://api.howdunnit.com');
     expect(seen[0].headers.get('x-api-key')).toBe('session-tok');
+    expect(seen[0].headers.get('authorization')).toBeNull();
   });
 
   it('does not follow a redirect with the token, on either SDK path', async () => {
@@ -136,6 +137,22 @@ describe('the account vendor', () => {
     for (const r of seen) expect(new URL(r.url).origin).toBe('https://api.howdunnit.com');
     expect(seen[0].url).toContain('/v1/messages');
     expect(seen[0].headers.get('x-api-key')).toBe('session-tok');
+    expect(seen[0].headers.get('authorization')).toBeNull();
+  });
+
+  it('refuses a call with no token before any request', async () => {
+    const server = await listen((_req, res) => res.end('{}'));
+    try {
+      await expect(
+        drain(
+          howdunnitProvider.stream(REQ, { apiKey: null, baseURL: server.url, signal: new AbortController().signal }),
+        ),
+      ).rejects.toThrow('Not signed in.');
+      await agent({ apiKey: null, baseURL: server.url }).catch(() => undefined);
+      expect(server.hits).toBe(0);
+    } finally {
+      await server.close();
+    }
   });
 
   it('refuses the notes build when the context names no account server', async () => {

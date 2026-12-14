@@ -102,6 +102,7 @@ const SYNTAX = {
     message: 'The consent key is named in notes-usable.ts only.',
   },
   // The account's secret id is named in account-token.ts alone, so no other file reads or writes the token around its origin check.
+  // This guards against accidental direct access (the string literal or ACCOUNT_SECRET_ID as an argument); it does not see template literals or variables.
   accountSecret: {
     selector:
       "CallExpression:matches([callee.name=/^(getSecret|setSecret|clearSecret)$/], [callee.property.name=/^(getSecret|setSecret|clearSecret)$/]) > :matches(Literal[value='howdunnit'], Identifier[name='ACCOUNT_SECRET_ID']).arguments",

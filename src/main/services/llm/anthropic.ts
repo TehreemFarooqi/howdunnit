@@ -148,6 +148,8 @@ export function makeAnthropicVendor<Id extends string>(o: {
   displayName: string;
   hostOf: (ctx: { baseURL?: string }) => string;
   needsApiKey: boolean;
+  /** The API path under the host: the vendor's own spec's. */
+  apiPath: string;
   /** Used for every request of this vendor, so a vendor that sends a session token can refuse redirects. */
   fetch?: typeof fetch;
   /** The key goes in `x-api-key` alone, not as a bearer token. */
@@ -155,7 +157,7 @@ export function makeAnthropicVendor<Id extends string>(o: {
 }): LlmProvider<Id> {
   // Looked up per call, so a replaced global fetch (a test, a proxy shim) is the one used.
   const send: typeof fetch = o.fetch ?? ((input, init) => fetch(input, init));
-  const url = (ctx: { baseURL?: string }, path: string): string => `${o.hostOf(ctx)}${anthropicSpec.apiPath}${path}`;
+  const url = (ctx: { baseURL?: string }, path: string): string => `${o.hostOf(ctx)}${o.apiPath}${path}`;
   return {
     id: o.id,
     displayName: o.displayName,
@@ -212,8 +214,11 @@ export function makeAnthropicVendor<Id extends string>(o: {
     },
 
     async *stream(req: LlmRequest, ctx: ProviderContext): AsyncIterable<LlmEvent> {
+      const baseURL = o.hostOf(ctx);
+      // An account call with no token is refused here, before any client or request.
+      if (!o.needsApiKey && !ctx.apiKey) throw new Error('Not signed in.');
       const client = await createAnthropicClient(ctx.apiKey ?? '', {
-        baseURL: o.hostOf(ctx),
+        baseURL,
         maxRetries: ctx.maxRetries,
         ...(o.fetch ? { fetch: o.fetch } : {}),
         ...(o.keyAsXApiKey ? { keyAsXApiKey: true } : {}),
@@ -258,6 +263,7 @@ export const anthropicProvider = makeAnthropicVendor({
   id: anthropicSpec.id,
   displayName: anthropicSpec.displayName,
   hostOf: () => HOSTS.anthropic,
+  apiPath: anthropicSpec.apiPath,
   needsApiKey: true,
 });
 
@@ -271,6 +277,7 @@ export const howdunnitProvider = makeAnthropicVendor({
   id: howdunnitSpec.id,
   displayName: howdunnitSpec.displayName,
   hostOf: accountBaseOf,
+  apiPath: howdunnitSpec.apiPath,
   needsApiKey: false,
   fetch: noRedirectFetch,
   keyAsXApiKey: true,
