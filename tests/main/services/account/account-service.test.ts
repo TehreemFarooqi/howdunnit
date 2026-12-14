@@ -128,6 +128,17 @@ describe('account status', () => {
     });
     expect(await t.svc.status()).toEqual({ signedIn: false });
   });
+  it('a 401 for the stored token clears it and tells the pages', async () => {
+    let token: string | null = 'tok';
+    const t = setup({
+      readToken: () => token,
+      clearToken: async () => void (token = null),
+      fetch: (async () => new Response(null, { status: 401 })) as unknown as typeof fetch,
+    });
+    expect(await t.svc.status()).toEqual({ signedIn: false });
+    expect(token).toBeNull();
+    expect(t.deps.onChange).toHaveBeenCalledTimes(1);
+  });
   it('any other failure or a malformed body throws, without the token in the message', async () => {
     for (const reply of [
       new Response('x', { status: 500 }),
@@ -332,6 +343,7 @@ describe('status races', () => {
     g.release();
     expect(await pending).toEqual({ signedIn: true, ...body });
     expect(g.calls.map((c) => c.headers.get('x-api-key'))).toEqual(['old-tok', 'new-tok']);
+    expect(token).toBe('new-tok'); // the old token's 401 did not clear the new session
   });
 });
 

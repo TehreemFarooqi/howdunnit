@@ -138,7 +138,18 @@ export class AccountService {
       redirect: 'error',
     });
     if (this.deps.readToken() !== token) return mayRetry ? this.statusFor(false) : { signedIn: false };
-    if (res.status === 401) return { signedIn: false };
+    if (res.status === 401) {
+      // The server no longer knows this token. It is cleared only if it is still the one that was sent: a newer sign-in keeps its own.
+      await this.serial(async () => {
+        if (this.deps.readToken() !== token) return;
+        try {
+          await this.deps.clearToken();
+        } finally {
+          this.deps.onChange();
+        }
+      });
+      return { signedIn: false };
+    }
     if (!res.ok) throw new Error(`account status ${res.status}`);
     const parsed = accountBody.safeParse(await readJson(res));
     if (!parsed.success) throw new Error('account status reply was not understood');

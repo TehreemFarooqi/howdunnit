@@ -21,7 +21,7 @@ function setup(lock: boolean, overlay: { visible: boolean; minimized?: boolean }
     app,
     windows,
     ov,
-    claim: () => claimSingleInstance(app, windows),
+    claim: (onLink?: (l: string) => void) => claimSingleInstance(app, windows, onLink),
     fire: (...a: unknown[]) => listener?.(...a),
   };
 }
@@ -73,5 +73,16 @@ describe('claimSingleInstance', () => {
     none.fire();
     expect(none.windows.overlay).toHaveBeenCalled();
     expect(none.windows.showMain).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes a howdunnit:// argument of the second launch to onLink, and nothing else', () => {
+    const s = setup(true);
+    const links: string[] = [];
+    s.claim((l) => links.push(l));
+    s.fire({}, ['C:\\app.exe', '--flag', 'howdunnit://signed-in?code=x&state=y']);
+    s.fire({}, ['C:\\app.exe', 'https://evil.test']);
+    s.fire({}, ['C:\\app.exe', 'HOWDUNNIT://x']);
+    expect(links).toEqual(['howdunnit://signed-in?code=x&state=y']);
+    expect(s.windows.showMain).toHaveBeenCalledTimes(3);
   });
 });

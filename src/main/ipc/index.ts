@@ -18,7 +18,7 @@ import { registerWindowIpc } from './windows';
 import { isMeetingActive } from '../../shared/meeting-state';
 
 /** A meeting is starting or listening, or a bar exists (the same test `meeting:agree` refuses on). */
-const meetingActive = (): boolean => isMeetingActive(getMeeting().status().state, barExists());
+export const meetingActive = (): boolean => isMeetingActive(getMeeting().status().state, barExists());
 
 /** What a typed question reads about the meeting: the bar's window, the meeting's state and its project. */
 const meetingForAsk = (): AskMeetingContext => {
