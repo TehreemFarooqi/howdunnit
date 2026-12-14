@@ -86,6 +86,8 @@ export interface MiningDeps {
   store: Store;
   call(instructions: string, message: string, signal: AbortSignal): Promise<{ text: string; costUsd: number | null }>;
   model: string;
+  /** The provider the calls go to, so a failure is classified as that provider's (an account refusal only from the account provider). */
+  providerId?: string;
   shouldStop(): boolean;
   /** The full redaction by default. */
   redact?(texts: string[]): Promise<string[]>;
@@ -291,7 +293,7 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
       }
     } catch (err) {
       // A failed call, redaction or write counts below; the reason is not logged (it could hold provider text).
-      category = classifyAgentError(err).category;
+      category = classifyAgentError(err, deps.providerId).category;
       retryAfter = retryAfterMs(err);
     }
     if (!ok && mayWait(category, e.id, timeouts) && !signal.aborted) {

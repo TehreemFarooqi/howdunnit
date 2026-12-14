@@ -208,7 +208,7 @@ export async function retryTemporary<T extends string>(ctx: BuildContext, run: (
 export function endOfRun(ctx: BuildContext, err: unknown): StopReason | null {
   const stop = ctx.checkStop();
   if (stop) return stop;
-  const { category } = classifyAgentError(err);
+  const { category } = classifyAgentError(err, ctx.llm.provider);
   if (category === 'aborted') return 'cancelled';
   if (category === 'no-tools') return 'no-tools';
   return null;
@@ -224,7 +224,7 @@ export function failRun(
   label: string,
   onError?: (category: string, retryAfter?: number) => void,
 ): 'error' {
-  const { category } = classifyAgentError(err);
+  const { category } = classifyAgentError(err, ctx.llm.provider);
   if (onError) onError(category, retryAfterMs(err));
   else {
     ctx.errorCategory = category;

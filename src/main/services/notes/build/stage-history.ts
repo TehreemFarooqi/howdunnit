@@ -35,6 +35,7 @@ export async function readHistory(
   const mined = await mineDecisions({
     store,
     model: miningModel,
+    providerId: bc.llm.provider,
     kinds,
     // The pieces the first pass read count against the second, as the first last reported them even if it threw.
     maxEpisodes: Math.max(0, DEFAULT_MAX_EPISODES - readBefore),

@@ -33,6 +33,7 @@ vi.mock('electron', () => ({
   safeStorage: {},
 }));
 
+const HOSTED = 'howdunnit';
 const STATUS: Record<AccountReason, number> = {
   not_signed_in: 401,
   account_pending: 403,
@@ -87,26 +88,26 @@ describe('accountReasonOf', () => {
 
 describe('the notes build words a refusal by its code', () => {
   it.each(ACCOUNT_REASONS)('%s: the category carries the code and has its own sentence', (code) => {
-    const c = classifyAgentError(native(code, STATUS[code]));
+    const c = classifyAgentError(native(code, STATUS[code]), HOSTED);
     expect(c).toEqual({ category: `account:${code}`, status: STATUS[code] });
     expect(ERROR_TEXT[c.category]).toBe(ACCOUNT_SENTENCES[code]);
   });
 
   it('is found inside a wrapper, and never as a key problem or no-credit', () => {
     const wrapped = Object.assign(new Error('Failed'), { name: 'RetryError', lastError: aiSdk('not_signed_in', 401) });
-    expect(classifyAgentError(wrapped).category).toBe('account:not_signed_in');
-    expect(classifyAgentError(native('allowance_used', 402)).category).toBe('account:allowance_used');
+    expect(classifyAgentError(wrapped, HOSTED).category).toBe('account:not_signed_in');
+    expect(classifyAgentError(native('allowance_used', 402), HOSTED).category).toBe('account:allowance_used');
   });
 
   it('a 401 with no account code is still a key problem', () => {
-    expect(classifyAgentError(native('authentication_error', 401)).category).toBe('auth');
+    expect(classifyAgentError(native('authentication_error', 401), HOSTED).category).toBe('auth');
   });
 });
 
 describe('the answer runner words a refusal by its code', () => {
   it('a native 402 allowance_used is an account refusal with its status', async () => {
     const { classifyError } = await import('../../../../src/main/services/ask/answer-runner');
-    expect(classifyError(native('allowance_used', 402))).toEqual({
+    expect(classifyError(native('allowance_used', 402), HOSTED)).toEqual({
       category: 'account',
       reason: 'allowance_used',
       status: 402,
@@ -115,9 +116,12 @@ describe('the answer runner words a refusal by its code', () => {
 
   it("a 401 not_signed_in is an account refusal, not a key problem; Anthropic's own 401 is still auth", async () => {
     const { classifyError } = await import('../../../../src/main/services/ask/answer-runner');
-    expect(classifyError(native('not_signed_in', 401))).toMatchObject({ category: 'account', reason: 'not_signed_in' });
-    expect(classifyError(native('authentication_error', 401))).toEqual({ category: 'auth', status: 401 });
-    expect(classifyError(aiSdk('account_pending', 403))).toMatchObject({
+    expect(classifyError(native('not_signed_in', 401), HOSTED)).toMatchObject({
+      category: 'account',
+      reason: 'not_signed_in',
+    });
+    expect(classifyError(native('authentication_error', 401), HOSTED)).toEqual({ category: 'auth', status: 401 });
+    expect(classifyError(aiSdk('account_pending', 403), HOSTED)).toMatchObject({
       category: 'account',
       reason: 'account_pending',
     });
@@ -192,7 +196,7 @@ describe('a refusal during a meeting', () => {
       isIndexing: () => false,
       run: (sink: never, request: never) =>
         runAnswer(sink, request, {
-          providerId: fakeProvider.id,
+          providerId: HOSTED,
           getProvider: () => failing,
           contextFor: () => ({ apiKey: 't' }),
           stallMs: 15_000,
@@ -218,5 +222,48 @@ describe('a refusal during a meeting', () => {
     expect(errors).toHaveLength(1);
     expect(JSON.stringify(errors[0][1])).toContain(ACCOUNT_SENTENCES.allowance_used);
     expect(sender.sender.send.mock.calls.map((c) => c[0])).not.toContain(IPC.evMeetingEnded);
+  });
+});
+
+describe('an account code is read only from the account provider', () => {
+  const OTHERS = ['openai-compatible', 'openai', 'anthropic', 'ollama', 'gemini'];
+
+  it.each(OTHERS)('%s: a body that happens to carry an account code is not an account refusal', async (id) => {
+    const { classifyError } = await import('../../../../src/main/services/ask/answer-runner');
+    const body402 = apiCallError({ statusCode: 402, data: body('allowance_used') });
+    expect(classifyAgentError(body402, id).category).not.toMatch(/^account:/);
+    expect(classifyError(body402, id).category).not.toBe('account');
+  });
+
+  it('a 401 from an address provider whose body carries an account code still says check the key', async () => {
+    const { classifyError } = await import('../../../../src/main/services/ask/answer-runner');
+    const e = native('not_signed_in', 401);
+    expect(classifyAgentError(e, 'openai-compatible').category).toBe('auth');
+    expect(classifyError(e, 'openai-compatible')).toEqual({ category: 'auth', status: 401 });
+  });
+
+  it('the answer sentence for such an error names the category, not an account sentence', async () => {
+    const { runAnswer } = await import('../../../../src/main/services/ask/answer-runner');
+    const events: string[] = [];
+    await runAnswer(
+      { delta: () => undefined, citation: () => undefined, done: () => undefined, error: (m) => events.push(m) },
+      { system: [], messages: [{ role: 'user', content: 'q' }], model: 'm', maxTokens: 10 },
+      {
+        providerId: 'openai-compatible',
+        getProvider: () =>
+          ({
+            id: 'openai-compatible',
+            capabilities: {},
+            stream: async function* () {
+              yield* [];
+              throw native('not_signed_in', 401);
+            },
+          }) as unknown as LlmProvider,
+        contextFor: () => ({ apiKey: 't' }),
+        stallMs: 15_000,
+        stallCheckMs: 3000,
+      },
+    );
+    expect(events).toEqual(['openai-compatible: auth (HTTP 401)']);
   });
 });

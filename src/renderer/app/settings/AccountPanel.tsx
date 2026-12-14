@@ -1,0 +1,285 @@
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { AccountStatus, ProviderInfo } from '../../../shared/types';
+import { isAccountProviderId } from '../../../shared/providers';
+import { Mark } from '../../common/design/Icon';
+import { cleanIpcError } from '../../common/format';
+import { SettingsGroup } from './controls';
+import { HostedConfirm } from './HostedConfirm';
+import {
+  CLOSED,
+  accountState,
+  codeErrorSentence,
+  confirmUse,
+  openConfirm,
+  SIGNED_OUT,
+  type ConfirmState,
+} from './account-flow';
+
+/** Whether the provider list has the account: main lists it in the Store build only, so the GitHub build never draws any of this. */
+export const hasAccountProvider = (providers: readonly ProviderInfo[]): boolean =>
+  providers.some((p) => isAccountProviderId(p.id));
+
+export interface AccountPanelViewProps {
+  /** Null until the first answer from main. */
+  status: AccountStatus | null;
+  /** Why the state could not be read, or null. */
+  statusError: string | null;
+  /** Answers already use the account. */
+  inUse: boolean;
+  code: string;
+  onCode: (v: string) => void;
+  /** Why the last code was refused, or null. */
+  codeError: string | null;
+  /** A request is on its way (a sign-in, a code, a sign-out). */
+  busy: boolean;
+  /** An error from the sign-in, sign-out or opening the confirmation. */
+  actionError: string | null;
+  /** The sign-in was started and the person may paste the code. */
+  signInStarted: boolean;
+  onSignIn: () => void;
+  onUseCode: () => void;
+  onSignOut: () => void;
+  onUse: () => void;
+  /** Where focus returns when the confirmation closes. */
+  useButtonRef?: React.Ref<HTMLButtonElement>;
+}
+
+function ErrorLine({ id, text }: { id?: string; text: string | null }): React.JSX.Element | null {
+  if (!text) return null;
+  return (
+    <p id={id} className="hd-error body-s key-error" role="alert">
+      <Mark kind="cross" size={14} /> {text}
+    </p>
+  );
+}
+
+/** What the account panel shows, drawn from its inputs only. */
+export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
+  const codeId = useId();
+  const codeErrorId = useId();
+  const reasonId = useId();
+  const { status } = p;
+
+  if (status === null) {
+    return (
+      <SettingsGroup title="Howdunnit account">
+        {p.statusError ? <ErrorLine text={p.statusError} /> : <p className="body-s hd-muted">Loading the account.</p>}
+      </SettingsGroup>
+    );
+  }
+
+  if (!status.signedIn) {
+    return (
+      <SettingsGroup title="Howdunnit account">
+        <p className="body-s hd-muted">
+          Sign in to answer questions through your Howdunnit account, with no API key of your own.
+        </p>
+        <div className="field">
+          <button className="hd-btn hd-btn--primary hd-btn--sm" disabled={p.busy} onClick={p.onSignIn}>
+            Sign in
+          </button>
+        </div>
+        {p.signInStarted && (
+          <p className="body-s hd-muted">
+            Finish signing in in your browser. If this window does not pick it up, paste the code here.
+          </p>
+        )}
+        <div className="field">
+          <label className="hd-label" htmlFor={codeId}>
+            Paste code
+          </label>
+          <div className="row">
+            <input
+              id={codeId}
+              className="hd-field"
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              value={p.code}
+              aria-invalid={p.codeError ? true : undefined}
+              aria-describedby={p.codeError ? codeErrorId : undefined}
+              onChange={(e) => p.onCode(e.target.value)}
+            />
+            <button
+              className="hd-btn hd-btn--secondary hd-btn--sm"
+              disabled={p.code.trim() === '' || p.busy}
+              onClick={p.onUseCode}
+            >
+              Use code
+            </button>
+          </div>
+          <ErrorLine id={codeErrorId} text={p.codeError} />
+        </div>
+        <ErrorLine text={p.actionError} />
+      </SettingsGroup>
+    );
+  }
+
+  const state = accountState(status.status);
+  return (
+    <SettingsGroup title="Howdunnit account">
+      <p className="body-s">
+        Signed in as <strong>{status.email}</strong>
+      </p>
+      <p className="body-s hd-muted">{`Account: ${state.line}`}</p>
+      {p.inUse && <p className="body-s hd-muted">Answers use this account.</p>}
+      <div className="field">
+        <div className="row">
+          {!p.inUse && (
+            <button
+              ref={p.useButtonRef}
+              className="hd-btn hd-btn--primary hd-btn--sm"
+              disabled={!state.canUse || p.busy}
+              aria-describedby={state.reason ? reasonId : undefined}
+              onClick={p.onUse}
+            >
+              Use Howdunnit account for answers
+            </button>
+          )}
+          <button className="hd-btn hd-btn--secondary hd-btn--sm" disabled={p.busy} onClick={p.onSignOut}>
+            Sign out
+          </button>
+        </div>
+        {!p.inUse && state.reason && (
+          <p id={reasonId} className="hint">
+            {state.reason}
+          </p>
+        )}
+      </div>
+      <ErrorLine text={p.actionError} />
+    </SettingsGroup>
+  );
+}
+
+/**
+ * The Howdunnit account in Settings, Answers: sign in, paste a code, see the account, and switch answers to it after the confirmation.
+ * Draws nothing unless the provider list has the account and it is the provider chosen on this screen.
+ */
+export function AccountPanel({
+  providers,
+  chosen,
+  inUse,
+}: {
+  providers: readonly ProviderInfo[];
+  chosen: boolean;
+  inUse: boolean;
+}): React.JSX.Element | null {
+  const available = hasAccountProvider(providers) && chosen;
+  const [status, setStatus] = useState<AccountStatus | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [signInStarted, setSignInStarted] = useState(false);
+  const [confirm, setConfirm] = useState<ConfirmState>(CLOSED);
+  const useButton = useRef<HTMLButtonElement>(null);
+
+  const refresh = useCallback(async (): Promise<void> => {
+    try {
+      setStatus(await window.howdunnit.accountStatus());
+      setStatusError(null);
+    } catch (err) {
+      setStatusError(cleanIpcError(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!available) return;
+    void refresh();
+    return window.howdunnit.onAccountChanged(() => void refresh());
+  }, [available, refresh]);
+
+  if (!available) return null;
+
+  /** Runs one account request: busy while it is on its way, its failure shown as a sentence. */
+  const act = async (run: () => Promise<void>): Promise<void> => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await run();
+    } catch (err) {
+      setActionError(cleanIpcError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const useCode = (): Promise<void> =>
+    act(async () => {
+      setCodeError(null);
+      const r = await window.howdunnit.accountPasteCode(code);
+      if (r.ok) {
+        setCode('');
+        setSignInStarted(false);
+        await refresh();
+      } else setCodeError(codeErrorSentence(r.reason));
+    });
+
+  const closeConfirm = (): void => {
+    setConfirm(CLOSED);
+    useButton.current?.focus();
+  };
+
+  const openUse = (): Promise<void> =>
+    act(async () => {
+      const r = await openConfirm(window.howdunnit);
+      if ('error' in r) setActionError(r.error);
+      else setConfirm(r.state);
+    });
+
+  const confirmed = async (): Promise<void> => {
+    if (confirm.step !== 'open') return;
+    const shown = confirm.projects;
+    setConfirm({ step: 'submitting', projects: shown });
+    const outcome = await confirmUse(window.howdunnit, shown);
+    if (outcome.kind === 'stay') setConfirm(outcome.state);
+    else {
+      setConfirm(CLOSED);
+      if (outcome.kind === 'signed-out') {
+        setActionError(SIGNED_OUT);
+        await refresh();
+      }
+    }
+  };
+
+  return (
+    <>
+      <AccountPanelView
+        status={status}
+        statusError={statusError}
+        inUse={inUse}
+        code={code}
+        onCode={(v) => {
+          setCode(v);
+          setCodeError(null);
+        }}
+        codeError={codeError}
+        busy={busy}
+        actionError={actionError}
+        signInStarted={signInStarted}
+        onSignIn={() =>
+          void act(async () => {
+            setCodeError(null);
+            await window.howdunnit.accountSignIn();
+            setSignInStarted(true);
+          })
+        }
+        onUseCode={() => void useCode()}
+        onSignOut={() => void act(() => window.howdunnit.accountSignOut().then(() => refresh()))}
+        onUse={() => void openUse()}
+        useButtonRef={useButton}
+      />
+      {confirm.step !== 'closed' && (
+        <HostedConfirm
+          projects={confirm.projects}
+          notice={confirm.step === 'open' ? confirm.notice : null}
+          error={confirm.step === 'open' ? confirm.error : null}
+          submitting={confirm.step === 'submitting'}
+          onConfirm={() => void confirmed()}
+          onCancel={closeConfirm}
+        />
+      )}
+    </>
+  );
+}

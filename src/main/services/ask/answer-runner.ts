@@ -133,13 +133,13 @@ export type ClassifiedError =
   { category: ErrorCategory; status?: number } | { category: 'account'; reason: AccountReason; status?: number };
 
 /** Reads an error only to classify it. Nothing from its message, body or headers is returned. */
-export function classifyError(err: unknown): ClassifiedError {
+export function classifyError(err: unknown, providerId?: string): ClassifiedError {
   if (typeof err !== 'object' || err === null) return { category: 'provider error' };
   const e = err as { status?: unknown; code?: unknown; name?: unknown; message?: unknown };
   const status = typeof e.status === 'number' && e.status >= 100 && e.status <= 599 ? e.status : undefined;
   const withStatus = (category: ErrorCategory) => (status === undefined ? { category } : { category, status });
   // Before the 401/403 check: a refusal by the account server must not send the user to check a key they do not have.
-  const reason = accountReasonInChain(err);
+  const reason = accountReasonInChain(err, providerId);
   if (reason) return status === undefined ? { category: 'account', reason } : { category: 'account', reason, status };
   if (err instanceof EmptyAnswerError) return { category: 'empty answer' };
   if (err instanceof AnswerRefusedError) return { category: 'refused' };
@@ -162,7 +162,7 @@ export function classifyError(err: unknown): ClassifiedError {
 export const REFUSED_SENTENCE = 'the provider declined to answer this question.';
 
 function describeError(providerId: string, err: unknown): string {
-  const classified = classifyError(err);
+  const classified = classifyError(err, providerId);
   if (classified.category === 'account') return `${providerId}: ${ACCOUNT_SENTENCES[classified.reason]}`;
   const { category, status } = classified;
   if (category === 'empty answer') {
@@ -242,7 +242,7 @@ export async function runAnswer(
     if (controller.signal.aborted) return; // user cancellation or a newer answer: quiet
     const message = stalled ? `${id}: timeout (no data)` : describeError(id, err);
     console.error('[llm]', message); // category and status only, never the provider's own text
-    sink.error(message, classifyError(err).category === 'refused' ? 'refused' : undefined);
+    sink.error(message, classifyError(err, id).category === 'refused' ? 'refused' : undefined);
     return;
   } finally {
     clearInterval(watchdog);

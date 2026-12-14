@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useState } from 'react';
 import type { ModelInfo, ProviderInfo, VerifyResult } from '../../../shared/types';
 import { endpointOf } from '../../../shared/provider-endpoints';
-import { specOf } from '../../../shared/providers';
+import { isAccountProviderId, specOf } from '../../../shared/providers';
 import { Icon, Mark } from '../../common/design/Icon';
 import { cleanIpcError } from '../../common/format';
 import { requestGate } from '../../common/request-gate';
@@ -9,6 +9,7 @@ import { modelsRequest, resetModels } from './models-request';
 import { Success } from '../../common/Success';
 import type { SettingsProps } from '../useSettings';
 import { SettingsGroup } from '../settings/controls';
+import { AccountPanel } from '../settings/AccountPanel';
 import { CommitInput } from './CommitInput';
 import { KeyField } from './KeyField';
 import { modelHint, ProviderNotice, providerNoticeShown, providerSelectHandler } from './provider-change';
@@ -77,11 +78,15 @@ export function LlmSection({
   // What the provider-change notice is decided from: a change of provider or address on this visit, and text typed over a stored key.
   const [destinationChanged, setDestinationChanged] = useState(false);
   const [typingKey, setTypingKey] = useState(false);
+  // The account chosen in the list but not in use yet: answers switch to it only in the confirmation (main writes that setting), so nothing is saved here.
+  const [accountChosen, setAccountChosen] = useState<string | null>(null);
 
   const providerId = useId();
   const addressId = useId();
   const modelId = useId();
   const llmId = settings.llm.provider;
+  const shownId = accountChosen ?? llmId;
+  const accountShown = isAccountProviderId(shownId);
   const llmProvider = providers.find((p) => p.id === llmId);
   const spec = specOf(llmId);
 
@@ -127,6 +132,14 @@ export function LlmSection({
   }, [llmId, keyStatus]);
 
   const set = update;
+  const onProvider = providerSelectHandler((patch) => {
+    // At the event, before the save: a reply for the old provider must not land while the save is on its way.
+    settingsChanged();
+    setDestinationChanged(true);
+    setTypingKey(false); // the key box is made again for the new provider
+    modelsGate.invalidate();
+    return set(patch);
+  });
   const testConnection = async (): Promise<void> => {
     const show = verifyGate.guard(setVerify);
     show(await verifyCall(() => window.howdunnit.providerVerify('llm', llmId)));
@@ -143,15 +156,16 @@ export function LlmSection({
             id={providerId}
             className="hd-field"
             data-testid="llm-provider"
-            value={llmId}
-            onChange={providerSelectHandler((patch) => {
-              // At the event, before the save: a reply for the old provider must not land while the save is on its way.
-              settingsChanged();
-              setDestinationChanged(true);
-              setTypingKey(false); // the key box is made again for the new provider
-              modelsGate.invalidate();
-              return set(patch);
-            })}
+            value={shownId}
+            onChange={(e) => {
+              const id = e.target.value;
+              if (isAccountProviderId(id)) {
+                setAccountChosen(id === llmId ? null : id);
+                return;
+              }
+              setAccountChosen(null);
+              if (id !== llmId) onProvider(e);
+            }}
           >
             {providers.map((p) => (
               <option key={p.id} value={p.id}>
@@ -208,9 +222,10 @@ export function LlmSection({
             />
           )
         )}
+        <AccountPanel providers={providers} chosen={accountShown} inUse={isAccountProviderId(llmId)} />
         <ProviderNotice
           shown={providerNoticeShown({
-            enabled: !!providerNotice,
+            enabled: !!providerNotice && !accountShown,
             destinationChanged,
             hasKey: !!keyStatus[llmId],
             typingKey,
@@ -218,53 +233,55 @@ export function LlmSection({
         />
       </Group>
 
-      <Group grouped={grouped} title="">
-        <div className="field">
-          <label className="hd-label" htmlFor={modelId}>
-            Model
-          </label>
-          <div className="row">
-            <CommitInput
-              id={modelId}
-              className="hd-field"
-              data-testid="llm-model"
-              list="model-options"
-              value={settings.llm.model}
-              onCommit={(v) => {
-                settingsChanged();
-                void set({ llm: { model: v } });
-              }}
-            />
-            <button className="hd-iconbtn" type="button" onClick={loadModels}>
-              <Icon name="refresh" title="Reload models" />
-            </button>
-          </div>
-          {modelHint(settings.llm.model) && (
-            <div className="hint" data-testid="llm-model-needed">
-              {modelHint(settings.llm.model)}
+      {!accountShown && (
+        <Group grouped={grouped} title="">
+          <div className="field">
+            <label className="hd-label" htmlFor={modelId}>
+              Model
+            </label>
+            <div className="row">
+              <CommitInput
+                id={modelId}
+                className="hd-field"
+                data-testid="llm-model"
+                list="model-options"
+                value={settings.llm.model}
+                onCommit={(v) => {
+                  settingsChanged();
+                  void set({ llm: { model: v } });
+                }}
+              />
+              <button className="hd-iconbtn" type="button" onClick={loadModels}>
+                <Icon name="refresh" title="Reload models" />
+              </button>
             </div>
-          )}
-          {modelsNote && <div className="hint">{modelsNote}</div>}
-          <datalist id="model-options">
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label ?? m.id}
-              </option>
-            ))}
-          </datalist>
-        </div>
+            {modelHint(settings.llm.model) && (
+              <div className="hint" data-testid="llm-model-needed">
+                {modelHint(settings.llm.model)}
+              </div>
+            )}
+            {modelsNote && <div className="hint">{modelsNote}</div>}
+            <datalist id="model-options">
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label ?? m.id}
+                </option>
+              ))}
+            </datalist>
+          </div>
 
-        <div className="field">
-          <button
-            className="hd-btn hd-btn--secondary hd-btn--sm"
-            data-testid="llm-test"
-            onClick={() => void testConnection()}
-          >
-            Test connection
-          </button>
-          <VerifyResultView result={verify} />
-        </div>
-      </Group>
+          <div className="field">
+            <button
+              className="hd-btn hd-btn--secondary hd-btn--sm"
+              data-testid="llm-test"
+              onClick={() => void testConnection()}
+            >
+              Test connection
+            </button>
+            <VerifyResultView result={verify} />
+          </div>
+        </Group>
+      )}
     </>
   );
 }

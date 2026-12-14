@@ -4,6 +4,7 @@
 // into logs or the UI.
 
 import { accountReasonOf, type AccountReason } from '../../../shared/account-reasons';
+import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
 
 /** A refusal by the Howdunnit account server, with its reason code. It is never temporary: the server's refusals are not retried. */
 export type AccountCategory = `account:${AccountReason}`;
@@ -67,8 +68,12 @@ function chain(err: unknown): Loose[] {
   return out;
 }
 
-/** The account server's reason code on the error or what it wraps (RetryError, cause), or null. */
-export function accountReasonInChain(err: unknown): AccountReason | null {
+/**
+ * The account server's reason code on the error or what it wraps (RetryError, cause), or null. Only the account provider is the account
+ * server: another provider's error body that happens to carry one of the codes is that provider's error, so it gives null.
+ */
+export function accountReasonInChain(err: unknown, providerId?: string): AccountReason | null {
+  if (providerId !== howdunnitSpec.id) return null;
   for (const e of chain(err)) {
     const r = accountReasonOf(e);
     if (r) return r;
@@ -119,7 +124,11 @@ export function retryAfterMs(err: unknown): number | undefined {
   return undefined;
 }
 
-export function classifyAgentError(err: unknown): { category: AgentErrorCategory; status?: number } {
+/** `providerId` is the provider the failed call went to: an account refusal is read only from the account provider (none given: not read). */
+export function classifyAgentError(
+  err: unknown,
+  providerId?: string,
+): { category: AgentErrorCategory; status?: number } {
   const links = chain(err);
   if (links.some((e) => e.name === 'AbortError')) return { category: 'aborted' };
   let status: number | undefined;
@@ -129,7 +138,7 @@ export function classifyAgentError(err: unknown): { category: AgentErrorCategory
   }
   const withStatus = (category: AgentErrorCategory) => (status === undefined ? { category } : { category, status });
   // Before the 401/403 check: a refusal by the account server must not tell the user to check a key they do not have.
-  const reason = accountReasonInChain(err);
+  const reason = accountReasonInChain(err, providerId);
   if (reason) return withStatus(`account:${reason}`);
   if (status === 401 || status === 403) return withStatus('auth');
   if (noCredit(err)) return withStatus('no credit');

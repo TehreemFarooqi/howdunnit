@@ -8,6 +8,8 @@ import { INVOKE_ARGS, SEND_ARGS } from '../../../src/shared/ipc-contract';
 // Built from pieces so no source line holds a key-shaped literal (secret scanners flag those).
 const KEY = ['sk', 'ant', 'LEAKTEST', '0123456789abcdef'].join('-');
 const OTHER_KEY = ['sk', 'openai', 'SETTEST', '0123456789abcdef'].join('-');
+// The account's session token: the main process holds it, and no reply, rejection or event may carry it.
+const SESSION = ['hd', 'session', 'LEAKTEST', '0123456789abcdef'].join('_');
 const h = vi.hoisted(() => ({
   dir: '',
   apiName: '',
@@ -130,9 +132,10 @@ const SAMPLE_ARGS: Record<string, unknown[][]> = {
   ], // the bar's call, here from the main window: refused
   audioTest: [[true, true, 'abc'], [false]], // start or end a test from the main window; the reply holds no key
   audioTestReport: [[{ mic: 1, pc: 0, micError: false, pcError: false }]], // the test window's call, here from the main window: refused
-  // The account channels exist only in the Store build, so in this build a call finds no handler; the reply holds no key either way.
+  // The account channels are registered below with the Store build's handlers and an account service holding a session token.
+  // `accountUse` takes the ids (the preload wraps them as { confirmedProjectIds } for the wire): one list that is not the prepared one, and an empty one.
   accountPasteCode: [['abc']],
-  accountUse: [[['abc123']]],
+  accountUse: [[['abc123']], [[]]],
 };
 const NO_ARGS = new Set([
   'settingsGet',
@@ -166,8 +169,22 @@ describe('no stored key is reachable through any IPC channel or preload method',
     await setSecret('anthropic', KEY);
     await setSecret('gemini', KEY);
     await setSecret('deepgram', KEY);
+    // The Store build: the account channels are registered, with the real service over a stored session token and a network that fails with the key in its text.
+    vi.doMock('../../../src/shared/flavour', () => ({ FLAVOUR: 'store', accountAvailable: () => true }));
+    const { AccountService } = await import('../../../src/main/services/account/account-service');
+    const account = new AccountService({
+      openExternal: async () => undefined,
+      fetch: (...a: Parameters<typeof fetch>) => fetch(...a),
+      now: () => Date.now(),
+      host: () => 'https://api.howdunnit.com',
+      readToken: () => SESSION,
+      writeToken: async () => undefined,
+      clearToken: async () => undefined,
+      meetingActive: () => false,
+      onChange: () => undefined,
+    });
     const { registerIpc } = await import('../../../src/main/ipc');
-    registerIpc();
+    registerIpc(account);
     const { setWindowIds } = await import('../../../src/main/ipc/handle');
     setWindowIds({ main: () => MAIN_ID, bar: () => null });
     h.pickDir = tempDir('howdunnit-nokey-project-');
@@ -212,10 +229,16 @@ describe('no stored key is reachable through any IPC channel or preload method',
     expect(asked).toEqual([['answer:error', { requestId: 1, message: expect.any(String) }]]);
     expect(JSON.stringify(h.sent)).not.toContain(KEY);
     expect(JSON.stringify(h.sent)).not.toContain(OTHER_KEY);
+    expect(JSON.stringify(h.sent)).not.toContain(SESSION);
     for (const { label, text } of seen) {
       expect(text, label).not.toContain(KEY);
       expect(text, label).not.toContain(OTHER_KEY);
+      expect(text, label).not.toContain(SESSION);
     }
+    // The account channels were reached and answered (not "no handler"): the same loop covered their replies.
+    const account = seen.filter((s) => s.label.startsWith('account'));
+    expect(account.length).toBeGreaterThanOrEqual(7);
+    expect(account.filter((s) => s.text.includes('no handler'))).toEqual([]);
   });
 
   it("the preload exposes exactly the contract's channels: no handler without a method, none the other way", async () => {

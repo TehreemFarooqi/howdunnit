@@ -61,7 +61,7 @@ describe('after sign-out', () => {
       'm',
       new Headers(),
     );
-    const c = classifyAgentError(refusal);
+    const c = classifyAgentError(refusal, 'howdunnit');
     expect(c.category).toBe('account:not_signed_in');
     expect(ERROR_TEXT[c.category]).toBe(ACCOUNT_SENTENCES.not_signed_in);
   });

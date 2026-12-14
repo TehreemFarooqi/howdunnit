@@ -1,0 +1,121 @@
+import type { AccountResult, AccountStatus, AccountUseResult } from '../../../shared/types';
+import { cleanIpcError } from '../../common/format';
+import { cycleIndex } from '../home/prepare-flow';
+
+// The account panel's decisions, with no screen in them: which sentence a refused code gets, what the account line says, and the
+// confirmation's flow. The panel draws what these return. Behaviour is chosen by the reason codes main sends, never by comparing a sentence.
+
+type Refused = Extract<AccountResult, { ok: false }>['reason'];
+
+/** What a refused code says. Each names only controls the panel has: Sign in, the Paste code field and Use code. */
+export const CODE_ERRORS: Record<Refused, string> = {
+  'bad-code': 'That code was not accepted. Copy it again from the browser page and paste it here.',
+  'no-sign-in': 'Press Sign in first, then paste the code from the browser page.',
+  expired: 'This sign-in ran out of time. Press Sign in to start again.',
+  server: 'Howdunnit could not be reached. Try again in a moment.',
+  'meeting-running': 'A meeting is running. Finish it before you sign in.',
+  superseded: 'A newer sign-in replaced this one. Use the code from the newest browser page.',
+};
+
+export const CODE_ERROR_FALLBACK = 'The code could not be used. Try again.';
+
+/** The sentence for a refused code. A reason this version does not know still gets a plain sentence, never an empty line. */
+export function codeErrorSentence(reason: string): string {
+  return (CODE_ERRORS as Record<string, string>)[reason] ?? CODE_ERROR_FALLBACK;
+}
+
+/** What the signed-in line says about the account's state, and whether answers may be switched to it now. */
+export function accountState(status: Extract<AccountStatus, { signedIn: true }>['status']): {
+  line: string;
+  canUse: boolean;
+  /** Why the switch is greyed out; null when it is not. */
+  reason: string | null;
+} {
+  switch (status) {
+    case 'active':
+      return { line: 'Active', canUse: true, reason: null };
+    case 'pending':
+      return {
+        line: 'Pending: access is not open yet',
+        canUse: false,
+        reason: 'Your account is not open yet, so answers cannot use it.',
+      };
+    case 'stopped':
+      return {
+        line: 'Stopped',
+        canUse: false,
+        reason: 'Your account has been stopped, so answers cannot use it.',
+      };
+  }
+}
+
+export interface HostedProject {
+  id: string;
+  name: string;
+}
+
+/** The confirmation: the list of prepared projects the person is asked about, and what is in the way. */
+export type ConfirmState =
+  | { step: 'closed' }
+  | { step: 'open'; projects: HostedProject[]; notice: string | null; error: string | null }
+  | { step: 'submitting'; projects: HostedProject[] };
+
+export const CLOSED: ConfirmState = { step: 'closed' };
+
+export const PROJECTS_CHANGED = 'The list of prepared projects changed. Check the list again before you confirm.';
+export const SIGNED_OUT = 'You are signed out. Sign in again to use your account.';
+
+/** The calls the confirmation makes (a slice of the preload). */
+export interface ConfirmApi {
+  accountHostedProjects(): Promise<HostedProject[]>;
+  accountUse(confirmedProjectIds: string[]): Promise<AccountUseResult>;
+}
+
+/** Asks main for the projects whose notes would go through the server, and opens the confirmation with them. A refusal is returned as a sentence. */
+export async function openConfirm(api: ConfirmApi): Promise<{ state: ConfirmState } | { error: string }> {
+  try {
+    return { state: { step: 'open', projects: await api.accountHostedProjects(), notice: null, error: null } };
+  } catch (err) {
+    return { error: cleanIpcError(err) };
+  }
+}
+
+export type ConfirmOutcome =
+  /** Answers now use the account. */
+  | { kind: 'used' }
+  /** The person is signed out: the confirmation closes and the panel asks for the state again. */
+  | { kind: 'signed-out' }
+  /** The confirmation stays or reopens with this state (a changed list shown again, or an error). */
+  | { kind: 'stay'; state: ConfirmState };
+
+/**
+ * Sends exactly the ids that were shown. If the list changed meanwhile, main refuses; the list is read again and shown again with a line
+ * saying so, and nothing is switched until the person confirms the new list.
+ */
+export async function confirmUse(api: ConfirmApi, shown: HostedProject[]): Promise<ConfirmOutcome> {
+  try {
+    const result = await api.accountUse(shown.map((p) => p.id));
+    if (result.ok) return { kind: 'used' };
+    if (result.reason === 'not-signed-in') return { kind: 'signed-out' };
+    const fresh = await api.accountHostedProjects();
+    return { kind: 'stay', state: { step: 'open', projects: fresh, notice: PROJECTS_CHANGED, error: null } };
+  } catch (err) {
+    return { kind: 'stay', state: { step: 'open', projects: shown, notice: null, error: cleanIpcError(err) } };
+  }
+}
+
+/** What a key press does inside the open confirmation. */
+export type ModalKey = { type: 'cancel' } | { type: 'focus'; index: number } | null;
+
+/** Escape cancels unless a request is on its way; Tab and Shift+Tab move through the `count` controls inside and never leave. */
+export function modalKey(i: {
+  key: string;
+  shift: boolean;
+  count: number;
+  current: number;
+  submitting: boolean;
+}): ModalKey {
+  if (i.key === 'Escape') return i.submitting ? null : { type: 'cancel' };
+  if (i.key !== 'Tab' || i.count === 0) return null;
+  return { type: 'focus', index: cycleIndex(i.count, i.current, i.shift) };
+}

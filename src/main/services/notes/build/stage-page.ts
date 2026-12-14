@@ -372,7 +372,7 @@ async function tracePage(
       const noteCount = runs.reduce((n, tr) => n + tr.notebook.notes.length, 0);
       // A rate limit, overload, dropped connection or timeout that comes twice goes up to the pool, which halves itself, waits and tries the page again; a page with no note at all fails as it did.
       const temporary = errors.find((e) => {
-        const category = classifyAgentError(e).category;
+        const category = classifyAgentError(e, ctx.llm.provider).category;
         return isTemporary(category) || category === 'timeout';
       });
       if (errors.length > 0 && (noteCount === 0 || temporary !== undefined)) throw temporary ?? errors[0];
