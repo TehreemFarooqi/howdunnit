@@ -170,6 +170,10 @@ function needUrl(o: RunAgentOptions): string {
  * key or address comes before the provider's package is loaded.
  */
 const MODEL_FACTORIES: Record<ProviderId, (o: RunAgentOptions) => Promise<LanguageModel>> = {
+  // The account provider's agent loop goes through our gateway; until it is built, refuse rather than reach any other host.
+  howdunnit: async () => {
+    throw new Error('The Howdunnit account is not built yet.');
+  },
   anthropic: async (o) => {
     const apiKey = needKey(o);
     return (await import('@ai-sdk/anthropic')).createAnthropic({ apiKey, baseURL: PROVIDER_HOSTS.anthropic })(o.model);

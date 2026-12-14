@@ -1,5 +1,5 @@
 // The model of each role for each provider, read from the provider specs (src/shared/provider-specs/), which are the one place a model id is written.
-import { CLOUD_PROVIDER_IDS, DEFAULT_PROVIDER, hostedSpec, isCloudProviderId, type CloudProviderId } from './providers';
+import { CLOUD_PROVIDER_IDS, DEFAULT_PROVIDER, hostedSpec, specOf, type CloudProviderId } from './providers';
 import type { RoleModels } from './provider-specs/types';
 
 /** One table over the hosted providers: each provider's entry is what `pick` reads from its spec. */
@@ -27,13 +27,19 @@ export const DEFAULT_ANSWER_MODELS: Readonly<Record<CloudProviderId, string>> = 
  */
 export const DEFAULT_QUESTION_MODELS: Readonly<Record<CloudProviderId, string>> = tableOf((s) => s.models.question);
 
+/** The role models of a provider with a table (a keyed cloud provider or the account provider); null for an address provider. */
+export function roleModelsOf(provider: string): RoleModels | null {
+  const spec = specOf(provider);
+  return spec && (spec.kind === 'hosted' || spec.kind === 'account') ? spec.models : null;
+}
+
 /** The answer model a provider starts with, or null for one without a default (ollama, openai-compatible). */
-export const defaultAnswerModel = (provider: string): string | null =>
-  isCloudProviderId(provider) ? DEFAULT_ANSWER_MODELS[provider] : null;
+export const defaultAnswerModel = (provider: string): string | null => roleModelsOf(provider)?.answer ?? null;
 
 /** The model for the question call: the provider's entry in the table, else the answer model (null when there is none). There is no setting for it. */
 export function questionModelFor(provider: string, answerModel: string): string | null {
-  if (isCloudProviderId(provider)) return DEFAULT_QUESTION_MODELS[provider];
+  const m = roleModelsOf(provider);
+  if (m) return m.question;
   return answerModel.trim() === '' ? null : answerModel;
 }
 
@@ -43,7 +49,7 @@ export function questionModelFor(provider: string, answerModel: string): string 
  */
 export function storedModel(provider: string, model: string): string {
   if (model.trim() !== '') return model;
-  return isCloudProviderId(provider) ? DEFAULT_ANSWER_MODELS[provider] : '';
+  return roleModelsOf(provider)?.answer ?? '';
 }
 
 /*
@@ -62,7 +68,8 @@ export const NOTES_MODELS: Readonly<Record<CloudProviderId, string>> = tableOf((
 
 /** The model that writes notes for this provider: the table for cloud providers, the user's model for local ones. Null when none is set. */
 export function notesModelFor(provider: string, userModel: string): string | null {
-  if (isCloudProviderId(provider)) return NOTES_MODELS[provider];
+  const m = roleModelsOf(provider);
+  if (m) return m.notes;
   return userModel.trim() === '' ? null : userModel;
 }
 
@@ -71,6 +78,7 @@ export const EXTRACT_MODELS: Readonly<Record<CloudProviderId, string>> = tableOf
 
 /** The model that mines decisions from history: the table for cloud providers, the user's model for local ones. Null when none is set. */
 export function extractModelFor(provider: string, userModel: string): string | null {
-  if (isCloudProviderId(provider)) return EXTRACT_MODELS[provider];
+  const m = roleModelsOf(provider);
+  if (m) return m.extract;
   return userModel.trim() === '' ? null : userModel;
 }

@@ -4,6 +4,8 @@ import { openaiSpec } from './provider-specs/openai';
 import { geminiSpec } from './provider-specs/gemini';
 import { ollamaSpec } from './provider-specs/ollama';
 import { openaiCompatibleSpec } from './provider-specs/openai-compatible';
+import { howdunnitSpec } from './provider-specs/howdunnit';
+import { accountAvailable } from './flavour';
 import type { HostedSpec, ProviderSpec } from './provider-specs/types';
 
 /** Every provider the app can send a model call to, in the order the settings list them. */
@@ -13,11 +15,14 @@ export const PROVIDER_SPECS = [
   geminiSpec,
   ollamaSpec,
   openaiCompatibleSpec,
+  howdunnitSpec,
 ] as const satisfies readonly ProviderSpec[];
 
 export type ProviderId = (typeof PROVIDER_SPECS)[number]['id'];
 /** The hosted providers: a fixed host and a key, no address the user types. */
 export type CloudProviderId = Extract<(typeof PROVIDER_SPECS)[number], { kind: 'hosted' }>['id'];
+/** The account provider: reached through a signed-in account, with no key the user types. */
+export type AccountProviderId = Extract<(typeof PROVIDER_SPECS)[number], { kind: 'account' }>['id'];
 /** Providers whose destination is an address the user types. */
 export type CustomAddressProviderId = Extract<(typeof PROVIDER_SPECS)[number], { kind: 'address' }>['id'];
 
@@ -42,3 +47,9 @@ export function hostedSpec(id: CloudProviderId): HostedSpec {
 
 export const isProviderId = (id: string): id is ProviderId => specOf(id) !== undefined;
 export const isCloudProviderId = (id: string): id is CloudProviderId => specOf(id)?.kind === 'hosted';
+export const isAccountProviderId = (id: string): id is AccountProviderId => specOf(id)?.kind === 'account';
+
+/** The providers this build offers: every provider, minus the account provider outside the Store build. */
+export function availableProviderIds(): readonly ProviderId[] {
+  return PROVIDER_IDS.filter((id) => accountAvailable() || !isAccountProviderId(id));
+}

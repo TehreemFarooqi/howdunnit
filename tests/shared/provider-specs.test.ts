@@ -51,6 +51,7 @@ describe('the registry', () => {
     expect(PROVIDER_SPECS.map((s) => s.id).sort()).toEqual([
       'anthropic',
       'gemini',
+      'howdunnit',
       'ollama',
       'openai',
       'openai-compatible',

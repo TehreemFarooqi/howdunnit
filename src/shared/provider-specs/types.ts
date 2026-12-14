@@ -41,4 +41,12 @@ export interface AddressSpec extends SpecBase {
   field: { label: string; placeholder?: string; hint: string };
 }
 
-export type ProviderSpec = HostedSpec | AddressSpec;
+/** A provider reached through a signed-in account: a fixed host, a session token kept by main, no key the user types. */
+export interface AccountSpec extends SpecBase {
+  kind: 'account';
+  host: string;
+  apiPath: string;
+  models: RoleModels;
+}
+
+export type ProviderSpec = HostedSpec | AddressSpec | AccountSpec;

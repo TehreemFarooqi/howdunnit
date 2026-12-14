@@ -4,7 +4,9 @@ export type Flavour = 'github' | 'store';
 
 declare const __HOWDUNNIT_FLAVOUR__: string;
 
-export const FLAVOUR: Flavour = __HOWDUNNIT_FLAVOUR__ === 'store' ? 'store' : 'github';
+// The headless brain CLI runs through tsx, which defines no constant: a missing one is the GitHub build.
+export const FLAVOUR: Flavour =
+  typeof __HOWDUNNIT_FLAVOUR__ !== 'undefined' && __HOWDUNNIT_FLAVOUR__ === 'store' ? 'store' : 'github';
 
 /** True only in the Store build. Gate every account feature on this. */
 export const accountAvailable = (): boolean => FLAVOUR === 'store';

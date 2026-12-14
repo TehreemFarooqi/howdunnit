@@ -5,12 +5,20 @@ import type { DeepPartial, Settings } from '../../../shared/types';
 import { DEFAULT_SETTINGS } from '../../../shared/constants';
 import { deepMerge } from '../../../shared/merge';
 import { storedModel } from '../../../shared/models';
+import { accountAvailable } from '../../../shared/flavour';
+import { DEFAULT_PROVIDER, isAccountProviderId } from '../../../shared/providers';
 import { sanitizeStoredSettings } from '../../../shared/settings-schema';
 
 /** An empty model becomes the provider's default answer model when it has one; only a provider with none keeps it empty. */
 function withStoredModel(s: Settings): Settings {
   const model = storedModel(s.llm.provider, s.llm.model);
   return model === s.llm.model ? s : { ...s, llm: { ...s.llm, model } };
+}
+
+/** Settings saved by a Store build may name the account provider; a build without one starts on the default provider and its model. */
+function withoutUnavailableProvider(s: Settings): Settings {
+  if (!isAccountProviderId(s.llm.provider) || accountAvailable()) return s;
+  return { ...s, llm: { ...s.llm, provider: DEFAULT_PROVIDER, model: DEFAULT_SETTINGS.llm.model } };
 }
 
 class SettingsStore {
@@ -29,7 +37,7 @@ class SettingsStore {
     }
     // Merging the sanitized file over the defaults fills the keys the file lacks;
     // unknown or invalid keys were dropped by the sanitizer.
-    this.cache = withStoredModel(deepMerge(DEFAULT_SETTINGS, stored));
+    this.cache = withStoredModel(withoutUnavailableProvider(deepMerge(DEFAULT_SETTINGS, stored)));
   }
 
   subscribe(fn: (s: Settings) => void): void {

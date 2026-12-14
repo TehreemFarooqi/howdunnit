@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { addressSpecs } from './provider-endpoints';
+import { isAccountProviderId } from './providers';
 import type { DeepPartial, ProjectEntry, Settings } from './types';
 
 // Every settings patch from a renderer is parsed with settingsPatchSchema.
@@ -55,13 +56,19 @@ const overlayPatch = section({
   fontSize: z.number().int().min(8).max(32),
 });
 
+const llmFields = {
+  provider: id,
+  // Empty is allowed: a provider with no default model (Ollama, an OpenAI-compatible address) starts with none, and the screens say one is needed.
+  model: z.string().max(128),
+  maxTokens: z.number().int().min(1).max(200_000),
+  endpoints: endpointsPatch,
+};
+
 const patchShape = {
+  // A page may never pick the account provider: main does that in account:use, after the confirmation.
   llm: section({
-    provider: id,
-    // Empty is allowed: a provider with no default model (Ollama, an OpenAI-compatible address) starts with none, and the screens say one is needed.
-    model: z.string().max(128),
-    maxTokens: z.number().int().min(1).max(200_000),
-    endpoints: endpointsPatch,
+    ...llmFields,
+    provider: id.refine((v) => !isAccountProviderId(v), { message: 'chosen through account:use' }),
   }),
   stt: section({
     provider: id,
@@ -113,10 +120,13 @@ export const projectEntry = z.strictObject({
     .regex(/^(?:[A-Za-z]:[\\/]|\\\\[^\\?.])/, 'must be an absolute path'),
 });
 
+/** Stored settings: what a page may patch, except that the answers provider may also be the account provider main chose. */
+const storedShape = { ...patchShape, llm: section(llmFields) };
+
 /** What settings.json may hold: everything a renderer can patch, plus the project list that only main writes. */
 const storedSettingsSchema = z
   .strictObject({
-    ...patchShape,
+    ...storedShape,
     projects: z.array(projectEntry).max(50),
     activeProjectId: id.nullable(),
   })
