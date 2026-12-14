@@ -11,6 +11,8 @@ Howdunnit keeps its data in your Windows account. [Privacy and consent](privacy-
 
 Electron also keeps its own cache files in this folder.
 
+Howdunnit also reads two folders it never changes: Claude Code's sessions in `%USERPROFILE%\.claude\projects` (or under `CLAUDE_CONFIG_DIR`), and Cursor's chats in `%APPDATA%\Cursor\User`. Only redacted excerpts from them are stored, in the project index.
+
 - `settings.json` is checked when the app starts. Unknown or invalid fields are dropped and defaults fill the rest.
 - `secrets.json` holds only encrypted keys. They cannot be read on another PC or from another Windows account.
 - A project index is not encrypted. It holds redacted text and is protected by your Windows account. **Remove project** deletes its `.db` file.

@@ -1,7 +1,7 @@
 {
   "name": "howdunnit",
-  "version": "0.2.0",
-  "description": "Meeting sidekick that answers questions about your project from its code, Git history and Claude Code sessions. Local-first, bring your own keys.",
+  "version": "0.3.0",
+  "description": "Meeting sidekick that answers questions about your project from its code, Git history, and Claude Code and Cursor chats. Local-first, bring your own keys.",
   "license": "MIT",
   "private": true,
   "author": {

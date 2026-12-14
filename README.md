@@ -21,7 +21,7 @@
 
 Every codebase has a story. How things work, why certain decisions were made, what changed along the way. And when you're building at AI speed, there's a lot to keep track of.
 
-Howdunnit is an open-source meeting sidekick that answers technical questions about your project during live meetings, with sources, right in a floating overlay. It builds its understanding beforehand from your code, Git history and Claude Code conversations, so answers arrive in seconds without waiting for a coding agent to explore your repo.
+Howdunnit is an open-source meeting sidekick that answers technical questions about your project during live meetings, with sources, right in a floating overlay. It builds its understanding beforehand from your code, Git history and Claude Code and Cursor conversations, so answers arrive in seconds without waiting for a coding agent to explore your repo.
 
 Connect a repo, prepare it once, and *Catch up on changes* to keep its understanding up to date as your project evolves.
 
@@ -47,14 +47,14 @@ Type a question about how a feature works or why a decision was made. Get an ans
 
 ## Install on Windows
 
-**0.2.0** installs from source on Windows 10 or 11 (x64 or arm64). You’ll need [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/dist/latest-v24.x/), version 24.22.1 or later. Node 25 and newer are refused, because Electron 45 runs on Node 24.
+**0.3.0** installs from source on Windows 10 or 11 (x64 or arm64). You’ll need [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/dist/latest-v24.x/), version 24.22.1 or later. Node 25 and newer are refused, because Electron 45 runs on Node 24.
 
 In PowerShell, run these one at a time, and stop if one fails:
 
 ```powershell
 git clone https://github.com/TehreemFarooqi/howdunnit
 cd howdunnit
-git checkout v0.2.0
+git checkout v0.3.0
 npm ci
 npm run setup
 ```
@@ -92,6 +92,7 @@ Changing your answer provider also changes where existing projects send data. Ch
 - Answers can be wrong or incomplete. Check the cited sources before relying on important details.
 - Project notes reflect the last preparation. After editing the repo, select **Catch up on changes**.
 - Git history includes commit messages and changed file names, not diffs. Information found only in a README or runbook can be missed.
+- Cursor chats are matched to a project by their folder. A chat opened in a multi-root or remote workspace is not used.
 - The app currently supports Windows 10 and 11 (x64 or arm64). See the [roadmap](docs/roadmap.md) for planned features.
 
 ## How it works
