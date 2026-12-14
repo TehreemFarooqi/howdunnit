@@ -1,8 +1,10 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { UNTRUSTED_NOTE } from '../../../shared/evidence';
 import { anthropicSpec } from '../../../shared/provider-specs/anthropic';
+import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
 import type { LlmEvent, LlmRequest, ModelInfo, SourceDocument, StreamEnd, VerifyResult } from '../../../shared/types';
-import { HOSTS, apiUrl } from './hosts';
+import { HOSTS } from './hosts';
+import { noRedirectFetch } from './no-redirect-fetch';
 import { totalInputTokens } from './prices';
 import {
   ConnectionClosedError,
@@ -20,17 +22,23 @@ const STATIC_MODELS: ModelInfo[] = staticModels('anthropic', [
 ]);
 
 /**
- * The host is fixed: ANTHROPIC_BASE_URL in the environment must not redirect the key. Logging is off, whatever ANTHROPIC_LOG says:
- * the SDK's stream parser logs the raw event data of a malformed event, which is answer text.
+ * The host is always given by the caller, so ANTHROPIC_BASE_URL in the environment never redirects the key. Logging is off, whatever
+ * ANTHROPIC_LOG says: the SDK's stream parser logs the raw event data of a malformed event, which is answer text.
  * The SDK is loaded here, on first use, so the app does not pay for it at startup.
  */
-export async function createAnthropicClient(apiKey: string, opts?: { maxRetries?: number }): Promise<Anthropic> {
+export async function createAnthropicClient(
+  apiKey: string,
+  opts: { baseURL: string; maxRetries?: number; fetch?: typeof fetch; keyAsXApiKey?: boolean },
+): Promise<Anthropic> {
   const { default: Sdk } = await import('@anthropic-ai/sdk');
   return new Sdk({
     apiKey,
-    baseURL: HOSTS.anthropic,
+    baseURL: opts.baseURL,
     logLevel: 'off',
-    ...(opts?.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
+    ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
+    ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    // This SDK version sends the key as `Authorization: Bearer`. The account's gateway reads `x-api-key`, as the AI SDK sends it.
+    ...(opts.keyAsXApiKey ? { defaultHeaders: { 'x-api-key': apiKey, Authorization: null } } : {}),
   });
 }
 
@@ -130,79 +138,140 @@ export function anthropicEnd(stopReason: string | null | undefined): StreamEnd {
   return 'length';
 }
 
-export const anthropicProvider: LlmProvider<typeof anthropicSpec.id> = {
-  id: anthropicSpec.id,
-  displayName: anthropicSpec.displayName,
-  needsApiKey: true,
-  capabilities: {
-    nativeCitations: true,
-    promptCaching: true,
-    streaming: true,
-    toolUse: true,
-    strictTools: true,
-    cachedAgentSteps: true,
-    storeOptOut: false,
-  },
+/**
+ * The Anthropic Messages API under one vendor id. `anthropic` talks to Anthropic's host with the user's key; `howdunnit` talks to our
+ * host with the session token, and no request of it follows a redirect. `hostOf` gives the host a call goes to; it is called before
+ * any client is made, so a missing address throws before a request.
+ */
+export function makeAnthropicVendor<Id extends string>(o: {
+  id: Id;
+  displayName: string;
+  hostOf: (ctx: { baseURL?: string }) => string;
+  needsApiKey: boolean;
+  /** Used for every request of this vendor, so a vendor that sends a session token can refuse redirects. */
+  fetch?: typeof fetch;
+  /** The key goes in `x-api-key` alone, not as a bearer token. */
+  keyAsXApiKey?: boolean;
+}): LlmProvider<Id> {
+  // Looked up per call, so a replaced global fetch (a test, a proxy shim) is the one used.
+  const send: typeof fetch = o.fetch ?? ((input, init) => fetch(input, init));
+  const url = (ctx: { baseURL?: string }, path: string): string => `${o.hostOf(ctx)}${anthropicSpec.apiPath}${path}`;
+  return {
+    id: o.id,
+    displayName: o.displayName,
+    needsApiKey: o.needsApiKey,
+    capabilities: {
+      nativeCitations: true,
+      promptCaching: true,
+      streaming: true,
+      toolUse: true,
+      strictTools: true,
+      cachedAgentSteps: true,
+      storeOptOut: false,
+    },
 
-  async listModels(ctx) {
-    if (!ctx.apiKey) return STATIC_MODELS;
-    try {
-      const res = await fetch(apiUrl('anthropic', '/models?limit=50'), {
-        headers: { 'x-api-key': ctx.apiKey, 'anthropic-version': '2023-06-01' },
-      });
-      if (!res.ok) {
-        logListStatus(anthropicSpec.id, res.status);
+    async listModels(ctx) {
+      if (!ctx.apiKey) return STATIC_MODELS;
+      try {
+        const res = await send(url(ctx, '/models?limit=50'), {
+          headers: { 'x-api-key': ctx.apiKey, 'anthropic-version': '2023-06-01' },
+        });
+        if (!res.ok) {
+          logListStatus(o.id, res.status);
+          return STATIC_MODELS;
+        }
+        const body = (await res.json()) as { data: { id: string; display_name?: string }[] };
+        return body.data.map((m) => ({ id: m.id, label: m.display_name }));
+      } catch (err) {
+        logListFailure(o.id, err);
         return STATIC_MODELS;
       }
-      const body = (await res.json()) as { data: { id: string; display_name?: string }[] };
-      return body.data.map((m) => ({ id: m.id, label: m.display_name }));
-    } catch (err) {
-      logListFailure(anthropicSpec.id, err);
-      return STATIC_MODELS;
-    }
-  },
+    },
 
-  async verify(ctx): Promise<VerifyResult> {
-    return verifyByGet({
-      url: apiUrl('anthropic', '/models?limit=1'),
-      headers: { 'x-api-key': ctx.apiKey ?? '', 'anthropic-version': '2023-06-01' },
-      hasKey: !!ctx.apiKey,
-    });
-  },
-
-  async *stream(req: LlmRequest, ctx: ProviderContext): AsyncIterable<LlmEvent> {
-    const client = await createAnthropicClient(ctx.apiKey ?? '', { maxRetries: ctx.maxRetries });
-    let inputTokens = 0;
-    let outputTokens = 0;
-    let cacheReadTokens = 0;
-    let cacheWriteTokens = 0;
-    let finished = false;
-    let stopReason: string | null | undefined;
-
-    const stream = await client.messages.create(toAnthropicParams(req), { signal: ctx.signal });
-
-    for await (const event of stream) {
-      if (event.type === 'message_start') {
-        const u = event.message.usage;
-        cacheReadTokens = u.cache_read_input_tokens ?? 0;
-        cacheWriteTokens = u.cache_creation_input_tokens ?? 0;
-        // Anthropic reports uncached input separately; estimateCost expects the total prompt size.
-        inputTokens = totalInputTokens(u.input_tokens, cacheReadTokens, cacheWriteTokens);
-      } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-        yield { type: 'delta', text: event.delta.text };
-      } else if (event.type === 'content_block_delta' && event.delta.type === 'citations_delta') {
-        const blockIds = citationBlockIds(req.documents ?? [], event.delta.citation);
-        if (blockIds.length > 0) yield { type: 'citation', blockIds };
-      } else if (event.type === 'message_delta') {
-        outputTokens = event.usage.output_tokens;
-        stopReason = event.delta?.stop_reason ?? stopReason;
-      } else if (event.type === 'message_stop') {
-        finished = true;
+    async verify(ctx): Promise<VerifyResult> {
+      // The account has no key to be missing or invalid: its token is a sign-in, and the words say so.
+      if (!o.needsApiKey && !ctx.apiKey) return { ok: false, message: 'Not signed in' };
+      let target: string;
+      try {
+        target = url(ctx, '/models?limit=1');
+      } catch (err) {
+        return { ok: false, message: err instanceof Error ? err.message : 'The server address is missing.' };
       }
-    }
-    // The SDK ends iteration normally when the connection drops, so only the end event shows the answer is whole.
-    if (!finished) throw new ConnectionClosedError(STREAM_ENDED_EARLY);
-    yield { type: 'usage', inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens };
-    yield { type: 'done', end: anthropicEnd(stopReason) };
-  },
-};
+      return verifyByGet({
+        url: target,
+        headers: { 'x-api-key': ctx.apiKey ?? '', 'anthropic-version': '2023-06-01' },
+        fetch: send,
+        hasKey: !!ctx.apiKey,
+        ...(o.needsApiKey
+          ? {}
+          : {
+              statusMessage: (status: number) =>
+                status === 401 || status === 403 ? 'Not signed in' : `HTTP ${status}`,
+            }),
+      });
+    },
+
+    async *stream(req: LlmRequest, ctx: ProviderContext): AsyncIterable<LlmEvent> {
+      const client = await createAnthropicClient(ctx.apiKey ?? '', {
+        baseURL: o.hostOf(ctx),
+        maxRetries: ctx.maxRetries,
+        ...(o.fetch ? { fetch: o.fetch } : {}),
+        ...(o.keyAsXApiKey ? { keyAsXApiKey: true } : {}),
+      });
+      let inputTokens = 0;
+      let outputTokens = 0;
+      let cacheReadTokens = 0;
+      let cacheWriteTokens = 0;
+      let finished = false;
+      let stopReason: string | null | undefined;
+
+      const stream = await client.messages.create(toAnthropicParams(req), { signal: ctx.signal });
+
+      for await (const event of stream) {
+        if (event.type === 'message_start') {
+          const u = event.message.usage;
+          cacheReadTokens = u.cache_read_input_tokens ?? 0;
+          cacheWriteTokens = u.cache_creation_input_tokens ?? 0;
+          // Anthropic reports uncached input separately; estimateCost expects the total prompt size.
+          inputTokens = totalInputTokens(u.input_tokens, cacheReadTokens, cacheWriteTokens);
+        } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+          yield { type: 'delta', text: event.delta.text };
+        } else if (event.type === 'content_block_delta' && event.delta.type === 'citations_delta') {
+          const blockIds = citationBlockIds(req.documents ?? [], event.delta.citation);
+          if (blockIds.length > 0) yield { type: 'citation', blockIds };
+        } else if (event.type === 'message_delta') {
+          outputTokens = event.usage.output_tokens;
+          stopReason = event.delta?.stop_reason ?? stopReason;
+        } else if (event.type === 'message_stop') {
+          finished = true;
+        }
+      }
+      // The SDK ends iteration normally when the connection drops, so only the end event shows the answer is whole.
+      if (!finished) throw new ConnectionClosedError(STREAM_ENDED_EARLY);
+      yield { type: 'usage', inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens };
+      yield { type: 'done', end: anthropicEnd(stopReason) };
+    },
+  };
+}
+
+export const anthropicProvider = makeAnthropicVendor({
+  id: anthropicSpec.id,
+  displayName: anthropicSpec.displayName,
+  hostOf: () => HOSTS.anthropic,
+  needsApiKey: true,
+});
+
+/** The account's address comes from the context alone: there is no default, so the token never goes to a host nobody named. */
+function accountBaseOf(ctx: { baseURL?: string }): string {
+  if (!ctx.baseURL) throw new Error('The account server address is missing.');
+  return ctx.baseURL;
+}
+
+export const howdunnitProvider = makeAnthropicVendor({
+  id: howdunnitSpec.id,
+  displayName: howdunnitSpec.displayName,
+  hostOf: accountBaseOf,
+  needsApiKey: false,
+  fetch: noRedirectFetch,
+  keyAsXApiKey: true,
+});

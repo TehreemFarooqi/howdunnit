@@ -13,8 +13,10 @@ import type {
 import type { z } from 'zod';
 import type { Usage } from '../../../shared/types';
 import { ollamaUrls } from '../../../shared/provider-endpoints';
+import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
 import type { ProviderId } from '../../../shared/providers';
 import { PROVIDER_HOSTS } from './hosts';
+import { noRedirectFetch } from './no-redirect-fetch';
 import type { ProviderCapabilities } from './provider';
 import { makeUsage } from './prices';
 import { strictJsonSchema } from './strict-schema';
@@ -170,9 +172,12 @@ function needUrl(o: RunAgentOptions): string {
  * key or address comes before the provider's package is loaded.
  */
 const MODEL_FACTORIES: Record<ProviderId, (o: RunAgentOptions) => Promise<LanguageModel>> = {
-  // The account provider's agent loop goes through our gateway; until it is built, refuse rather than reach any other host.
-  howdunnit: async () => {
-    throw new Error('The Howdunnit account is not built yet.');
+  // The account provider's agent loop goes through our gateway at the address the context names; there is no default host, and a
+  // redirect fails the request rather than carrying the session token on.
+  howdunnit: async (o) => {
+    const apiKey = needKey(o);
+    const baseURL = needUrl(o) + howdunnitSpec.apiPath;
+    return (await import('@ai-sdk/anthropic')).createAnthropic({ apiKey, baseURL, fetch: noRedirectFetch })(o.model);
   },
   anthropic: async (o) => {
     const apiKey = needKey(o);

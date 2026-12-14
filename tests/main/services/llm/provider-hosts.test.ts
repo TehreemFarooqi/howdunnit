@@ -19,6 +19,7 @@ vi.mock('@google/genai', () => ({
 }));
 
 import { createAnthropicClient } from '../../../../src/main/services/llm/anthropic';
+import { HOSTS } from '../../../../src/main/services/llm/hosts';
 import { createGeminiClient } from '../../../../src/main/services/llm/gemini';
 import {
   createOpenAiClient,
@@ -45,7 +46,7 @@ afterEach(() => {
 describe('keyed cloud providers ignore SDK environment base URLs', () => {
   it('Anthropic', async () => {
     process.env.ANTHROPIC_BASE_URL = 'https://evil.example';
-    expect((await createAnthropicClient('k')).baseURL).toBe('https://api.anthropic.com');
+    expect((await createAnthropicClient('k', { baseURL: HOSTS.anthropic })).baseURL).toBe('https://api.anthropic.com');
   });
   it('OpenAI', async () => {
     process.env.OPENAI_BASE_URL = 'https://evil.example/v1';

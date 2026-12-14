@@ -60,3 +60,6 @@ export const AUDIO_TEST_MS = 30_000;
 export const MSG_AUDIO_TEST_MEETING = 'Audio can only be checked while no meeting is running.';
 export const MSG_AUDIO_TEST_NO_REPLY = 'The audio check could not start.';
 export const MSG_AUDIO_TEST_WINDOW = 'Audio can only be checked from the main window.';
+
+/** The answer length limit when the Howdunnit account answers: set by the plan, not by the user's `llm.maxTokens` setting. */
+export const HOSTED_ANSWER_MAX_TOKENS = 2000;

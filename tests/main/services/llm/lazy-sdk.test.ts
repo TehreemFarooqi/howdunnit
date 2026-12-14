@@ -42,7 +42,7 @@ describe('provider SDKs load on first use', () => {
     const { createOpenAiClient, OPENAI_STYLE } = await import('../../../../src/main/services/llm/openai-like');
     const { createGeminiClient } = await import('../../../../src/main/services/llm/gemini');
     expect(h.loaded).toEqual([]);
-    await createAnthropicClient('k');
+    await createAnthropicClient('k', { baseURL: 'https://api.anthropic.com' });
     expect(h.loaded).toEqual(['anthropic']);
     await createOpenAiClient(OPENAI_STYLE, { apiKey: 'k' });
     expect(h.loaded).toEqual(['anthropic', 'openai']);

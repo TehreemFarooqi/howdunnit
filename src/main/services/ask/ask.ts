@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
 import { hasHeardText } from '../../../shared/evidence';
+import { HOSTED_ANSWER_MAX_TOKENS } from '../../../shared/constants';
+import { isAccountProviderId } from '../../../shared/providers';
 import type { AnswerDone, AnswerErrorReason, Reference, Settings } from '../../../shared/types';
 import { finalizeAnswer, visibleText } from '../../brain/answer/contract';
 import { prepareAsk, type AnswerTrace } from '../../brain/answer/pipeline';
@@ -155,6 +157,11 @@ export function defaultAskDeps(): AskDeps {
   };
 }
 
+/** The answer length limit: the account's plan sets it for the Howdunnit account; the setting does for every other provider. */
+function answerMaxTokens(llm: { provider: string; maxTokens: number }): number {
+  return isAccountProviderId(llm.provider) ? HOSTED_ANSWER_MAX_TOKENS : llm.maxTokens;
+}
+
 /**
  * One typed question: lookup over the project's index (no model), then one streamed answer. A question the
  * lookup finds nothing for is answered NOT_FOUND here, without a model call. Every reference is taken from the
@@ -226,7 +233,7 @@ export async function askQuestion(
         projectDir: project.path,
         question,
         model: llm.model,
-        maxTokens: llm.maxTokens,
+        maxTokens: answerMaxTokens(llm),
         nativeCitations,
         heard: o.heard,
         written: o.written,
@@ -337,7 +344,7 @@ export async function askQuestion(
         question,
         evidence,
         model: llm.model,
-        maxTokens: llm.maxTokens,
+        maxTokens: answerMaxTokens(llm),
         nativeCitations: capabilities.nativeCitations,
         heard: o.heard,
         written: o.written,

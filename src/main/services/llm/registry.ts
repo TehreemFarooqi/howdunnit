@@ -1,11 +1,10 @@
 import { availableProviderIds, type ProviderId } from '../../../shared/providers';
 import type { ProviderInfo } from '../../../shared/types';
 import type { LlmProvider } from './provider';
-import { anthropicProvider } from './anthropic';
+import { anthropicProvider, howdunnitProvider } from './anthropic';
 import { openaiProvider, openaiCompatibleProvider } from './openai-like';
 import { geminiProvider } from './gemini';
 import { ollamaProvider } from './ollama';
-import { howdunnitProvider } from './howdunnit';
 
 // How to add a provider: docs/extending/llm-provider.md.
 

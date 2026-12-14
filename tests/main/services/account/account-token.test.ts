@@ -46,3 +46,38 @@ describe('account token', () => {
     await expect(writeAccountToken('', 'tok')).rejects.toThrow();
   });
 });
+
+describe('account token origins are compared as origins', () => {
+  it('matches a trailing slash, an upper-case host and an explicit default port, on write and on read', async () => {
+    await writeAccountToken('https://API.Howdunnit.com:443/', 'tok-a');
+    expect(readAccountToken('https://api.howdunnit.com')).toBe('tok-a');
+    expect(readAccountToken('https://api.howdunnit.com/')).toBe('tok-a');
+    expect(readAccountToken('HTTPS://api.howdunnit.com:443')).toBe('tok-a');
+  });
+
+  it('matches a stored origin that was written un-normalised', () => {
+    store.set('howdunnit', JSON.stringify({ origin: 'https://api.howdunnit.com/', token: 'tok-b' }));
+    expect(readAccountToken('https://api.howdunnit.com')).toBe('tok-b');
+  });
+
+  it('never matches another scheme or another port', async () => {
+    await writeAccountToken('https://api.howdunnit.com', 'tok-c');
+    expect(readAccountToken('http://api.howdunnit.com')).toBeNull();
+    expect(readAccountToken('https://api.howdunnit.com:8443')).toBeNull();
+  });
+
+  it('fails closed on an origin that is not a URL', async () => {
+    await writeAccountToken(PROD, 'tok-d');
+    expect(readAccountToken('not a url')).toBeNull();
+    await expect(writeAccountToken('not a url', 'tok')).rejects.toThrow();
+    store.set('howdunnit', JSON.stringify({ origin: 'not a url', token: 'tok-e' }));
+    expect(readAccountToken(PROD)).toBeNull();
+  });
+
+  it('reads stored JSON null, and an object with an origin but no token, as no token', () => {
+    store.set('howdunnit', 'null');
+    expect(readAccountToken(PROD)).toBeNull();
+    store.set('howdunnit', JSON.stringify({ origin: PROD }));
+    expect(readAccountToken(PROD)).toBeNull();
+  });
+});

@@ -101,6 +101,12 @@ const SYNTAX = {
     selector: 'Literal[value=/notes-consent/], TemplateElement[value.raw=/notes-consent/]',
     message: 'The consent key is named in notes-usable.ts only.',
   },
+  // The account's secret id is named in account-token.ts alone, so no other file reads or writes the token around its origin check.
+  accountSecret: {
+    selector:
+      "CallExpression:matches([callee.name=/^(getSecret|setSecret|clearSecret)$/], [callee.property.name=/^(getSecret|setSecret|clearSecret)$/]) > :matches(Literal[value='howdunnit'], Identifier[name='ACCOUNT_SECRET_ID']).arguments",
+    message: 'The account token is read and written through src/main/services/account/account-token.ts only.',
+  },
   ipcMessage: {
     selector: 'Literal[value=/^ipc-message/], TemplateElement[value.raw=/^ipc-message/]',
     message: "Listening for 'ipc-message' skips handle(). Use handle() in src/main/ipc/handle.ts.",
@@ -129,7 +135,7 @@ const SYNTAX = {
     message: 'This file may import existsSync from fs and nothing else.',
   },
 };
-const BASE_SYNTAX = ['consentLiteral', 'ipcMessage'];
+const BASE_SYNTAX = ['consentLiteral', 'accountSecret', 'ipcMessage'];
 function syntaxBans(...extra) {
   return ['error', ...[...BASE_SYNTAX, ...extra].map((k) => SYNTAX[k])];
 }
@@ -222,7 +228,7 @@ export default tseslint.config(
   },
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/main/services/notes/notes-usable.ts'],
+    ignores: ['src/main/services/notes/notes-usable.ts', 'src/main/services/account/account-token.ts'],
     rules: {
       'no-restricted-properties': propertyBans(MEDIA_CALLS), // media calls are the renderer's concern; the main process names them in its permission handlers
       'no-restricted-syntax': syntaxBans(),
@@ -232,7 +238,14 @@ export default tseslint.config(
     files: ['src/main/services/notes/notes-usable.ts'],
     rules: {
       'no-restricted-properties': propertyBans(MEDIA_CALLS),
-      'no-restricted-syntax': ['error', SYNTAX.ipcMessage],
+      'no-restricted-syntax': ['error', SYNTAX.accountSecret, SYNTAX.ipcMessage],
+    },
+  },
+  {
+    files: ['src/main/services/account/account-token.ts'],
+    rules: {
+      'no-restricted-properties': propertyBans(MEDIA_CALLS),
+      'no-restricted-syntax': ['error', SYNTAX.consentLiteral, SYNTAX.ipcMessage],
     },
   },
 
