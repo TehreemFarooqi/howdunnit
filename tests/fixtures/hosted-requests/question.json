@@ -1,0 +1,29 @@
+{
+  "method": "POST",
+  "path": "/v1/messages",
+  "headers": {
+    "accept": "<string>",
+    "anthropic-version": "2026-10-21",
+    "content-type": "<string>"
+  },
+  "body": {
+    "max_tokens": 60,
+    "messages": [
+      {
+        "content": "<string>",
+        "role": "user"
+      }
+    ],
+    "model": "claude-haiku-5-5",
+    "stream": true,
+    "system": [
+      {
+        "text": "<string>",
+        "type": "text"
+      }
+    ],
+    "thinking": {
+      "type": "disabled"
+    }
+  }
+}

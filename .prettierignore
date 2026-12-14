@@ -15,3 +15,5 @@ eval/
 *.md
 # Third-party text that stays as published
 LICENSE
+# Written by tests/main/services/llm/hosted-requests.test.ts, byte for byte
+tests/fixtures/hosted-requests/

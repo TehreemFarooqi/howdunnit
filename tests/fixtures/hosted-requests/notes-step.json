@@ -1,0 +1,85 @@
+{
+  "method": "POST",
+  "path": "/v1/messages",
+  "headers": {
+    "anthropic-beta": "structured-outputs-2025-11-13",
+    "anthropic-version": "2023-06-01",
+    "content-type": "<string>"
+  },
+  "body": {
+    "max_tokens": 8000,
+    "messages": [
+      {
+        "content": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "text": "<string>",
+            "type": "text"
+          }
+        ],
+        "role": "user"
+      }
+    ],
+    "model": "claude-sonnet-5-5",
+    "system": [
+      {
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "text": "<string>",
+        "type": "text"
+      }
+    ],
+    "tool_choice": {
+      "type": "auto"
+    },
+    "tools": [
+      {
+        "description": "<string>",
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "end": {
+              "description": "<string>",
+              "type": "integer"
+            },
+            "file": {
+              "description": "<string>",
+              "type": "string"
+            },
+            "note": {
+              "description": "<string>",
+              "type": "string"
+            },
+            "start": {
+              "description": "<string>",
+              "type": "integer"
+            },
+            "step": {
+              "description": "<string>",
+              "type": "string"
+            }
+          },
+          "required": [
+            "<string>"
+          ],
+          "type": "object"
+        },
+        "name": "<string>",
+        "strict": true
+      },
+      {
+        "description": "<string>",
+        "input_schema": {
+          "$schema": "<string>",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "name": "<string>"
+      }
+    ]
+  }
+}
