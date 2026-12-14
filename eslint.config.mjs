@@ -32,6 +32,11 @@ const IN_SRC = {
     importNames: ['CONSENT_KEY'],
     message: 'Only notes.ts uses the consent key. Consent is turned on in NotesService.grantConsent and nowhere else.',
   },
+  // The account session token is read and written by the account service; provider-context.ts reads it for a call.
+  accountToken: {
+    regex: '(^|/)account-token$',
+    message: 'Only src/main/services/account/ and config/provider-context.ts use the account token.',
+  },
   // The agreement to listen is recorded in one place: meeting:agree. Its real dependencies are built in meeting-wiring.ts and used by ipc/meeting.ts.
   agreeDeps: {
     regex: '(^|/)meeting-wiring$',
@@ -269,6 +274,22 @@ export default tseslint.config(
     rules: {
       'no-restricted-imports': importBans({
         allow: ['consentKey'],
+        patterns: [
+          {
+            regex: '(^|/)windows(/|$)',
+            message: 'services/ do not import windows/; services/registry.ts and services/*/*-wiring.ts do.',
+          },
+        ],
+      }),
+    },
+  },
+
+  // The account service and provider-context.ts are the only users of the account token.
+  {
+    files: ['src/main/services/account/**/*.ts', 'src/main/services/config/provider-context.ts'],
+    rules: {
+      'no-restricted-imports': importBans({
+        allow: ['accountToken'],
         patterns: [
           {
             regex: '(^|/)windows(/|$)',

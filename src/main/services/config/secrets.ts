@@ -165,6 +165,15 @@ export function redactStoredSecrets(text: string, rt: SecretRuntime = runtime())
     const v = getSecret(id, rt);
     if (v) values.add(v);
   }
+  // A stored value may wrap a token with its origin ({ origin, token }: the account session). Redact the token itself too.
+  for (const v of [...values]) {
+    try {
+      const inner = (JSON.parse(v) as { token?: unknown } | null)?.token;
+      if (typeof inner === 'string' && inner.length >= 8) values.add(inner);
+    } catch {
+      // not JSON: a plain key, already in the set
+    }
+  }
   let out = text;
   for (const value of values) {
     if (value) out = out.split(value).join('[redacted]');

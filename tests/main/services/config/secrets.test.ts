@@ -133,6 +133,19 @@ describe('secrets vault (async safeStorage)', () => {
     expect(redactStoredSecrets('bad key sk-stored-999', { isPackaged: true, env: {} })).toBe('bad key [redacted]');
   });
 
+  it('gives the account token no environment fallback', () => {
+    const env = { HOWDUNNIT_SERVER_URL: 'http://127.0.0.1:8787', HOWDUNNIT_API_KEY: ENV_KEY, howdunnit: ENV_KEY };
+    expect(getSecret('howdunnit', { isPackaged: false, env })).toBeNull();
+  });
+
+  it('redacts the token inside a stored { origin, token } value', async () => {
+    const token = ['tok', 'abc123'].join('-');
+    await setSecret('howdunnit', JSON.stringify({ origin: 'https://api.howdunnit.com', token }));
+    const out = redactStoredSecrets(`failed with ${token} at x`, { isPackaged: true, env: {} });
+    expect(out).toContain('[redacted]');
+    expect(out).not.toContain(token);
+  });
+
   it.each(['anthropic', 'openai', 'gemini', 'deepgram', 'openai-compatible'])(
     'replaces the stored %s key with the [redacted] marker',
     async (id) => {
