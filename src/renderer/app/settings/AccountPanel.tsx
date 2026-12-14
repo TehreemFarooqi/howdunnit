@@ -10,6 +10,7 @@ import {
   CODE_MAX_LENGTH,
   afterConfirmClose,
   focusRequest,
+  type FocusRequest,
   codeToSend,
   confirmOpenCount,
   accountState,
@@ -198,7 +199,8 @@ export function AccountPanel({
   const useButton = useRef<HTMLButtonElement>(null);
   const signOutButton = useRef<HTMLButtonElement>(null);
   const signInButton = useRef<HTMLButtonElement>(null);
-  const [pendingFocus, setPendingFocus] = useState<'sign-out' | 'sign-in' | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<FocusRequest | null>(null);
+  const [settled, setSettled] = useState(0);
   const show = (next: ConfirmState): void => {
     setOpenCount((n) => confirmOpenCount(n, confirm, next));
     setConfirm(next);
@@ -210,6 +212,8 @@ export function AccountPanel({
       setStatusError(null);
     } catch (err) {
       setStatusError(cleanIpcError(err));
+    } finally {
+      setSettled((n) => n + 1);
     }
   }, []);
 
@@ -219,13 +223,22 @@ export function AccountPanel({
 
   // Focus the control that stands in for the one that opened the dialog, once the panel has drawn it.
   useEffect(() => {
-    const r = focusRequest(pendingFocus, {
-      signOut: signOutButton.current !== null,
-      signIn: signInButton.current !== null,
-    });
+    const r = focusRequest(
+      pendingFocus,
+      { signOut: signOutButton.current !== null, signIn: signInButton.current !== null },
+      settled,
+    );
     if (r.focus) (r.focus === 'sign-out' ? signOutButton : signInButton).current?.focus();
     if (!r.keep) setPendingFocus(null);
-  }, [pendingFocus, status, inUse]);
+  }, [pendingFocus, status, inUse, settled]);
+
+  // Focus that moves anywhere else (the person's own move) cancels the request.
+  useEffect(() => {
+    if (!pendingFocus) return;
+    const drop = (): void => setPendingFocus(null);
+    document.addEventListener('focusin', drop);
+    return () => document.removeEventListener('focusin', drop);
+  }, [pendingFocus]);
 
   useEffect(() => {
     if (!available) return;
@@ -279,7 +292,10 @@ export function AccountPanel({
     if (outcome.kind === 'stay') show(outcome.state);
     else {
       setConfirm(CLOSED);
-      setPendingFocus(afterConfirmClose(outcome.kind === 'used' ? 'used' : 'signed-out') as 'sign-out' | 'sign-in');
+      setPendingFocus({
+        target: afterConfirmClose(outcome.kind === 'used' ? 'used' : 'signed-out') as 'sign-out' | 'sign-in',
+        since: settled,
+      });
       if (outcome.kind === 'signed-out') {
         setActionError(SIGNED_OUT);
         await refresh();

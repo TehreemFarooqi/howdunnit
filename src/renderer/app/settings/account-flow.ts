@@ -126,17 +126,25 @@ export function afterConfirmClose(why: 'cancelled' | 'used' | 'signed-out'): 'op
   return why === 'signed-out' ? 'sign-in' : 'opener';
 }
 
+/** A request to focus a control once it is drawn; `since` is how many status reads had settled when it was made. */
+export interface FocusRequest {
+  target: 'sign-out' | 'sign-in';
+  since: number;
+}
+
 /**
- * What the panel does with a focus request: hand focus to the control once it is drawn, and keep the request while it is not (after
- * "signed out" the Sign in button appears only when the status has been read again).
+ * What the panel does with a focus request, which lives for one status read: focus goes to the control once it is drawn, and the request
+ * is dropped when the next read settled (success or failure) whether or not the control exists, so it can never steal focus later.
  */
 export function focusRequest(
-  pending: 'sign-out' | 'sign-in' | null,
+  pending: FocusRequest | null,
   present: { signOut: boolean; signIn: boolean },
+  settled: number,
 ): { focus: 'sign-out' | 'sign-in' | null; keep: boolean } {
   if (pending === null) return { focus: null, keep: false };
-  const there = pending === 'sign-out' ? present.signOut : present.signIn;
-  return there ? { focus: pending, keep: false } : { focus: null, keep: true };
+  const there = pending.target === 'sign-out' ? present.signOut : present.signIn;
+  if (there) return { focus: pending.target, keep: false };
+  return { focus: null, keep: settled <= pending.since };
 }
 
 /**

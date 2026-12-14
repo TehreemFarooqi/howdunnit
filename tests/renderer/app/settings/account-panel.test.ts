@@ -376,11 +376,20 @@ describe('the pasted code', () => {
 });
 
 describe('focus after the confirmation closes', () => {
-  it('waits until the control it asked for is drawn, then hands it over', () => {
-    expect(focusRequest(null, { signOut: true, signIn: false })).toEqual({ focus: null, keep: false });
-    expect(focusRequest('sign-in', { signOut: true, signIn: false })).toEqual({ focus: null, keep: true });
-    expect(focusRequest('sign-in', { signOut: false, signIn: true })).toEqual({ focus: 'sign-in', keep: false });
-    expect(focusRequest('sign-out', { signOut: true, signIn: false })).toEqual({ focus: 'sign-out', keep: false });
-    expect(focusRequest('sign-out', { signOut: false, signIn: false })).toEqual({ focus: null, keep: true });
+  const both = { signOut: true, signIn: true };
+  const none = { signOut: false, signIn: false };
+  it('hands focus over once the control it asked for is drawn', () => {
+    expect(focusRequest(null, both, 0)).toEqual({ focus: null, keep: false });
+    expect(focusRequest({ target: 'sign-in', since: 0 }, { signOut: true, signIn: false }, 0)).toEqual({
+      focus: null,
+      keep: true,
+    });
+    expect(focusRequest({ target: 'sign-in', since: 0 }, both, 0)).toEqual({ focus: 'sign-in', keep: false });
+  });
+  it('is one shot: once the next status read has settled it is dropped, drawn control or not', () => {
+    expect(focusRequest({ target: 'sign-in', since: 0 }, none, 1)).toEqual({ focus: null, keep: false });
+    expect(focusRequest({ target: 'sign-out', since: 2 }, none, 2)).toEqual({ focus: null, keep: true });
+    expect(focusRequest({ target: 'sign-out', since: 2 }, none, 3)).toEqual({ focus: null, keep: false });
+    expect(focusRequest({ target: 'sign-in', since: 0 }, both, 1)).toEqual({ focus: 'sign-in', keep: false });
   });
 });

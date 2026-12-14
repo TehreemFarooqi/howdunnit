@@ -31,7 +31,6 @@ const disclosure = (over: Partial<MeetingDisclosure> = {}): MeetingDisclosure =>
   microphone: true,
   autoAnswer: false,
   hideFromScreenShare: false,
-  billedBy: 'provider',
   needsKey: false,
   blocked: null,
   ...over,

@@ -57,7 +57,7 @@ function liveInputs(notes: () => Pick<NotesService, 'llmGap'>, o: MeetingOverrid
   return {
     answersHost: remoteHost(s.llm.provider, configuredEndpoint(s)),
     answersHere: addressIsThisPc(s.llm.provider, configuredEndpoint(s)),
-    billedByHowdunnit: billedByOf(s.llm.provider) === 'howdunnit',
+    billedByHowdunnit: billedByOf(s.llm.provider),
     // The same conditions `warmAnswerCache` checks first: the provider caches prompts and a model is chosen.
     warmsCache: cachesPrompt && s.llm.model.trim() !== '',
     microphone: s.meeting.microphone,

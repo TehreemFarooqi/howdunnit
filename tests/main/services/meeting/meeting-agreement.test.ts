@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { answerDestination } from '../../../../src/main/services/llm/destination';
+import { ACCOUNT_BILLER, ACCOUNT_SERVER, ACCOUNT_UPSTREAM } from '../../../../src/main/services/project/consent-text';
 import { ollamaSpec } from '../../../../src/shared/provider-specs/ollama';
 import {
   AGREEMENT_TTL_MS,
@@ -264,17 +266,26 @@ describe('the agreement note', () => {
 });
 
 describe('account mode on the meeting sheet', () => {
-  it('says Howdunnit pays for the answers only when the account is the answers provider', () => {
-    const account = meetingDisclosure({ ...base, providerName: 'Howdunnit account', billedByHowdunnit: true });
-    const own = meetingDisclosure(base);
-    expect(account.billedBy).toBe('howdunnit');
-    expect(own.billedBy).toBe('provider');
-    expect(account.map[1]!.text).toContain('Howdunnit');
-    expect(own.map[1]!.text).not.toContain('Howdunnit');
+  const text = (rows: { label: string; text: string }[]): string => rows.map((r) => `${r.label}\n${r.text}`).join('\n');
+  it("names Howdunnit's server, Anthropic and who is billed only when the account is the answers provider", () => {
+    const account = meetingDisclosure({ ...base, providerName: 'Howdunnit account', billedByHowdunnit: true }).map;
+    expect(text(account)).toContain(ACCOUNT_SERVER);
+    expect(text(account)).toContain(ACCOUNT_UPSTREAM);
+    expect(text(account)).toMatch(new RegExp(`${ACCOUNT_BILLER} is billed`));
+    expect(text(account)).not.toContain('Howdunnit account');
+    for (const o of [base, { ...base, providerName: 'OpenAI' }, { ...base, answersHost: 'box.test:1234' }]) {
+      const t = text(meetingDisclosure(o).map);
+      expect(t).not.toContain(ACCOUNT_SERVER);
+      expect(t).not.toMatch(/billed/i);
+    }
   });
   it('an agreement made for another provider does not carry over to the account', () => {
-    const own = meetingFingerprint({ ...base, destination: '["anthropic","","claude-sonnet-5-5"]' });
-    const account = meetingFingerprint({ ...base, destination: '["howdunnit","","claude-sonnet-5-5"]' });
+    const llm = { provider: 'anthropic', model: 'claude-sonnet-5-5', maxTokens: 1 } as never;
+    const own = meetingFingerprint({ ...base, destination: answerDestination(llm) });
+    const account = meetingFingerprint({
+      ...base,
+      destination: answerDestination({ ...(llm as object), provider: 'howdunnit' } as never),
+    });
     expect(account).not.toBe(own);
   });
 });

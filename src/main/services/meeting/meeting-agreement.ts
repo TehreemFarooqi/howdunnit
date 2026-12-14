@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { MSG_AGREE_RUNNING, MSG_SETTINGS_CHANGED } from '../../../shared/constants';
+import { ACCOUNT_BILLER, ACCOUNT_SERVER, ACCOUNT_UPSTREAM } from '../project/consent-text';
 import type { MeetingDisclosure } from '../../../shared/types';
 
 // The agreement to listen. The before-you-start screen shows words written here, from the settings as they are now, and sends back
@@ -82,11 +83,14 @@ export const MEETING_NOTE = 'Tell the people in the meeting that an assistant is
  */
 export function meetingDisclosure(i: MeetingDisclosureInput): MeetingDisclosure {
   // The host is named when the answers leave this PC for an address the user typed, so the sentence never reads as local when it is not.
-  const name = i.answersHost
-    ? `${i.providerName} at ${i.answersHost}`
-    : i.answersHere
-      ? `${i.providerName} on this PC`
-      : i.providerName;
+  const account = i.billedByHowdunnit === true;
+  const name = account
+    ? ACCOUNT_SERVER
+    : i.answersHost
+      ? `${i.providerName} at ${i.answersHost}`
+      : i.answersHere
+        ? `${i.providerName} on this PC`
+        : i.providerName;
   const map: MeetingDisclosure['map'] = [
     {
       label: `To ${i.sttName}`,
@@ -101,7 +105,9 @@ export function meetingDisclosure(i: MeetingDisclosureInput): MeetingDisclosure 
         (i.warmsCache
           ? ' The project notes are also sent once when listening starts, before anyone speaks, to speed up the first answer.'
           : '') +
-        (i.billedByHowdunnit ? ' Howdunnit is billed for these answers, against your plan.' : ''),
+        (account
+          ? ` ${ACCOUNT_SERVER} passes them on to ${ACCOUNT_UPSTREAM}, and ${ACCOUNT_BILLER} is billed for the answers, against your plan.`
+          : ''),
     },
   ];
   // Automatic answers are a live switch, so their row is always there: what is sent now, or what switching them on sends. What is judged
@@ -120,7 +126,6 @@ export function meetingDisclosure(i: MeetingDisclosureInput): MeetingDisclosure 
     map,
     note: MEETING_NOTE,
     fingerprint: meetingFingerprint(i),
-    billedBy: i.billedByHowdunnit ? 'howdunnit' : 'provider',
     microphone: i.microphone,
     autoAnswer: i.autoAnswer,
     hideFromScreenShare: i.hideFromScreenShare,

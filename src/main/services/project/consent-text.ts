@@ -44,13 +44,13 @@ export function providerFingerprint(i: { providerId: string; model: string; base
     .slice(0, 16);
 }
 
-/** Who is billed for the calls: Howdunnit, when the Howdunnit account is the provider, or the provider whose key the user set. A constant, so nothing compares a sentence. */
-export const BILLED_BY_HOWDUNNIT = 'howdunnit';
-export const BILLED_BY_PROVIDER = 'provider';
-export type BilledBy = typeof BILLED_BY_HOWDUNNIT | typeof BILLED_BY_PROVIDER;
+/** The words the sheets insert for the Howdunnit account: who is billed, the server the data goes through, and who receives it from there. */
+export const ACCOUNT_BILLER = 'Howdunnit';
+export const ACCOUNT_UPSTREAM = 'Anthropic';
+export const ACCOUNT_SERVER = "Howdunnit's server";
 
-export const billedByOf = (providerId: string): BilledBy =>
-  isAccountProviderId(providerId) ? BILLED_BY_HOWDUNNIT : BILLED_BY_PROVIDER;
+/** True when the Howdunnit account is the provider: the data goes through Howdunnit's server and Howdunnit is billed. Decided by the provider id, never by a sentence. */
+export const billedByOf = (providerId: string): boolean => isAccountProviderId(providerId);
 
 /** A project name safe to show on one line: control characters become spaces, at most 80 characters. */
 export const cleanProjectName = (s: string): string => clean(s, 80) || 'this project';
@@ -134,8 +134,8 @@ function apiName(providerName: string): string {
  * The card shows the spend as the build runs, from the tokens each call used (`prices.ts`).
  */
 function costItem(i: DisclosureInfo): string {
-  if (billedByOf(i.providerId) === BILLED_BY_HOWDUNNIT)
-    return 'Cost: billed by Howdunnit, against your plan. It grows with the number of features in the project, and the card shows the spend as the build runs';
+  if (billedByOf(i.providerId))
+    return `Cost: billed by ${ACCOUNT_BILLER}, against your plan. It grows with the number of features in the project, and the card shows the spend as the build runs`;
   const other = otherMachine(i);
   if (other) return `Cost: none tracked, the model runs at ${other}, which is not this PC`;
   if (i.pricing === 'free') return 'Cost: none, the model runs on this PC';
@@ -154,6 +154,12 @@ function timeItem(i: DisclosureInfo): string {
 }
 
 function estimate(i: DisclosureInfo): Estimate {
+  if (billedByOf(i.providerId))
+    return {
+      lead: 'What preparing takes:',
+      items: [costItem(i), timeItem(i)],
+      note: `A build runs until it is done or you press Stop. ${ACCOUNT_BILLER} counts what it uses against your plan.`,
+    };
   return {
     lead: 'What preparing takes:',
     items: [costItem(i), timeItem(i)],
@@ -163,18 +169,22 @@ function estimate(i: DisclosureInfo): Estimate {
 
 /** What the person agrees to when they press "Prepare project". */
 export function disclosure(i: DisclosureInfo): Disclosure {
-  const provider = i.providerName;
+  const account = billedByOf(i.providerId);
+  // The account has no provider name to show: the data goes through Howdunnit's server to Anthropic.
+  const provider = account ? `${ACCOUNT_SERVER}, which passes it on to ${ACCOUNT_UPSTREAM}` : i.providerName;
   const local = runsHere(i);
   const other = otherMachine(i);
   return {
     summary: [
       'Read on this PC: the code, the git history and the Claude Code and Cursor history of this folder.',
-      other
-        ? `Sent to your AI provider, now ${provider} at ${other}: redacted code and that history, to write the project notes.`
-        : local
-          ? `Used by your AI provider, now ${provider}, on this PC: redacted code and that history, to write the project notes.`
-          : `Sent to your AI provider, now ${provider}: redacted code and that history, to write the project notes.`,
-      `Kept on this PC: the project notes and the index. Questions you ask later ${other ? 'send redacted excerpts to that address' : local ? 'use the same local model' : 'send redacted excerpts to your provider'}.`,
+      account
+        ? `Sent through ${ACCOUNT_SERVER} to ${ACCOUNT_UPSTREAM}: redacted code and that history, to write the project notes.`
+        : other
+          ? `Sent to your AI provider, now ${provider} at ${other}: redacted code and that history, to write the project notes.`
+          : local
+            ? `Used by your AI provider, now ${provider}, on this PC: redacted code and that history, to write the project notes.`
+            : `Sent to your AI provider, now ${provider}: redacted code and that history, to write the project notes.`,
+      `Kept on this PC: the project notes and the index. Questions you ask later ${account ? `send redacted excerpts the same way, through ${ACCOUNT_SERVER} to ${ACCOUNT_UPSTREAM}` : other ? 'send redacted excerpts to that address' : local ? 'use the same local model' : 'send redacted excerpts to your provider'}.`,
       'Secrets are removed in common key and password formats.',
     ],
     lines: [
@@ -232,7 +242,6 @@ export function prepareDisclosure(i: {
     lines: d.lines,
     estimate: d.estimate,
     fingerprint: i.fingerprint,
-    billedBy: billedByOf(i.providerId),
     pricing: i.pricing,
     hasConsent: i.notes.consent?.on === true,
     blocked: i.notes.blocked === PREPARE_FIRST ? null : i.notes.blocked,

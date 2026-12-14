@@ -187,7 +187,6 @@ describe('the Meetings section', () => {
             microphone: true,
             autoAnswer: false,
             hideFromScreenShare: false,
-            billedBy: 'provider',
             needsKey: false,
             blocked: null,
           },
