@@ -61,6 +61,8 @@ export interface HistoryTally {
   leftOut: number;
   /** Set when a history pass gave up on a rate limit or an overload: the rest of the history is left for the next build. */
   busy: boolean;
+  /** Set when a history pass was refused by the account server for a reason waiting does not cure: the build ends with that reason. */
+  refused?: string;
   /** Pieces the passes have read so far, counted as each pass last reported them, so a pass that throws still counts against the 150. */
   piecesRead: number;
   /** The result of each pass; `historyPass` in the result is the two added together. */

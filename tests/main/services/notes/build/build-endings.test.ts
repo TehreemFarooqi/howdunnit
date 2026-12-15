@@ -19,10 +19,12 @@ import {
   instantClock,
   newStore,
   pageText,
+  seedMap,
   stagedAgent,
   type CallInfo,
 } from '../../../../helpers/staged-agent';
 import { TEMPORARY_GIVE_UP_MS } from '../../../../../src/main/services/temporary';
+import { seed as seedHistory } from '../../../../helpers/decision-mining';
 import { onStore, onSeeded, onNotes } from '../../../../helpers/build-scenarios';
 
 // Every way a build can end: the reason code, what was written, what is left planned, and that the work done before the end is kept.
@@ -414,6 +416,34 @@ describe('what a build reports for each way it ends', () => {
       ),
     );
     expect(used.slept).toEqual([]);
+  });
+
+  it('an account refusal while the history is read ends the build with that reason, with no wait', async () => {
+    const clock = instantClock();
+    let mining = 0;
+    const agent = stagedAgent();
+    const store = newStore();
+    seedMap(store);
+    seedHistory(store, 1);
+    const r = await onStore(store, (s) =>
+      buildNotes(
+        buildDeps(s, {
+          ...onAccount,
+          clock,
+          run: async (opts) => {
+            if (Object.keys(opts.tools).length === 0) {
+              mining += 1;
+              throw accountRefusal('allowance_used', 402);
+            }
+            return agent.run(opts);
+          },
+        }),
+      ),
+    );
+    expect(r.reason).toBe('error');
+    expect(r.message).toContain(ERROR_TEXT['account:allowance_used'].replace(/\.$/, ''));
+    expect(clock.slept).toEqual([]);
+    expect(mining).toBe(1);
   });
 
   it('a stop that leaves pages unwritten says how far the notes got, and a finished build says how many it wrote', async () => {

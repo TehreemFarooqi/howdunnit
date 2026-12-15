@@ -165,19 +165,28 @@ describe('mineDecisions', () => {
     expect(peakAfter).toBe(2);
   });
 
-  it("stops at once, with no wait, on the account's monthly allowance", async () => {
-    const store = new Store(':memory:');
-    seed(store, 2);
-    const failure = vi.spyOn(store.decisions, 'recordEpisodeFailure');
-    const { call, calls } = scriptedCall([accountRefusal('allowance_used', 402)]);
-    const slept: number[] = [];
-    const clock = { now: () => 0, sleep: async (ms: number) => void slept.push(ms), random: () => 1 };
-    const r = await mineDecisions(deps(store, call, { clock, providerId: 'howdunnit', concurrency: 1 }));
-    expect(slept).toEqual([]);
-    expect(calls.length).toBeLessThanOrEqual(3);
-    expect(r.gaveUp).toBeUndefined();
-    expect(failure).not.toHaveBeenCalled();
-  });
+  it.each([
+    ['allowance_used', 402],
+    ['not_signed_in', 401],
+    ['account_stopped', 403],
+  ])(
+    'ends at once on the account refusal %s: one call, no wait, no failure, the code in the result',
+    async (code, status) => {
+      const store = new Store(':memory:');
+      seed(store, 3);
+      const failure = vi.spyOn(store.decisions, 'recordEpisodeFailure');
+      const { call, calls } = scriptedCall([accountRefusal(code, status)]);
+      const slept: number[] = [];
+      const clock = { now: () => 0, sleep: async (ms: number) => void slept.push(ms), random: () => 1 };
+      const r = await mineDecisions(deps(store, call, { clock, providerId: 'howdunnit', concurrency: 1 }));
+      expect(calls).toHaveLength(1);
+      expect(slept).toEqual([]);
+      expect(r.refused).toBe(`account:${code}`);
+      expect(r).toMatchObject({ malformed: 0, stopped: true });
+      expect(r.gaveUp).toBeUndefined();
+      expect(failure).not.toHaveBeenCalled();
+    },
+  );
 
   it('retries a timed-out piece twice, then counts it as a failure', async () => {
     const store = new Store(':memory:');

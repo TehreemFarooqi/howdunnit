@@ -141,6 +141,10 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
     // when it made the planner fail: a build that was stopped did not fail.
     const stopped = bc.checkStop();
     if (stopped) return run.ended(stopped);
+    if (run.reading.refused) {
+      bc.errorCategory = run.reading.refused;
+      return run.ended('error');
+    }
     if (planned !== 'failed' && planned !== 'stored') return run.ended(planned);
     // Only a first map can fail (an update never does): with no valid functionality handed in there is nothing to write.
     if (planned === 'failed') return run.result('error', MAP_FAILED);
@@ -169,6 +173,10 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
       if (stats && stats.steps > 0) run.reading.history = stats;
       const late = bc.checkStop();
       if (late) return run.ended(late);
+      if (run.reading.refused) {
+        bc.errorCategory = run.reading.refused;
+        return run.ended('error');
+      }
     }
     if (run.reading.busy) return run.result('history-busy');
     if (bc.stages.length === 0 && run.reading.decisions === null && run.reading.history === null)

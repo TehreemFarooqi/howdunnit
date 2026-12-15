@@ -18,7 +18,7 @@ import {
 import { REASON_TARGET, STATEMENT_TARGET, TITLE_TARGET } from '../../brain/model/decision';
 import { episodePlan, MAX_EPISODE_FAILED_TRIES, staleCodeEpisodeIds } from '../../brain/understand/episodes';
 import type { Episode } from '../../brain/model/episode';
-import { classifyAgentError, retryAfterMs } from '../llm/errors';
+import { classifyAgentError, retryAfterMs, type AccountCategory } from '../llm/errors';
 import { mayWait, realClock, TemporaryTrouble, type Clock } from '../temporary';
 
 // The mining pass: reads pieces of history (commits, discussions, memory notes) and the rationale comments of important files, up to MINING_CONCURRENCY at a time and
@@ -138,6 +138,8 @@ export interface MiningResult {
   /** Quotes repaired by rule, reasons left empty, and replacements established or not (numbers only). */
   quality: QualityCounts;
   /** Set when the pass gave up because the provider stayed overloaded or rate limiting for TEMPORARY_GIVE_UP_MS without answering a call. */
+  /** Set when the account server refused a call for a reason waiting does not cure (allowance used, account stopped, not signed in): the pass ended at once. */
+  refused?: AccountCategory;
   gaveUp?: 'rate limit' | 'account:rate_limited' | 'overloaded' | 'network' | 'timeout';
   /** Pieces still unmined after this pass: the next build reads them. Pieces left out because they keep failing are not counted. */
   remaining: number;
@@ -167,6 +169,7 @@ export function combineMining(a: MiningResult, b: MiningResult): MiningResult {
     malformed: a.malformed + b.malformed,
     spentUsd: a.spentUsd + b.spentUsd,
     stopped: a.stopped || b.stopped,
+    ...((a.refused ?? b.refused) ? { refused: (a.refused ?? b.refused)! } : {}),
     ...((a.gaveUp ?? b.gaveUp) ? { gaveUp: (a.gaveUp ?? b.gaveUp)! } : {}),
     drops,
     codeEpisodes: a.codeEpisodes + b.codeEpisodes,
@@ -211,6 +214,7 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
   /** Timeouts so far, per piece. */
   const timeouts = new Map<string, number>();
   let gaveUp: MiningResult['gaveUp'];
+  let refused: MiningResult['refused'];
   /** Pieces that reached the second failed try in this pass: left out from now on. */
   const newlyLeftOut = new Set<string>();
   /** Set the moment the third failure in a row happens, in the order calls finish: no call starts after it, whatever finishes later. */
@@ -310,6 +314,13 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
       progress();
       return;
     }
+    if (!ok && category !== null && category.startsWith('account:')) {
+      // The account server's refusal that waiting does not cure: no new call starts, calls in flight finish, and the piece is no failure of its own.
+      refused ??= category as AccountCategory;
+      givenUp = true;
+      progress();
+      return;
+    }
     // Any answer from the provider, good or not, ends a spell of trouble; a call cut off by the stop is no answer.
     if (ok || !(signal.aborted || category === 'aborted')) trouble.progress();
     done += 1;
@@ -394,6 +405,7 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
     spentUsd: spent,
     stopped,
     ...(gaveUp ? { gaveUp } : {}),
+    ...(refused ? { refused } : {}),
     drops,
     quality,
     remaining: remainingByTier[0] + remainingByTier[1] + remainingByTier[2],

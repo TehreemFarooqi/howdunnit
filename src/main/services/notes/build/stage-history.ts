@@ -86,6 +86,7 @@ export async function readHistory(
     reading.remaining += mined.remaining;
     reading.leftOut += mined.leftOut;
     if (mined.gaveUp) reading.busy = true;
+    if (mined.refused) reading.refused = mined.refused;
     if (name === 'decisions') reading.first = mined;
     else reading.later = mined;
     attachDecisions(store);

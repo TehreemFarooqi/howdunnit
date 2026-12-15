@@ -95,8 +95,10 @@ describe('the notes build words a refusal by its code', () => {
     const c = classifyAgentError(native(code, STATUS[code]), HOSTED);
     expect(c).toEqual({ category: `account:${code}`, status: STATUS[code] });
     // The per-minute limit is waited out by a build, so its build sentence is the give-up one (it names Continue preparing).
-    if (code === 'rate_limited') expect(ERROR_TEXT[c.category]).toEqual(expect.any(String));
-    else expect(ERROR_TEXT[c.category]).toBe(ACCOUNT_SENTENCES[code]);
+    if (code === 'rate_limited') {
+      expect(ERROR_TEXT[c.category]).toBeDefined();
+      expect(ERROR_TEXT[c.category]).not.toBe(ERROR_TEXT['provider error']);
+    } else expect(ERROR_TEXT[c.category]).toBe(ACCOUNT_SENTENCES[code]);
   });
 
   it('is found inside a wrapper, and never as a key problem or no-credit', () => {
