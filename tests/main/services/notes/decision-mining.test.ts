@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Store } from '../../../../src/main/brain/index/store';
 import { buildEpisodes } from '../../../../src/main/brain/understand/episodes';
 import { miningMessage, mineDecisions, type MiningDeps } from '../../../../src/main/services/notes/decision-mining';
@@ -16,7 +16,20 @@ import {
   scriptedCall,
   noRedact,
   deps,
+  seedMany,
+  settle,
 } from '../../../helpers/decision-mining';
+
+/** What the AI SDK raises for the account server's refusals: status, the body text, and the headers as a plain object. */
+const accountRefusal = (reason: string, status: number, headers: Record<string, string> = {}): Error =>
+  Object.assign(new Error('m'), {
+    name: 'AI_APICallError',
+    url: 'u',
+    requestBodyValues: {},
+    statusCode: status,
+    responseBody: JSON.stringify({ type: 'error', error: { type: reason, message: 'm' } }),
+    responseHeaders: headers,
+  });
 
 describe('mineDecisions', () => {
   it('stores the records of both episodes, computes statuses and marks both episodes mined', async () => {
@@ -91,6 +104,79 @@ describe('mineDecisions', () => {
     expect(calls).toHaveLength(5);
     expect(r).toMatchObject({ malformed: 0, stopped: false });
     expect(store.decisions.minedEpisodes().size).toBe(1);
+  });
+
+  it("waits out the account's rate limit for the retry-after it sent, tries the same piece again and counts no failure", async () => {
+    const store = new Store(':memory:');
+    seed(store, 1);
+    const failure = vi.spyOn(store.decisions, 'recordEpisodeFailure');
+    const limited = accountRefusal('rate_limited', 403, { 'retry-after': '2' });
+    const { call, calls } = scriptedCall([limited, reply()]);
+    let t = 0;
+    const slept: number[] = [];
+    const clock = {
+      now: () => t,
+      sleep: async (ms: number) => {
+        slept.push(ms);
+        t += ms;
+      },
+      random: () => 1,
+    };
+    const r = await mineDecisions(deps(store, call, { clock, providerId: 'howdunnit' }));
+    expect(calls).toHaveLength(2);
+    expect(calls[1].message).toBe(calls[0].message);
+    expect(slept).toEqual([2000]);
+    expect(r).toMatchObject({ malformed: 0, stopped: false });
+    expect(r.gaveUp).toBeUndefined();
+    expect(failure).not.toHaveBeenCalled();
+    expect(store.decisions.minedEpisodes().size).toBe(1);
+  });
+
+  it("halves the calls in flight once after the account's rate limit", async () => {
+    const store = new Store(':memory:');
+    seedMany(store, 8);
+    let refused = false;
+    let waited = false;
+    let activeAfter = 0;
+    let peakAfter = 0;
+    const call: Parameters<typeof deps>[1] = async () => {
+      const first = !refused;
+      refused = true;
+      if (first) throw accountRefusal('rate_limited', 403, { 'retry-after': '1' });
+      // The calls that were already in flight when the limit hit finish as they were; the count is of those started after the wait.
+      if (!waited) return { text: reply(), costUsd: 0 };
+      activeAfter += 1;
+      peakAfter = Math.max(peakAfter, activeAfter);
+      await settle(3);
+      activeAfter -= 1;
+      return { text: reply(), costUsd: 0 };
+    };
+    let t = 0;
+    const clock = {
+      now: () => t,
+      sleep: async (ms: number) => {
+        waited = true;
+        t += ms;
+      },
+      random: () => 1,
+    };
+    const r = await mineDecisions(deps(store, call, { clock, providerId: 'howdunnit', concurrency: 4 }));
+    expect(r).toMatchObject({ episodes: 8, malformed: 0 });
+    expect(peakAfter).toBe(2);
+  });
+
+  it("stops at once, with no wait, on the account's monthly allowance", async () => {
+    const store = new Store(':memory:');
+    seed(store, 2);
+    const failure = vi.spyOn(store.decisions, 'recordEpisodeFailure');
+    const { call, calls } = scriptedCall([accountRefusal('allowance_used', 402)]);
+    const slept: number[] = [];
+    const clock = { now: () => 0, sleep: async (ms: number) => void slept.push(ms), random: () => 1 };
+    const r = await mineDecisions(deps(store, call, { clock, providerId: 'howdunnit', concurrency: 1 }));
+    expect(slept).toEqual([]);
+    expect(calls.length).toBeLessThanOrEqual(3);
+    expect(r.gaveUp).toBeUndefined();
+    expect(failure).not.toHaveBeenCalled();
   });
 
   it('retries a timed-out piece twice, then counts it as a failure', async () => {

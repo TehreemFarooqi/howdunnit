@@ -42,8 +42,16 @@ const RETRY_AFTER_CAP_MS = 5 * 60_000;
 export const MAX_TIMEOUT_RETRIES = 2;
 
 /** The error categories that mean "try again later": the work is fine, the provider is busy or limiting, or the connection dropped. */
-export function isTemporary(category: string | undefined): category is 'overloaded' | 'rate limit' | 'network' {
-  return category === 'overloaded' || category === 'rate limit' || category === 'network';
+export function isTemporary(
+  category: string | undefined,
+): category is 'overloaded' | 'rate limit' | 'network' | 'account:rate_limited' {
+  // The account server's per-minute limit comes with its retry-after; its other refusals (the monthly allowance, a stopped account) do not pass.
+  return (
+    category === 'overloaded' ||
+    category === 'rate limit' ||
+    category === 'network' ||
+    category === 'account:rate_limited'
+  );
 }
 
 /**

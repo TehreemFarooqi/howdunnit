@@ -6,7 +6,7 @@
 import { accountReasonOf, type AccountReason } from '../../../shared/account-reasons';
 import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
 
-/** A refusal by the Howdunnit account server, with its reason code. It is never temporary: the server's refusals are not retried. */
+/** A refusal by the Howdunnit account server, with its reason code. Only `account:rate_limited` is temporary (temporary.ts); the others are never retried. */
 export type AccountCategory = `account:${AccountReason}`;
 
 export type AgentErrorCategory =
@@ -46,6 +46,7 @@ type Loose = {
   data?: unknown;
   responseBody?: unknown;
   responseHeaders?: unknown;
+  headers?: unknown;
 };
 
 function validStatus(v: unknown): number | undefined {
@@ -107,10 +108,12 @@ export function noCredit(err: unknown): boolean {
 /** How long the provider asked us to wait (retry-after-ms, or retry-after in seconds or as a date), from the error or what it wraps. Milliseconds only; no header text. */
 export function retryAfterMs(err: unknown): number | undefined {
   for (const e of chain(err)) {
-    const h = e.responseHeaders;
+    // The AI SDK's APICallError keeps a plain object in responseHeaders; the official client's APIError keeps a Headers in headers.
+    const h = e.responseHeaders ?? e.headers;
     if (typeof h !== 'object' || h === null) continue;
     const get = (name: string): string | undefined => {
-      const v = (h as Record<string, unknown>)[name];
+      const v =
+        typeof (h as Headers).get === 'function' ? (h as Headers).get(name) : (h as Record<string, unknown>)[name];
       return typeof v === 'string' || typeof v === 'number' ? String(v).trim() : undefined;
     };
     const ms = get('retry-after-ms');

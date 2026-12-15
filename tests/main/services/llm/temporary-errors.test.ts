@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ACCOUNT_REASONS } from '../../../../src/shared/account-reasons';
 import { classifyAgentError, retryAfterMs } from '../../../../src/main/services/llm/errors';
 import {
   abortableSleep,
@@ -64,6 +65,12 @@ describe('classifyAgentError: temporary overload', () => {
     expect(isTemporary('rate limit')).toBe(true);
     expect(isTemporary('network')).toBe(true);
     expect(['provider error', 'auth', 'timeout', 'aborted', undefined].some((c) => isTemporary(c))).toBe(false);
+  });
+  it('waits for the account rate limit and for nothing else the account says', () => {
+    expect(isTemporary('account:rate_limited')).toBe(true);
+    for (const r of ACCOUNT_REASONS) if (r !== 'rate_limited') expect(isTemporary(`account:${r}`)).toBe(false);
+    expect(mayWait('account:rate_limited', 'a', new Map())).toBe(true);
+    expect(mayWait('account:allowance_used', 'a', new Map())).toBe(false);
   });
   it('allows a timeout to be retried up to its limit per work item, then no more; other categories never use the allowance', () => {
     const tries = new Map<string, number>();

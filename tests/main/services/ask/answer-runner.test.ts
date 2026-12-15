@@ -1,4 +1,5 @@
 /* eslint-disable require-yield -- stub providers that only throw or wait are still async generators */
+import { APIError } from '@anthropic-ai/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LlmEvent, LlmRequest, Usage } from '../../../../src/shared/types';
 import { STREAM_ENDED_EARLY } from '../../../../src/main/services/llm/provider';
@@ -17,6 +18,7 @@ import {
   type AnswerSink,
   type RunDeps,
 } from '../../../../src/main/services/ask/answer-runner';
+import { ACCOUNT_SENTENCES } from '../../../../src/shared/account-reasons';
 import { EmptyAnswerError } from '../../../../src/main/services/llm/errors';
 
 const request: LlmRequest = {
@@ -199,6 +201,28 @@ describe('runAnswer', () => {
     await runAnswer(sink, request, deps(bad));
     expect(calls).toEqual(['claude-sonnet-5-5']);
     expect(events).toEqual(['error:bad: rate limit (HTTP 429)']);
+  });
+
+  it("the account's rate limit ends an answer at once, with its reason: no wait and one call, however long the retry-after", async () => {
+    // Meeting answers and typed questions both go through runAnswer; only the notes build waits for a rate limit.
+    const calls: string[] = [];
+    const limited = provider('howdunnit', async function* (req) {
+      calls.push(req.model);
+      throw APIError.generate(
+        403,
+        { type: 'error', error: { type: 'rate_limited', message: 'm' } },
+        'm',
+        new Headers({ 'retry-after': '60' }),
+      );
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { sink, events } = sinkSpy();
+    const t0 = Date.now();
+    await runAnswer(sink, request, deps(limited));
+    expect(Date.now() - t0).toBeLessThan(5000);
+    expect(calls).toHaveLength(1);
+    expect(events).toEqual([expect.stringContaining('howdunnit: ')]);
+    expect(events[0]).toContain(ACCOUNT_SENTENCES.rate_limited);
   });
 
   it('builds the request from what the provider can do', async () => {

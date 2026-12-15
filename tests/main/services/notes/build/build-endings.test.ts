@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+// The account provider exists only in the Store build.
+vi.mock('../../../../../src/shared/flavour', () => ({ FLAVOUR: 'store', accountAvailable: () => true }));
+
 import { Store } from '../../../../../src/main/brain/index/store';
 import { NoteTree } from '../../../../../src/main/brain/understand/tree';
 import {
@@ -10,12 +13,37 @@ import {
   type Consent,
   type StopReason,
 } from '../../../../../src/main/services/notes/build/orchestrator';
-import { MODEL, buildDeps, newStore, pageText, stagedAgent, type CallInfo } from '../../../../helpers/staged-agent';
+import {
+  MODEL,
+  buildDeps,
+  instantClock,
+  newStore,
+  pageText,
+  stagedAgent,
+  type CallInfo,
+} from '../../../../helpers/staged-agent';
+import { TEMPORARY_GIVE_UP_MS } from '../../../../../src/main/services/temporary';
 import { onStore, onSeeded, onNotes } from '../../../../helpers/build-scenarios';
 
 // Every way a build can end: the reason code, what was written, what is left planned, and that the work done before the end is kept.
 
 const httpError = (status: number): Error => Object.assign(new Error(`HTTP ${status}`), { status });
+
+/** The AI SDK's error for a refusal by the account server, as the build's runs raise it. */
+const accountRefusal = (reason: string, status: number, headers: Record<string, string> = {}): Error =>
+  Object.assign(new Error('m'), {
+    name: 'AI_APICallError',
+    url: 'u',
+    requestBodyValues: {},
+    statusCode: status,
+    responseBody: JSON.stringify({ type: 'error', error: { type: reason, message: 'm' } }),
+    responseHeaders: headers,
+  });
+/** A build on the Howdunnit account. */
+const onAccount = {
+  llm: () => ({ provider: 'howdunnit' as const, model: MODEL, apiKey: 'session-token', pricing: 'known' as const }),
+  currentProvider: () => 'howdunnit' as string,
+};
 
 /** A value that changes once the first page has handed in its text. */
 function afterFirstPage<T>(before: T, after: T): { value: () => T; afterStep: (c: CallInfo) => void } {
@@ -135,6 +163,29 @@ const ENDINGS: Record<string, Ending> = {
     stages: ['pages'],
     errorText: ERROR_TEXT['rate limit'],
     make: seeded((s) => buildNotes(buildDeps(s, { run: failPages(() => httpError(429)) }))),
+  },
+  'the account rate limit lasts past the give-up time': {
+    reason: 'error',
+    pages: NONE,
+    stages: ['pages'],
+    errorText: ERROR_TEXT['account:rate_limited'],
+    make: seeded((s) =>
+      buildNotes(
+        buildDeps(s, {
+          ...onAccount,
+          run: failPages(() => accountRefusal('rate_limited', 403, { 'retry-after': '30' })),
+        }),
+      ),
+    ),
+  },
+  'the account allowance is used up': {
+    reason: 'error',
+    pages: NONE,
+    stages: ['pages'],
+    errorText: ERROR_TEXT['account:allowance_used'],
+    make: seeded((s) =>
+      buildNotes(buildDeps(s, { ...onAccount, run: failPages(() => accountRefusal('allowance_used', 402)) })),
+    ),
   },
   // Something changes mid-build: the page already written stays, the build stops with the reason.
   'the provider changes mid-build': {
@@ -340,6 +391,29 @@ describe('what a build reports for each way it ends', () => {
     if (want.steps !== undefined) expect(r.steps).toBe(want.steps);
     if (want.stages !== undefined) expect(r.stages.map((x) => x.name)).toEqual(want.stages);
     if (want.errorText) expect(r.message).toContain(want.errorText.replace(/\.$/, ''));
+  });
+
+  it('the account rate limit is waited out until the give-up time, and the allowance ends the build with no wait', async () => {
+    const limited = instantClock();
+    const start = limited.t;
+    await onSeeded((s) =>
+      buildNotes(
+        buildDeps(s, {
+          ...onAccount,
+          clock: limited,
+          run: failPages(() => accountRefusal('rate_limited', 403, { 'retry-after': '30' })),
+        }),
+      ),
+    );
+    expect(limited.slept.length).toBeGreaterThan(1);
+    expect(limited.t - start).toBeGreaterThanOrEqual(TEMPORARY_GIVE_UP_MS);
+    const used = instantClock();
+    await onSeeded((s) =>
+      buildNotes(
+        buildDeps(s, { ...onAccount, clock: used, run: failPages(() => accountRefusal('allowance_used', 402)) }),
+      ),
+    );
+    expect(used.slept).toEqual([]);
   });
 
   it('a stop that leaves pages unwritten says how far the notes got, and a finished build says how many it wrote', async () => {

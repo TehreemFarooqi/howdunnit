@@ -35,6 +35,8 @@ export const ERROR_TEXT: Record<string, string> = {
   'provider error': 'The AI provider returned an error. Try again.',
   // A refusal by the Howdunnit account server: one sentence per reason code, keyed `account:<code>` as classifyAgentError names it.
   ...Object.fromEntries(ACCOUNT_REASONS.map((r) => [`account:${r}`, ACCOUNT_SENTENCES[r]])),
+  // The build waits out the account's per-minute limit, so it ends on this one only after TEMPORARY_GIVE_UP_MS of it.
+  'account:rate_limited': `Your Howdunnit account kept hitting its per-minute limit for ${TEMPORARY_GIVE_UP_TEXT}. Continue preparing to carry on.`,
 };
 
 export const MAP_FAILED = 'The map of the project could not be made. Try again.';

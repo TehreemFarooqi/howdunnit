@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,7 +16,9 @@ import {
   accountReasonOf,
   type AccountReason,
 } from '../../../../src/shared/account-reasons';
-import { classifyAgentError } from '../../../../src/main/services/llm/errors';
+import { classifyAgentError, retryAfterMs } from '../../../../src/main/services/llm/errors';
+import { runAgent } from '../../../../src/main/services/llm/ai-sdk';
+import { howdunnitProvider } from '../../../../src/main/services/llm/anthropic';
 import { ERROR_TEXT } from '../../../../src/main/services/notes/build/messages';
 import { IPC } from '../../../../src/shared/ipc-contract';
 import type { LlmProvider } from '../../../../src/main/services/llm/provider';
@@ -90,7 +94,9 @@ describe('the notes build words a refusal by its code', () => {
   it.each(ACCOUNT_REASONS)('%s: the category carries the code and has its own sentence', (code) => {
     const c = classifyAgentError(native(code, STATUS[code]), HOSTED);
     expect(c).toEqual({ category: `account:${code}`, status: STATUS[code] });
-    expect(ERROR_TEXT[c.category]).toBe(ACCOUNT_SENTENCES[code]);
+    // The per-minute limit is waited out by a build, so its build sentence is the give-up one (it names Continue preparing).
+    if (code === 'rate_limited') expect(ERROR_TEXT[c.category]).toEqual(expect.any(String));
+    else expect(ERROR_TEXT[c.category]).toBe(ACCOUNT_SENTENCES[code]);
   });
 
   it('is found inside a wrapper, and never as a key problem or no-credit', () => {
@@ -101,6 +107,65 @@ describe('the notes build words a refusal by its code', () => {
 
   it('a 401 with no account code is still a key problem', () => {
     expect(classifyAgentError(native('authentication_error', 401), HOSTED).category).toBe('auth');
+  });
+});
+
+describe('the account server rate-limit reply, as each SDK raises it', () => {
+  /** A local server that answers like the account server: 403 rate_limited with retry-after in whole seconds. */
+  async function limited(seconds: number) {
+    const server = createServer((_req, res) => {
+      res
+        .writeHead(403, { 'content-type': 'application/json', 'retry-after': String(seconds) })
+        .end(JSON.stringify(body('rate_limited')));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as AddressInfo;
+    return { url: `http://127.0.0.1:${port}`, close: () => new Promise<void>((r) => server.close(() => r())) };
+  }
+
+  it('the official client keeps the wait and the reason', async () => {
+    const server = await limited(7);
+    try {
+      const err = await (async () => {
+        for await (const _ of howdunnitProvider.stream(
+          { model: 'claude-haiku-5-5', maxTokens: 10, system: [], messages: [{ role: 'user', content: 'q' }] } as never,
+          { apiKey: 't', baseURL: server.url, signal: new AbortController().signal, maxRetries: 0 },
+        ))
+          void _;
+      })().then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(classifyAgentError(err, HOSTED)).toEqual({ category: 'account:rate_limited', status: 403 });
+      expect(retryAfterMs(err)).toBe(7000);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('the notes build client keeps the wait and the reason', async () => {
+    const server = await limited(7);
+    try {
+      const err = await runAgent({
+        provider: 'howdunnit',
+        capabilities: howdunnitProvider.capabilities,
+        apiKey: 't',
+        baseURL: server.url,
+        model: 'claude-sonnet-5-5',
+        instructions: 'x',
+        messages: [{ role: 'user', content: 'hi' }],
+        tools: {},
+        maxSteps: 1,
+        maxRetries: 0,
+      } as never).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(classifyAgentError(err, HOSTED)).toEqual({ category: 'account:rate_limited', status: 403 });
+      expect(retryAfterMs(err)).toBe(7000);
+    } finally {
+      await server.close();
+    }
   });
 });
 
