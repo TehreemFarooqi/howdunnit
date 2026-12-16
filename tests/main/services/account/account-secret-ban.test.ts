@@ -1,12 +1,9 @@
-import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
+import { banMessages } from '../../../helpers/eslint-ban';
 
 // The ban must still match its target: the account's secret id is touched through account-token.ts alone.
-async function syntaxMessages(filePath: string, code: string): Promise<string[]> {
-  const eslint = new ESLint({ cwd: process.cwd() });
-  const [result] = await eslint.lintText(code, { filePath });
-  return (result?.messages ?? []).filter((m) => m.ruleId === 'no-restricted-syntax').map((m) => m.message);
-}
+const syntaxMessages = (filePath: string, code: string): Promise<string[]> =>
+  banMessages('no-restricted-syntax', filePath, code);
 
 const CALLS = [
   "import { getSecret } from '../config/secrets';\nvoid getSecret('howdunnit');\n",
