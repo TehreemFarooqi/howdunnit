@@ -29,9 +29,12 @@ import type { AccountStatus, ProviderInfo } from '../../../../src/shared/types';
 // There is no DOM in this suite, so a screen is drawn to markup and read back by role and accessible name: a button by its text, a field by
 // its label, a dialog by the heading it is labelled by, a description by the id a control points at. Nothing here pins copy or layout.
 const html = (el: React.ReactElement): string => renderToStaticMarkup(el);
+// The text of React's own static markup: the pieces between its tags, joined, with its escapes undone. React escapes `<` in text,
+// so every `<` in the markup opens one of its tags. This reads our components' output and never cleans untrusted HTML.
 const strip = (s: string): string =>
   s
-    .replace(/<[^>]*>/g, '')
+    .split(/<[^>]*>/)
+    .join('')
     .replace(/&amp;|&#x27;|&quot;/g, (m) => ({ '&amp;': '&', '&#x27;': "'", '&quot;': '"' })[m]!);
 
 interface Found {
