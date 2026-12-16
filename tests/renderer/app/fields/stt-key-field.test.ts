@@ -26,9 +26,9 @@ describe('the transcription section with the account', () => {
     );
   it('names the speech provider in a note while answers use the account, and has no note otherwise', () => {
     const name = sttNameFor(DEFAULT_SETTINGS.stt.provider, {});
-    const note = (html: string): boolean => html.includes('data-testid="stt-account-note"');
-    expect(note(render('howdunnit'))).toBe(true);
-    expect(render('howdunnit')).toContain(name);
-    expect(note(render('anthropic'))).toBe(false);
+    const note = (html: string): string | undefined =>
+      /<p[^>]*data-testid="stt-account-note"[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1];
+    expect(note(render('howdunnit'))).toContain(name);
+    expect(note(render('anthropic'))).toBeUndefined();
   });
 });
