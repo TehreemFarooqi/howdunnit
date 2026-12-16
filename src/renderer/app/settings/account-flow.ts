@@ -193,3 +193,25 @@ export function codeToSend(text: string): string {
 
 /** The longest code the channel takes (src/shared/ipc-contract.ts). */
 export const CODE_MAX_LENGTH = 200;
+
+/**
+ * Where a sign-in stands in the panel. `waiting` shows the progress line; `done` means a read already showed the account signed in,
+ * so a late answer from the sign-in call (the hand-back can arrive first) must not bring the waiting line back.
+ */
+export type SignInProgress = 'idle' | 'waiting' | 'done';
+export type SignInEvent = 'started' | 'start-failed' | 'read-signed-in' | 'read-signed-out' | 'signed-out';
+
+export function nextSignInProgress(prev: SignInProgress, event: SignInEvent): SignInProgress {
+  switch (event) {
+    case 'started':
+      return prev === 'done' ? 'done' : 'waiting';
+    case 'start-failed':
+      return prev === 'waiting' ? 'idle' : prev;
+    case 'read-signed-in':
+      return 'done';
+    case 'read-signed-out':
+      return prev === 'done' ? 'idle' : prev;
+    case 'signed-out':
+      return 'idle';
+  }
+}

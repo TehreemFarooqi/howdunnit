@@ -19,6 +19,9 @@ import {
   confirmUse,
   openConfirm,
   SIGNED_OUT,
+  nextSignInProgress,
+  type SignInEvent,
+  type SignInProgress,
   type ConfirmState,
 } from './account-flow';
 
@@ -70,10 +73,20 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
   const codeErrorId = useId();
   const reasonId = useId();
   const { status } = p;
+  // One live region, the same element in every state and always in the same place, so a change inside it is announced.
+  const frame = (live: React.ReactNode, rest: React.ReactNode): React.JSX.Element => (
+    <SettingsGroup title="Howdunnit account">
+      <div role="status" aria-live="polite">
+        {live}
+      </div>
+      {rest}
+    </SettingsGroup>
+  );
 
   if (status === null) {
-    return (
-      <SettingsGroup title="Howdunnit account">
+    return frame(
+      null,
+      <>
         {p.statusError ? (
           <>
             <ErrorLine text={p.statusError} />
@@ -86,25 +99,22 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
         ) : (
           <p className="body-s hd-muted">Loading the account.</p>
         )}
-      </SettingsGroup>
+      </>,
     );
   }
 
   if (!status.signedIn) {
-    return (
-      <SettingsGroup title="Howdunnit account">
+    return frame(
+      p.signInStarted && (
+        <p className="body-s hd-muted">
+          Waiting for you to finish signing in in your browser. If this window does not pick it up, paste the code
+          below.
+        </p>
+      ),
+      <>
         <p className="body-s hd-muted">
           Sign in to answer questions through your Howdunnit account, with no API key of your own.
         </p>
-        {/* One live region, kept in the page, so that the waiting line and then the signed-in line are announced. */}
-        <div role="status" aria-live="polite">
-          {p.signInStarted && (
-            <p className="body-s hd-muted">
-              Waiting for you to finish signing in in your browser. If this window does not pick it up, paste the code
-              below.
-            </p>
-          )}
-        </div>
         <div className="field">
           <button
             ref={p.signInRef}
@@ -143,17 +153,15 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
           <ErrorLine id={codeErrorId} text={p.codeError} />
         </div>
         <ErrorLine text={p.actionError} />
-      </SettingsGroup>
+      </>,
     );
   }
 
   // A session is stored but its state could not be read (a pause, a refusal, no network): Sign out stays, so nobody is stuck with it.
   if (status.unavailable !== undefined) {
-    return (
-      <SettingsGroup title="Howdunnit account">
-        <p className="body-s hd-muted" role="status">
-          {unavailableSentence(status.unavailable)}
-        </p>
+    return frame(
+      <p className="body-s hd-muted">{unavailableSentence(status.unavailable)}</p>,
+      <>
         <div className="field">
           <div className="row">
             <button className="hd-btn hd-btn--secondary hd-btn--sm" disabled={p.busy} onClick={p.onRetry}>
@@ -170,18 +178,16 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
           </div>
         </div>
         <ErrorLine text={p.actionError} />
-      </SettingsGroup>
+      </>,
     );
   }
 
   const state = accountState(status.status);
-  return (
-    <SettingsGroup title="Howdunnit account">
-      <div role="status" aria-live="polite">
-        <p className="body-s">
-          Signed in as <strong>{status.email}</strong>
-        </p>
-      </div>
+  return frame(
+    <p className="body-s">
+      Signed in as <strong>{status.email}</strong>
+    </p>,
+    <>
       <p className="body-s hd-muted">{`Account: ${state.line}`}</p>
       {p.inUse && <p className="body-s hd-muted">Answers use this account.</p>}
       <div className="field">
@@ -213,7 +219,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
         )}
       </div>
       <ErrorLine text={p.actionError} />
-    </SettingsGroup>
+    </>,
   );
 }
 
@@ -240,7 +246,8 @@ export function AccountPanel({
   const [codeError, setCodeError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [signInStarted, setSignInStarted] = useState(false);
+  const [progress, setProgress] = useState<SignInProgress>('idle');
+  const step = (e: SignInEvent): void => setProgress((p) => nextSignInProgress(p, e));
   const [confirm, setConfirm] = useState<ConfirmState>(CLOSED);
   const [openCount, setOpenCount] = useState(0);
   const useButton = useRef<HTMLButtonElement>(null);
@@ -257,7 +264,7 @@ export function AccountPanel({
     try {
       const read = await window.howdunnit.accountStatus();
       // The hand-back can arrive before the sign-in call has returned: a read that shows signed in ends the waiting.
-      if (read.signedIn) setSignInStarted(false);
+      step(read.signedIn ? 'read-signed-in' : 'read-signed-out');
       setStatus(read);
       setStatusError(null);
     } catch (err) {
@@ -317,8 +324,7 @@ export function AccountPanel({
       const r = await window.howdunnit.accountPasteCode(codeToSend(code));
       if (r.ok) {
         setCode('');
-        setSignInStarted(false);
-        await refresh();
+        await refresh(); // a read that shows signed in ends the waiting
       } else setCodeError(codeErrorSentence(r.reason));
     });
 
@@ -367,23 +373,23 @@ export function AccountPanel({
         codeError={codeError}
         busy={busy}
         actionError={actionError}
-        signInStarted={signInStarted}
+        signInStarted={progress === 'waiting'}
         onSignIn={() =>
           void act(async () => {
             setCodeError(null);
             try {
               await window.howdunnit.accountSignIn();
             } catch (err) {
-              setSignInStarted(false); // a refused or failed sign-in leaves the waiting state
+              step('start-failed'); // a refused or failed sign-in leaves the waiting state
               throw err;
             }
-            setSignInStarted(true);
+            step('started');
           })
         }
         onUseCode={() => void useCode()}
         onSignOut={() =>
           void act(() => {
-            setSignInStarted(false);
+            step('signed-out');
             return window.howdunnit.accountSignOut().then(() => refresh());
           })
         }
