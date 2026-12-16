@@ -107,8 +107,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
     return frame(
       p.signInStarted && (
         <p className="body-s hd-muted">
-          Waiting for you to finish signing in in your browser. If this window does not pick it up, paste the code
-          below.
+          Waiting for you to finish in your browser. If this window does not pick it up, paste the code below.
         </p>
       ),
       <>
