@@ -56,6 +56,9 @@ function Group({
   return grouped ? <SettingsGroup title={title}>{children}</SettingsGroup> : <>{children}</>;
 }
 
+/** Whether the provider's own key and address fields are drawn: not while the account is the provider shown in the list, which needs neither. */
+export const keyFieldsShown = (shownId: string): boolean => !isAccountProviderId(shownId);
+
 /** The answer-provider fields: provider, key or endpoint, model and a Test button. Used by the Answers section in Settings and by first-run setup. */
 export function LlmSection({
   settings,
@@ -186,7 +189,7 @@ export function LlmSection({
           </select>
         </div>
 
-        {spec?.kind === 'address' ? (
+        {!keyFieldsShown(shownId) ? null : spec?.kind === 'address' ? (
           <>
             <div className="field">
               <label className="hd-label" htmlFor={addressId}>

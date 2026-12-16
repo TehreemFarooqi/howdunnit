@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { KeySaveError, saveKeyCall } from '../../../../src/renderer/app/fields/KeyField';
-import { LlmSection } from '../../../../src/renderer/app/fields/LlmSection';
+import { keyFieldsShown, LlmSection } from '../../../../src/renderer/app/fields/LlmSection';
 import {
   modelHint,
   PROVIDER_CHANGE_NOTICE,
@@ -70,6 +70,14 @@ describe('the provider fields', () => {
   it('shows the model-needed line when the model is empty', () => {
     expect(render('ollama', '')).toContain('data-testid="llm-model-needed"');
     expect(render('ollama', 'llama3')).not.toContain('llm-model-needed');
+  });
+});
+
+describe('the key and address fields follow the provider shown in the list', () => {
+  it('are hidden while the account is shown, even when a keyed provider is the stored one', () => {
+    expect(keyFieldsShown('howdunnit')).toBe(false);
+    expect(keyFieldsShown('anthropic')).toBe(true);
+    expect(keyFieldsShown('ollama')).toBe(true);
   });
 });
 
