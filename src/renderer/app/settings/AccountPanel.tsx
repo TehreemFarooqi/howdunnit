@@ -74,18 +74,19 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
   const reasonId = useId();
   const { status } = p;
   // One live region, the same element in every state and always in the same place, so a change inside it is announced.
-  const frame = (live: React.ReactNode, rest: React.ReactNode): React.JSX.Element => (
+  // It holds a short announcement and is not drawn; what the eye reads is drawn in the group.
+  const frame = (announce: string, rest: React.ReactNode): React.JSX.Element => (
     <SettingsGroup title="Howdunnit account">
-      <div role="status" aria-live="polite">
-        {live}
-      </div>
+      <span className="hd-visually-hidden" role="status" aria-live="polite">
+        {announce}
+      </span>
       {rest}
     </SettingsGroup>
   );
 
   if (status === null) {
     return frame(
-      null,
+      '',
       <>
         {p.statusError ? (
           <>
@@ -105,11 +106,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
 
   if (!status.signedIn) {
     return frame(
-      p.signInStarted && (
-        <p className="body-s hd-muted">
-          Waiting for you to finish in your browser. If this window does not pick it up, paste the code below.
-        </p>
-      ),
+      p.signInStarted ? 'Waiting for your browser.' : '',
       <>
         <p className="body-s hd-muted">
           Sign in to answer questions through your Howdunnit account, with no API key of your own.
@@ -124,6 +121,11 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
             {p.signInStarted ? 'Open the sign-in page again' : 'Sign in'}
           </button>
         </div>
+        {p.signInStarted && (
+          <p className="body-s hd-muted">
+            Waiting for you to finish in your browser. If this window does not pick it up, paste the code below.
+          </p>
+        )}
         <div className="field">
           <label className="hd-label" htmlFor={codeId}>
             Paste code
@@ -159,8 +161,9 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
   // A session is stored but its state could not be read (a pause, a refusal, no network): Sign out stays, so nobody is stuck with it.
   if (status.unavailable !== undefined) {
     return frame(
-      <p className="body-s hd-muted">{unavailableSentence(status.unavailable)}</p>,
+      unavailableSentence(status.unavailable),
       <>
+        <p className="body-s hd-muted">{unavailableSentence(status.unavailable)}</p>
         <div className="field">
           <div className="row">
             <button className="hd-btn hd-btn--secondary hd-btn--sm" disabled={p.busy} onClick={p.onRetry}>
@@ -183,10 +186,11 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
 
   const state = accountState(status.status);
   return frame(
-    <p className="body-s">
-      Signed in as <strong>{status.email}</strong>
-    </p>,
+    'Signed in.',
     <>
+      <p className="body-s">
+        Signed in as <strong>{status.email}</strong>
+      </p>
       <p className="body-s hd-muted">{`Account: ${state.line}`}</p>
       {p.inUse && <p className="body-s hd-muted">Answers use this account.</p>}
       <div className="field">
