@@ -390,9 +390,18 @@ describe('the requests the account provider sends', () => {
         expect(o.provider).toBe('howdunnit');
         const tools = Object.keys(o.tools);
         const round = ROUND[kind] ?? { name: tools[tools.length - 1], input: {} };
+        // The tool reply is shaped like Sonnet 5.5's real one with tools given: it thinks by default (empty text, a signature; at
+        // times redacted), and its tool_use carries a caller. The next request sends all of these back, so the gateway must allow them.
         const seen = stubFetch((n) =>
           n === 0 && tools.length > 0
-            ? message([{ type: 'tool_use', id: 'toolu_1', name: round.name, input: round.input }], 'tool_use')
+            ? message(
+                [
+                  { type: 'thinking', thinking: '', signature: 'synthetic-signature' },
+                  { type: 'redacted_thinking', data: 'synthetic-redacted' },
+                  { type: 'tool_use', id: 'toolu_1', name: round.name, input: round.input, caller: { type: 'direct' } },
+                ],
+                'tool_use',
+              )
             : message([{ type: 'text', text: 'done' }], 'end_turn'),
         );
         await runAgent({ ...o, maxRetries: 0, signal: undefined });

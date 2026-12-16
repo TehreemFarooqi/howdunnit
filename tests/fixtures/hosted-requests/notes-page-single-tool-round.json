@@ -21,6 +21,18 @@
       {
         "content": [
           {
+            "signature": "<string>",
+            "thinking": "<string>",
+            "type": "thinking"
+          },
+          {
+            "data": "<string>",
+            "type": "redacted_thinking"
+          },
+          {
+            "caller": {
+              "type": "direct"
+            },
             "id": "<string>",
             "input": {},
             "name": "submit_page",
