@@ -69,7 +69,7 @@ export function Setup({
   return (
     <section className="app-setup" data-testid="setup">
       <h1 className="display-m" tabIndex={-1} data-view-heading>
-        {viaAccount ? "Sign in and you're in." : "One key and you're in."}
+        {viaAccount ? 'Sign in to get started.' : "One key and you're in."}
       </h1>
       <p className="lead hd-muted">
         {viaAccount
@@ -116,7 +116,9 @@ export function Setup({
           <p className="body-s hd-muted">
             In a meeting, everything your PC plays, including other apps and notifications, goes to {sttName} only while
             the meeting is on and only after you agree. When you ask about what was said, the recent heard turns go with
-            the question to your AI provider. Nothing heard is saved.
+            the question to{' '}
+            {isAccountProviderId(settings.llm.provider) ? "Anthropic, through Howdunnit's server" : 'your AI provider'}.
+            Nothing heard is saved.
           </p>
           {doneHint && (
             <p id="setup-finish-hint" className="hd-muted body-s" data-testid="setup-finish-hint">

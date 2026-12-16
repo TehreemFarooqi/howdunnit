@@ -56,6 +56,14 @@ describe('first-run heading and lead with the account', () => {
       expect(lead(account)).not.toBe(lead(own));
     }
   });
+  it('names where heard turns go differently in step 2 once the account is the stored provider', () => {
+    const para = (html: string): string =>
+      /Nothing heard is saved/.test(html)
+        ? (/<p class="body-s hd-muted">(In a meeting[\s\S]*?)<\/p>/.exec(html)?.[1] ?? '')
+        : '';
+    expect(para(withProvider('howdunnit', 2))).not.toBe('');
+    expect(para(withProvider('howdunnit', 2))).not.toBe(para(withProvider('anthropic', 2)));
+  });
   it('leaves the heading and the lead as they are for every other provider', () => {
     expect(heading(withProvider('openai', 1))).toBe(heading(setup(1)));
     expect(lead(withProvider('openai', 1))).toBe(lead(setup(1)));
