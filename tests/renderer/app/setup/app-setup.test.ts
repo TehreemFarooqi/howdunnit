@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { SetupAccountStatus } from '../../../../src/renderer/app/settings/account-flow';
 import { KeyField } from '../../../../src/renderer/app/fields/KeyField';
-import { Setup } from '../../../../src/renderer/app/setup/Setup';
+import { Setup, setupViaAccount } from '../../../../src/renderer/app/setup/Setup';
 import { LlmSection, VerifyResultView } from '../../../../src/renderer/app/fields/LlmSection';
 import { SttSection } from '../../../../src/renderer/app/fields/SttSection';
 import {
@@ -28,6 +28,39 @@ const setup = (initialStep: 1 | 2, saveError: string | null = null): string =>
 
 const buttonTag = (html: string, id: string): string =>
   new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`).exec(html)?.[0] ?? '';
+
+const heading = (html: string): string => /<h1[^>]*>(.*?)<\/h1>/.exec(html)?.[1] ?? '';
+const lead = (html: string): string => /<p class="lead[^>]*>(.*?)<\/p>/.exec(html)?.[1] ?? '';
+const withProvider = (provider: string, initialStep: 1 | 2): string =>
+  renderToStaticMarkup(
+    React.createElement(Setup, {
+      settings: { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm, provider } },
+      update: async () => undefined,
+      onFinished: () => undefined,
+      initialStep,
+    }),
+  );
+
+describe('first-run heading and lead with the account', () => {
+  it('follows the account while it is shown in step 1 or is the stored provider', () => {
+    expect(setupViaAccount(null, 'anthropic')).toBe(false);
+    expect(setupViaAccount({ status: 'signed-out' }, 'anthropic')).toBe(true);
+    expect(setupViaAccount(null, 'howdunnit')).toBe(true);
+  });
+  it('changes the heading and the lead when the account is the stored provider, in both steps', () => {
+    for (const step of [1, 2] as const) {
+      const own = withProvider('anthropic', step);
+      const account = withProvider('howdunnit', step);
+      expect(heading(account)).not.toBe('');
+      expect(heading(account)).not.toBe(heading(own));
+      expect(lead(account)).not.toBe(lead(own));
+    }
+  });
+  it('leaves the heading and the lead as they are for every other provider', () => {
+    expect(heading(withProvider('openai', 1))).toBe(heading(setup(1)));
+    expect(lead(withProvider('openai', 1))).toBe(lead(setup(1)));
+  });
+});
 
 describe('setup steps', () => {
   it('step 1 advances only after a good test and a stored, non-empty model', () => {

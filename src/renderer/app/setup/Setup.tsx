@@ -13,6 +13,10 @@ const STEPS: { n: SetupStep; label: string }[] = [
   { n: 2, label: 'Transcription' },
 ];
 
+/** Whether first-run setup reads as the account: it is the provider shown in step 1 (`account` is told only then) or the stored one. */
+export const setupViaAccount = (account: { status: SetupAccountStatus } | null, storedProvider: string): boolean =>
+  account !== null || isAccountProviderId(storedProvider);
+
 /**
  * First-run setup. The answers key is needed before anything else: Next waits for a good test of the answers provider,
  * so a project is never connected with that key missing. The transcription key is optional: Finish waits for a good
@@ -52,6 +56,8 @@ export function Setup({
     account: account ? { status: account.status, inUse: isAccountProviderId(settings.llm.provider) } : null,
   };
   const transcription = { verifyOk: !!sttVerify?.ok, modelStored: true };
+  const viaAccount =
+    step === 1 ? setupViaAccount(account, settings.llm.provider) : isAccountProviderId(settings.llm.provider);
   const hint = nextHint(answers);
   const doneHint = finishHint(transcription);
   const saveAlert = saveError ? (
@@ -63,11 +69,12 @@ export function Setup({
   return (
     <section className="app-setup" data-testid="setup">
       <h1 className="display-m" tabIndex={-1} data-view-heading>
-        One key and you&apos;re in.
+        {viaAccount ? "Sign in and you're in." : "One key and you're in."}
       </h1>
       <p className="lead hd-muted">
-        Your code is read on this PC. Redacted parts go to the AI provider you choose, when you prepare a project and
-        with each question.
+        {viaAccount
+          ? "Your code is read on this PC. Redacted parts go through Howdunnit's server to Anthropic, when you prepare a project and with each question."
+          : 'Your code is read on this PC. Redacted parts go to the AI provider you choose, when you prepare a project and with each question.'}
       </p>
 
       <ol className="app-steps">
