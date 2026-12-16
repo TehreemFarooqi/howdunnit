@@ -68,6 +68,8 @@ Ollama and the OpenAI-compatible endpoint call an address set in Settings, not a
 
 The vendor file reads the address from `ctx.baseURL`, filled by `src/main/services/config/provider-context.ts`, and its `MODEL_FACTORIES` entry reads `o.baseURL`. Ask first and update those threat-model rows before the code, as for a hosted provider; `tests/renderer/app/fields/settings-endpoints.test.ts` also pins the stored shape of the default addresses.
 
+A spec of kind `account` (`AccountSpec`) exists only for the Howdunnit account: a fixed host, a session token kept by main, and no key. It is registered only when `accountAvailable()` is true. Do not add another kind; a new destination of any kind needs its threat-model row first.
+
 ## Speech providers
 
 A speech provider is separate. Add its spec to `STT_SPECS` in `src/shared/stt-providers.ts` (`id`, the `name` sentences use, `displayName`, `needsKey`, and `envKey` if an unpackaged run reads a key). Add its addresses to `src/main/services/stt/hosts.ts`, implement `SttProvider` (`src/main/services/stt/provider.ts`) in `src/main/services/stt/`, and register it in `src/main/services/stt/registry.ts`. The key store, the key channel and the Settings key field follow from the spec.

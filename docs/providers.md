@@ -11,7 +11,7 @@ Choose an answer provider in **Settings → Answers**. For typed questions, that
 | OpenAI-compatible endpoint | Enter the base URL, the model ID, and a key if the endpoint needs one. Changing the URL removes the stored key. |
 | Howdunnit account (Store builds only) | Sign in. No key of your own is needed. |
 
-Each answer goes to the one provider chosen in Settings. If it fails, the answer shows the error and no other provider is tried. Changing the provider changes where your prepared projects' data goes, under the agreement you already gave. [Preparing a project](privacy-and-consent.md#preparing-a-project)
+Each answer goes to the one provider chosen in Settings. If it fails, the answer shows the error and no other provider is tried. Changing the provider changes where your prepared projects' data goes, under the agreement you already gave. In a Store build, choosing the Howdunnit account asks you to confirm first. [Preparing a project](privacy-and-consent.md#preparing-a-project)
 
 An answer cut short by the model's output limit keeps its text, with a notice under it. When the provider declines or filters an answer, Howdunnit says so and keeps none of its text. A connection that drops before the provider finishes is a network error, and the partial text is not kept.
 
@@ -37,7 +37,7 @@ A build without the account does not use it. If settings saved by a Store build 
 
 ## Costs
 
-The prepare sheet names who bills you and gives a typical time. It gives no dollar total in advance, because the cost grows with the number of features, which is known only once the project is mapped. For priced models, the card shows the spend as the build runs. Preparing has no spending cap, and your provider's bill is the final figure.
+The prepare sheet names who bills you and gives a typical time. It gives no dollar total in advance, because the cost grows with the number of features, which is known only once the project is mapped. For priced models, the card shows the spend as the build runs. Preparing has no spending cap, and your provider's bill is the final figure. With the Howdunnit account, Howdunnit pays Anthropic and the use counts against your plan.
 
 Spend for Anthropic, OpenAI and Gemini is estimated from the [price table](../src/main/services/llm/prices.ts). Gemini's thinking tokens count at the output rate. An OpenAI-compatible endpoint's prices are unknown to Howdunnit, so no spend is shown; ask its operator. Ollama on your PC has no model charge.
 

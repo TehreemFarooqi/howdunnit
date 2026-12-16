@@ -41,7 +41,7 @@ Enforced in `src/main/services/config/secrets.ts`, `src/main/services/config/pro
 
 Every handler goes through `handle()` or `handleSend()`: the sender must be the top frame of one of the app's pages, the channel's audience in `CHANNEL_AUDIENCE` must match the calling window among those existing at call time, and the arguments must parse against a zod schema with length caps. A channel with no audience does not compile. A refused send is dropped and counted.
 
-The table gives keys, providers, projects, notes, the audio check and the meeting's agreement to the main window alone; the meeting's capture and window channels to the bar alone; and settings, answers, references and meeting stop and status to either. From the bar, `settings:set` takes only three settings, and any other key refuses the whole patch. `project:remove` is refused while a meeting runs or a bar exists. No channel re-asks or changes an answer.
+The table gives keys, providers, projects, notes, the audio check, the meeting's agreement and, in a Store build, the account to the main window alone; the meeting's capture and window channels to the bar alone; and settings, answers, references and meeting stop and status to either. From the bar, `settings:set` takes only three settings, and any other key refuses the whole patch. `project:remove` is refused while a meeting runs or a bar exists. No channel re-asks or changes an answer.
 
 Enforced in `src/main/ipc/handle.ts`, `src/shared/ipc-contract.ts` and `src/main/ipc/settings.ts`; an ESLint rule allows `ipcMain` only in `handle.ts`.
 
@@ -261,7 +261,7 @@ Enforced in `src/main/test-loader.ts`, `src/main/brain/index/sources/cursor.ts` 
 
 Who passes: only a Store build signed in to an account and set to the Howdunnit account provider. Notes, questions and meeting text (T22) pass through the server on the way to Anthropic, and the server uses Howdunnit's own Anthropic key, so Howdunnit pays for the Claude calls. Meeting audio does not pass through it: it goes to Deepgram with the user's own Deepgram key. The GitHub build has no account provider and never contacts the server.
 
-What the server keeps for usage: counts only, such as tokens, cost, request sizes, the model, reason codes and a user id. For the account: the email, the name and picture GitHub or Google gave, and the sign-in method. The browser sign-in session also keeps the IP address and user agent it was opened from while it lasts (up to 30 days), and the sign-in routes' rate limit keeps counters keyed by IP address (and a hashed email address for mailed codes). Provider tokens are never stored. It never keeps questions, notes, answers, transcripts or request and response bodies, and its logs carry reason codes and ids only.
+What the server keeps for usage: counts only, such as tokens, cost, request sizes, the model, reason codes and a user id. For the account: the email, the name and picture GitHub or Google gave, and the sign-in method. The browser sign-in session also keeps the IP address and user agent it was opened from while it lasts (30 days after its last use), and the sign-in routes' rate limit keeps counters keyed by IP address (and a hashed email address for mailed codes). Provider tokens are never stored. It never keeps questions, notes, answers, transcripts or request and response bodies, and its logs carry reason codes and ids only.
 
 Controls on the server: it accepts only the request shapes the app sends (fields, models, tools, content block types and sizes) and refuses anything else. Before it forwards a request, it holds the highest cost the request could reach against the account's monthly allowance, in one atomic step, and settles to the real cost afterwards. Each account has a per-minute rate. The owner can stop one account or pause hosted use for everyone. A new account starts without access.
 
@@ -274,6 +274,8 @@ Enforced on the server, whose code is not part of this repository; the app side 
 Signing in opens the system browser on the account host, and the server hands the result back with a `howdunnit://signed-in` link. Any page or program can open such a link, to plant someone else's account in the app or to replay a code.
 
 Controls: the app starts a sign-in with a one-time PKCE verifier (S256 challenge) and a `state` it keeps in memory for five minutes. It accepts a link only when the scheme and path are exactly `howdunnit://signed-in`, the `state` matches a sign-in this app started, that sign-in is under five minutes old and has not been used. Anything else is dropped without a message. The code is redeemed once, and only together with the pending sign-in's verifier; a pasted code carries no `state`, so it is bound by the verifier alone: it is redeemed only for the pending sign-in that is under five minutes old and unused, and only with that sign-in's verifier. Sign-in, pasting a code, sign-out and switching to the account provider are refused while a meeting runs (T26).
+
+The main window is told only that the account state changed (`account:changed`, no payload) and asks for the state again.
 
 Enforced in the account service in `src/main/services/account/` (`account-service.ts`, `hand-back.ts`, `pkce.ts`, `protocol.ts`) and its IPC handlers in `src/main/ipc/account.ts`, which take the main window only.
 
