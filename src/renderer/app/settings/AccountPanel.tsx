@@ -324,7 +324,8 @@ export function AccountPanel({
       const r = await window.howdunnit.accountPasteCode(codeToSend(code));
       if (r.ok) {
         setCode('');
-        await refresh(); // a read that shows signed in ends the waiting
+        step('read-signed-in'); // a good code means signed in, even if the read below fails
+        await refresh();
       } else setCodeError(codeErrorSentence(r.reason));
     });
 
