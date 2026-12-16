@@ -219,7 +219,7 @@ describe('the answer runner words a refusal by its code', () => {
         },
       );
       expect(stream, code).toHaveBeenCalledOnce();
-      expect(events, code).toEqual([`howdunnit: ${ACCOUNT_SENTENCES[code]}`]);
+      expect(events, code).toEqual([ACCOUNT_SENTENCES[code]]);
     }
   });
 });
