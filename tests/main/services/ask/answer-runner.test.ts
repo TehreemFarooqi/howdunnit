@@ -221,8 +221,7 @@ describe('runAnswer', () => {
     await runAnswer(sink, request, deps(limited));
     expect(Date.now() - t0).toBeLessThan(5000);
     expect(calls).toHaveLength(1);
-    expect(events).toEqual([expect.stringContaining('howdunnit: ')]);
-    expect(events[0]).toContain(ACCOUNT_SENTENCES.rate_limited);
+    expect(events).toEqual([`error:${ACCOUNT_SENTENCES.rate_limited}`]);
   });
 
   it('builds the request from what the provider can do', async () => {

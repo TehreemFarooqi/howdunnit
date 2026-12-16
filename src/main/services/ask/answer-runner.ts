@@ -163,7 +163,7 @@ export const REFUSED_SENTENCE = 'the provider declined to answer this question.'
 
 function describeError(providerId: string, err: unknown): string {
   const classified = classifyError(err, providerId);
-  if (classified.category === 'account') return `${providerId}: ${ACCOUNT_SENTENCES[classified.reason]}`;
+  if (classified.category === 'account') return ACCOUNT_SENTENCES[classified.reason];
   const { category, status } = classified;
   if (category === 'empty answer') {
     return `${providerId}: the model returned no text, likely because its output went to reasoning. Pick a non-reasoning model or a longer answer length.`;
