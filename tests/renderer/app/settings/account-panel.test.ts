@@ -94,6 +94,32 @@ const signedIn = (status: 'pending' | 'active' | 'stopped'): AccountStatus => ({
 const panel = (over: Partial<AccountPanelViewProps> = {}): string =>
   html(React.createElement(AccountPanelView, view(over)));
 
+/** The text inside each live region (role="status"). */
+const liveRegions = (markup: string): string[] =>
+  [...markup.matchAll(/<(div|p)\b[^>]*role="status"[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => strip(m[2]).trim());
+
+describe('the account panel, sign-in progress', () => {
+  it('has a live region that is empty until the sign-in was started, and then says so', () => {
+    expect(liveRegions(panel()).join('')).toBe('');
+    expect(liveRegions(panel({ signInStarted: true })).join('')).not.toBe('');
+  });
+  it('turns the Sign in button into another way to open the page once the sign-in was started', () => {
+    const first = all(panel(), 'button')[0];
+    const again = all(panel({ signInStarted: true }), 'button')[0];
+    expect(first.text).toBe('Sign in');
+    expect(again.text).not.toBe(first.text);
+    expect(isDisabled(again)).toBe(false);
+    expect(isDisabled(all(panel({ signInStarted: true, busy: true }), 'button')[0])).toBe(true);
+  });
+  it('keeps the Paste code field while waiting', () => {
+    expect(inputLabelled(panel({ signInStarted: true }), 'Paste code')).toBeDefined();
+  });
+  it('announces the signed-in line: the email sits inside a live region', () => {
+    const regions = liveRegions(panel({ status: signedIn('active') }));
+    expect(regions.some((t) => t.includes('dev@example.com'))).toBe(true);
+  });
+});
+
 describe('the account panel, signed out', () => {
   it('has a Sign in button and a Paste code field, and no signed-in controls', () => {
     const m = panel();

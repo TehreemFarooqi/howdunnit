@@ -96,6 +96,15 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
         <p className="body-s hd-muted">
           Sign in to answer questions through your Howdunnit account, with no API key of your own.
         </p>
+        {/* One live region, kept in the page, so that the waiting line and then the signed-in line are announced. */}
+        <div role="status" aria-live="polite">
+          {p.signInStarted && (
+            <p className="body-s hd-muted">
+              Waiting for you to finish signing in in your browser. If this window does not pick it up, paste the code
+              below.
+            </p>
+          )}
+        </div>
         <div className="field">
           <button
             ref={p.signInRef}
@@ -103,14 +112,9 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
             disabled={p.busy}
             onClick={p.onSignIn}
           >
-            Sign in
+            {p.signInStarted ? 'Open the sign-in page again' : 'Sign in'}
           </button>
         </div>
-        {p.signInStarted && (
-          <p className="body-s hd-muted">
-            Finish signing in in your browser. If this window does not pick it up, paste the code here.
-          </p>
-        )}
         <div className="field">
           <label className="hd-label" htmlFor={codeId}>
             Paste code
@@ -173,9 +177,11 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
   const state = accountState(status.status);
   return (
     <SettingsGroup title="Howdunnit account">
-      <p className="body-s">
-        Signed in as <strong>{status.email}</strong>
-      </p>
+      <div role="status" aria-live="polite">
+        <p className="body-s">
+          Signed in as <strong>{status.email}</strong>
+        </p>
+      </div>
       <p className="body-s hd-muted">{`Account: ${state.line}`}</p>
       {p.inUse && <p className="body-s hd-muted">Answers use this account.</p>}
       <div className="field">
@@ -249,7 +255,10 @@ export function AccountPanel({
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
-      setStatus(await window.howdunnit.accountStatus());
+      const read = await window.howdunnit.accountStatus();
+      // The hand-back can arrive before the sign-in call has returned: a read that shows signed in ends the waiting.
+      if (read.signedIn) setSignInStarted(false);
+      setStatus(read);
       setStatusError(null);
     } catch (err) {
       setStatusError(cleanIpcError(err));
@@ -362,12 +371,22 @@ export function AccountPanel({
         onSignIn={() =>
           void act(async () => {
             setCodeError(null);
-            await window.howdunnit.accountSignIn();
+            try {
+              await window.howdunnit.accountSignIn();
+            } catch (err) {
+              setSignInStarted(false); // a refused or failed sign-in leaves the waiting state
+              throw err;
+            }
             setSignInStarted(true);
           })
         }
         onUseCode={() => void useCode()}
-        onSignOut={() => void act(() => window.howdunnit.accountSignOut().then(() => refresh()))}
+        onSignOut={() =>
+          void act(() => {
+            setSignInStarted(false);
+            return window.howdunnit.accountSignOut().then(() => refresh());
+          })
+        }
         onUse={() => void openUse()}
         onRetry={() => void act(() => refresh())}
         useButtonRef={useButton}
