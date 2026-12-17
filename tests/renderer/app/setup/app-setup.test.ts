@@ -1,7 +1,6 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { SetupAccountStatus } from '../../../../src/renderer/app/settings/account-flow';
 import { KeyField } from '../../../../src/renderer/app/fields/KeyField';
 import { Setup } from '../../../../src/renderer/app/setup/Setup';
 import { LlmSection, listedProviders, VerifyResultView } from '../../../../src/renderer/app/fields/LlmSection';
@@ -218,7 +217,7 @@ const storeSetup = (over: Record<string, unknown>): string =>
   );
 
 describe('the welcome screen (Store build)', () => {
-  it('opens on three choices and no steps list', () => {
+  it('opens on three choices, the film strip and no steps list', () => {
     const html = storeSetup({});
     for (const id of ['welcome-create', 'welcome-sign-in', 'welcome-own-keys']) {
       expect(buttonTag(html, id)).not.toBe('');
@@ -248,19 +247,18 @@ describe('the welcome screen (Store build)', () => {
   });
 
   it('own-keys step 1 has no account in the provider list and a Back to the welcome screen', () => {
-    const html = storeSetup({ initialStep: 1, initialMode: 'keys' });
+    const html = storeSetup({ initialStep: 1 });
     expect(html).toContain('data-testid="llm-provider"');
     expect(html).not.toContain('value="howdunnit"');
     expect(html).toContain('data-testid="setup-back-welcome"');
   });
 
-  it('account step 1 has no provider select, offers own keys instead and Back, and waits on the account', () => {
-    const html = storeSetup({ initialStep: 1, initialMode: 'account' });
+  it('with a sign-in chosen, the panel stands in place of the buttons, with a Back and no steps', () => {
+    const html = storeSetup({ initialIntent: 'sign-in' });
+    expect(buttonTag(html, 'welcome-back')).not.toBe('');
+    for (const id of ['welcome-create', 'welcome-sign-in', 'welcome-own-keys']) expect(html).not.toContain(id);
     expect(html).not.toContain('data-testid="llm-provider"');
-    expect(html).toContain('data-testid="setup-own-keys"');
-    expect(html).toContain('data-testid="setup-back-welcome"');
-    expect(buttonTag(html, 'setup-next')).toMatch(/disabled/);
-    expect(html).toContain('id="setup-next-hint"');
+    expect(html).not.toContain('aria-current="step"');
   });
 });
 
@@ -273,46 +271,5 @@ describe('the own-keys provider list', () => {
     expect(listedProviders(list, true).map((p) => p.id)).toEqual(['anthropic']);
     expect(listedProviders(list, false).map((p) => p.id)).toEqual(['anthropic', 'howdunnit']);
     expect(listedProviders(list, undefined)).toHaveLength(2);
-  });
-});
-
-describe('setup step 1 with the Howdunnit account', () => {
-  const base = { verifyOk: false, modelStored: false };
-  const acct = (status: SetupAccountStatus, inUse: boolean) => ({
-    ...base,
-    account: { status, inUse },
-  });
-
-  it('advances only when the account is active and answers use it, whatever the test and model say', () => {
-    expect(canAdvance(1, acct('signed-out', false))).toBe(false);
-    expect(canAdvance(1, acct('pending', false))).toBe(false);
-    expect(canAdvance(1, acct('stopped', false))).toBe(false);
-    expect(canAdvance(1, acct('unavailable', true))).toBe(false);
-    expect(canAdvance(1, acct('unreadable', true))).toBe(false);
-    expect(canAdvance(1, acct('active', false))).toBe(false);
-    expect(canAdvance(1, acct('active', true))).toBe(true);
-    expect(canAdvance(1, acct('pending', true))).toBe(false);
-    expect(canAdvance(1, { verifyOk: true, modelStored: true, account: { status: 'active', inUse: false } })).toBe(
-      false,
-    );
-  });
-
-  it('keeps step 2 as it was', () => {
-    expect(canAdvance(2, acct('active', true))).toBe(false);
-  });
-
-  it('gives a hint for each state, none once it advances, and never asks for a test', () => {
-    const hints = [
-      nextHint(acct('signed-out', false)),
-      nextHint(acct('pending', false)),
-      nextHint(acct('stopped', false)),
-      nextHint(acct('active', false)),
-      nextHint(acct('unavailable', false)),
-      nextHint(acct('unreadable', false)),
-    ];
-    for (const h of hints) expect(h).toBeTruthy();
-    expect(new Set(hints).size).toBe(6);
-    for (const h of hints) expect(h).not.toMatch(/test/i);
-    expect(nextHint(acct('active', true))).toBeNull();
   });
 });

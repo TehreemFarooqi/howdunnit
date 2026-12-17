@@ -749,6 +749,16 @@ div.app-key-banner__text {
 .home-empty__text .display-l {
   font-size: 64px;
 }
+.home-empty__panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+}
+.home-empty__panel .app-account__code {
+  flex-wrap: wrap;
+}
 .home-empty__strip {
   position: absolute;
   z-index: 1;

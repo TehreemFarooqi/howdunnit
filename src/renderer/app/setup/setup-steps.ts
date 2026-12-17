@@ -2,23 +2,15 @@ import { DEFAULT_SETTINGS } from '../../../shared/constants';
 import { DEFAULT_PROVIDER, isAccountProviderId } from '../../../shared/providers';
 import type { SetupAccountStatus } from '../settings/account-flow';
 
-/** 0 is the welcome step, shown first only when the account is listed (Store build). */
+/** 0 is the welcome page, shown first only when the account is listed (Store build). 1 and 2 are the own-key steps. */
 export type SetupStep = 0 | 1 | 2;
-
-/** Whether setup answers through the Howdunnit account or through the person's own keys. */
-export type SetupMode = 'account' | 'keys';
 
 /** The step setup opens on. */
 export function firstStep(accountListed: boolean): SetupStep {
   return accountListed ? 0 : 1;
 }
 
-/** The labels of the two numbered steps. */
-export function stepLabels(mode: SetupMode): [string, string] {
-  return [mode === 'account' ? 'Account' : 'Answers', 'Transcription'];
-}
-
-/** Where Back on step 1 goes, or null when there is no Back (no account listed, so no welcome step). */
+/** Where Back on step 1 goes, or null when there is no Back (no account listed, so no welcome page). */
 export function backFromStep1(accountListed: boolean): SetupStep | null {
   return accountListed ? 0 : null;
 }
@@ -30,57 +22,24 @@ export function keysModePatch(storedProvider: string): { llm: { provider: string
     : null;
 }
 
-/** Which words setup opens its step 1 and step 2 with. */
-export type SetupIntro = 'keys' | 'account-signed-out' | 'account-signed-in';
-
-/**
- * Whether the heading and lead read as own keys, as the account before sign-in, or as the account after it. Account mode on step 1 follows
- * the account as read (none read yet counts as signed out). Own-keys mode on step 1 reads as keys whatever is stored. Without the welcome
- * screen (no account listed), step 1 follows the account when it is shown or stored. Step 2 follows the stored provider.
- */
-export function setupIntro(i: {
-  step: 1 | 2;
-  accountListed: boolean;
-  mode: SetupMode;
-  account: { status: SetupAccountStatus } | null;
-  storedProvider: string;
-}): SetupIntro {
-  const stored = isAccountProviderId(i.storedProvider);
-  const via = i.step === 2 ? stored : i.accountListed ? i.mode === 'account' : i.account !== null || stored;
-  if (!via) return 'keys';
-  const signedIn = i.account ? i.account.status !== 'signed-out' : i.step === 2 && stored;
-  return signedIn ? 'account-signed-in' : 'account-signed-out';
-}
-
-/** The words for each intro: a heading and a lead. */
-export function introCopy(kind: SetupIntro): { heading: string; lead: string } {
-  switch (kind) {
-    case 'account-signed-out':
-      return {
-        heading: 'Sign in to get started.',
-        lead: "Your code is read on this PC. Redacted parts go through Howdunnit's server to Anthropic, when you prepare a project and with each question.",
-      };
-    case 'account-signed-in':
-      return {
-        heading: "You're signed in.",
-        lead: "Answers go through Howdunnit's server to Anthropic. Next, set up transcription for meetings.",
-      };
-    default:
-      return {
-        heading: "One key and you're in.",
-        lead: 'Your code is read on this PC. Redacted parts go to the AI provider you choose, when you prepare a project and with each question.',
-      };
-  }
-}
-
-/** Whether focus moves to Next now: it was asked for (the account was used at once), this is step 1 and Next is enabled. */
-export function shouldFocusNext(s: { pending: boolean; step: SetupStep; enabled: boolean }): boolean {
-  return s.pending && s.step === 1 && s.enabled;
-}
+/** The heading and lead of the own-key steps. */
+export const KEYS_INTRO = {
+  heading: "One key and you're in.",
+  lead: 'Your code is read on this PC. Redacted parts go to the AI provider you choose, when you prepare a project and with each question.',
+} as const;
 
 /** Whether setup should use the account for answers now: active, not in use yet, and not tried since arriving at active. */
 export function autoUseNow(s: { status: SetupAccountStatus; inUse: boolean; tried: boolean }): boolean {
   return s.status === 'active' && !s.inUse && !s.tried;
+}
+
+/**
+ * Whether the account on the welcome page ends setup: a pending account at once (it has no answers to switch yet), an active one once
+ * answers use it. A stopped, unavailable, unreadable or signed-out account keeps the person on the page with the panel's own sentences.
+ */
+export function finishesSetup(s: { status: SetupAccountStatus; inUse: boolean }): boolean {
+  if (s.status === 'pending') return true;
+  return s.status === 'active' && s.inUse;
 }
 
 interface AdvanceState {
@@ -88,8 +47,6 @@ interface AdvanceState {
   verifyOk: boolean;
   /** A non-empty model is stored in the settings (a provider's default counts). Typing one and clearing it again leaves this false. */
   modelStored: boolean;
-  /** Set while the Howdunnit account is the provider shown: there is no test or model to wait for, only an active account that answers use. */
-  account?: { status: SetupAccountStatus; inUse: boolean } | null;
 }
 
 /**
@@ -99,7 +56,6 @@ interface AdvanceState {
  */
 export function canAdvance(step: SetupStep, s: AdvanceState): boolean {
   if (step === 2) return s.verifyOk;
-  if (s.account) return s.account.status === 'active' && s.account.inUse;
   return s.verifyOk && s.modelStored;
 }
 
@@ -111,20 +67,9 @@ export function canSkip(step: SetupStep): boolean {
   return step === 2;
 }
 
-/** Why Next waits when the account is the provider: each names only controls on the screen. */
-const ACCOUNT_HINTS = {
-  'signed-out': 'Sign in to continue.',
-  pending: 'Your account is not open yet.',
-  stopped: 'Your account has been stopped.',
-  active: 'Choose Use Howdunnit account for answers to continue.',
-  unavailable: 'Your account cannot be used right now. Try again later.',
-  unreadable: 'The account could not be read. Press Try again to continue.',
-} as const satisfies Record<SetupAccountStatus, string>;
-
 /** Why Next is disabled on step 1, or null when it is enabled. */
 export function nextHint(s: AdvanceState): string | null {
   if (canAdvance(1, s)) return null;
-  if (s.account) return ACCOUNT_HINTS[s.account.status];
   return s.verifyOk ? 'Choose a model for this provider to continue.' : 'Test the connection to continue.';
 }
 

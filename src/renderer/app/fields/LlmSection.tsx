@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
-import type { AccountStatus, ModelInfo, ProviderInfo, VerifyResult } from '../../../shared/types';
+import type { ModelInfo, ProviderInfo, VerifyResult } from '../../../shared/types';
 import { endpointOf } from '../../../shared/provider-endpoints';
 import { isAccountProviderId, specOf } from '../../../shared/providers';
 import { Icon, Mark } from '../../common/design/Icon';
@@ -10,7 +10,6 @@ import { Success } from '../../common/Success';
 import type { SettingsProps } from '../useSettings';
 import { SettingsGroup } from '../settings/controls';
 import { AccountPanel } from '../settings/AccountPanel';
-import { setupAccountStatus, type SetupAccountStatus } from '../settings/account-flow';
 import { CommitInput } from './CommitInput';
 import { KeyField } from './KeyField';
 import { modelHint, ProviderNotice, providerNoticeShown, providerSelectHandler } from './provider-change';
@@ -70,7 +69,6 @@ export function LlmSection({
   onVerify,
   grouped,
   providerNotice,
-  onAccount,
   hideAccount,
 }: SettingsProps & {
   /** Called with each test result, and with null when a change makes the last result stale. */
@@ -79,8 +77,6 @@ export function LlmSection({
   grouped?: boolean;
   /** Settings: say in one line, when the provider, its address or its key is about to change, that prepared projects follow it. */
   providerNotice?: boolean;
-  /** First-run setup: told what the account looks like while it is the provider shown (null otherwise), since it has no test to wait for. */
-  onAccount?: (a: { status: SetupAccountStatus } | null) => void;
   /** First-run setup with own keys: the account is not offered in the provider list and its panel is never drawn. */
   hideAccount?: boolean;
 }): React.JSX.Element {
@@ -95,7 +91,6 @@ export function LlmSection({
   // The account chosen in the list but not in use yet: answers switch to it only in the confirmation (main writes that setting), so nothing is saved here.
   const [accountChosen, setAccountChosen] = useState<string | null>(null);
 
-  const [accountStatus, setAccountStatus] = useState<AccountStatus | null>(null);
   const providerId = useId();
   const addressId = useId();
   const modelId = useId();
@@ -134,12 +129,6 @@ export function LlmSection({
     };
   }
   const loadModels = (): void => modelsLoader()();
-
-  useEffect(() => {
-    if (!onAccount) return;
-    const s = accountStatus;
-    onAccount(accountShown ? { status: setupAccountStatus(s) } : null);
-  }, [accountShown, accountStatus]);
 
   useEffect(() => {
     void window.howdunnit.providersList().then((p) => setProviders(p.llm));
@@ -243,12 +232,7 @@ export function LlmSection({
             />
           )
         )}
-        <AccountPanel
-          providers={providers}
-          chosen={accountShown}
-          inUse={isAccountProviderId(llmId)}
-          onStatus={setAccountStatus}
-        />
+        <AccountPanel providers={providers} chosen={accountShown} inUse={isAccountProviderId(llmId)} />
         <ProviderNotice
           shown={providerNoticeShown({
             enabled: !!providerNotice && !accountShown,

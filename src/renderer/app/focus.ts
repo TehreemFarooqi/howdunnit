@@ -38,12 +38,18 @@ export function afterViewChange(previous: AppView | null, next: AppView, ownTarg
   return 'heading';
 }
 
-/** First-run setup moves between its own screens (welcome, account or keys step 1, step 2): each move, but not the first draw, focuses the heading. */
+/**
+ * First-run setup moves between its screens. A change of step focuses the heading (not the first draw). On the welcome page, the
+ * sign-in panel appearing focuses its first control, and leaving it focuses the Sign in button.
+ */
 export function afterSetupMove(
-  previous: { step: number; mode: string } | null,
-  next: { step: number; mode: string },
-): 'heading' | 'none' {
-  return previous !== null && (previous.step !== next.step || previous.mode !== next.mode) ? 'heading' : 'none';
+  previous: { step: number; panel: boolean } | null,
+  next: { step: number; panel: boolean },
+): 'heading' | 'panel' | 'sign-in' | 'none' {
+  if (previous === null) return 'none';
+  if (previous.step !== next.step) return 'heading';
+  if (previous.panel === next.panel) return 'none';
+  return next.panel ? 'panel' : 'sign-in';
 }
 
 /** Focus the first view heading that is on screen. A view that is still loading has none yet, so this tries again for a short while. */

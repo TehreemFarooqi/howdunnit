@@ -6,8 +6,8 @@ import { ConnectError } from './ConnectError';
 const LOOP_PATH =
   'M34 70 C 26 26, 140 6, 232 16 C 296 24, 298 84, 238 102 C 168 122, 48 114, 20 82 C 6 62, 44 36, 96 30';
 
-/** The one place the brand's film strip is used: decorative, tilted, and running off the right edge of the window. */
-function Strip(): React.JSX.Element {
+/** The brand's film strip: decorative, tilted, and running off the right edge of the window. Used by the empty home page and the first screen. */
+export function Strip(): React.JSX.Element {
   return (
     <div className="home-empty__strip">
       <div className="hd-strip hd-strip--tilt" aria-hidden="true">

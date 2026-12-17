@@ -59,7 +59,7 @@ export interface AccountPanelViewProps {
   useButtonRef?: React.Ref<HTMLButtonElement>;
   signOutRef?: React.Ref<HTMLButtonElement>;
   signInRef?: React.Ref<HTMLButtonElement>;
-  /** `settings` (the default) draws the panel as a group of fields; `plain` is first-run setup's account step, with no group or field grid. */
+  /** `settings` (the default) draws the panel as a group of fields; `plain` is first-run setup's sign-in on the welcome page, with no group or field grid. */
   layout?: 'settings' | 'plain';
 }
 
@@ -267,7 +267,6 @@ export function AccountPanel({
   layout,
   startIntent,
   autoUse,
-  onAutoUsed,
 }: {
   /** The provider list, which says whether the account is offered. Left out when `listed` says so. */
   providers?: readonly ProviderInfo[];
@@ -281,8 +280,6 @@ export function AccountPanel({
   startIntent?: 'sign-up' | 'sign-in';
   /** First-run setup: when the account is active and answers do not use it yet, use it at once if no project is prepared. */
   autoUse?: boolean;
-  /** First-run setup: called when the account was used at once, so setup (not this panel) decides where focus goes. */
-  onAutoUsed?: () => void;
   /** Told the account state as it is read (null until the first answer), so first-run setup knows when it may go on. */
   onStatus?: (status: AccountStatus | null) => void;
 }): React.JSX.Element | null {
@@ -410,11 +407,10 @@ export function AccountPanel({
     void act(async () => {
       const outcome = await useAccountAtOnce(window.howdunnit);
       if (outcome.kind === 'needs-confirmation') return;
-      if (outcome.kind === 'used') onAutoUsed?.();
-      else if (outcome.kind === 'stay') {
+      if (outcome.kind === 'stay') {
         const st = outcome.state;
         setActionError((st.step === 'open' && (st.error ?? st.notice)) || null);
-      } else await afterUsed(outcome);
+      } else if (outcome.kind !== 'used') await afterUsed(outcome);
     });
   }, [available, autoUse, status, inUse]);
 

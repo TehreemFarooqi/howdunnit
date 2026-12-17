@@ -222,11 +222,17 @@ describe('watchSettings', () => {
 });
 
 describe('where focus goes when first-run setup changes screen', () => {
-  it('moves to the heading on a change of step or mode, never on the first draw or a redraw', () => {
-    expect(afterSetupMove(null, { step: 0, mode: 'keys' })).toBe('none');
-    expect(afterSetupMove({ step: 0, mode: 'keys' }, { step: 0, mode: 'keys' })).toBe('none');
-    expect(afterSetupMove({ step: 0, mode: 'keys' }, { step: 1, mode: 'account' })).toBe('heading');
-    expect(afterSetupMove({ step: 1, mode: 'account' }, { step: 1, mode: 'keys' })).toBe('heading');
-    expect(afterSetupMove({ step: 1, mode: 'keys' }, { step: 0, mode: 'keys' })).toBe('heading');
+  const welcome = { step: 0, panel: false };
+  it('never moves on the first draw or a redraw', () => {
+    expect(afterSetupMove(null, welcome)).toBe('none');
+    expect(afterSetupMove(welcome, welcome)).toBe('none');
+  });
+  it('moves to the heading on a change of step, including back to the welcome page', () => {
+    expect(afterSetupMove(welcome, { step: 1, panel: false })).toBe('heading');
+    expect(afterSetupMove({ step: 1, panel: false }, welcome)).toBe('heading');
+  });
+  it('moves into the panel when it appears, and back to Sign in when it goes', () => {
+    expect(afterSetupMove(welcome, { step: 0, panel: true })).toBe('panel');
+    expect(afterSetupMove({ step: 0, panel: true }, welcome)).toBe('sign-in');
   });
 });
