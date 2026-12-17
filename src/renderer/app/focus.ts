@@ -52,6 +52,16 @@ export function afterSetupMove(
   return next.panel ? 'panel' : 'sign-in';
 }
 
+/**
+ * Where focus goes on Ask when what the account allows changes (signed out, stopped, paused). The box starts afresh then. Focus that
+ * was lost with the old box, or that is still on the view heading where opening the view put it, moves to the banner's first button
+ * (Sign in when signed out); a control the person moved to keeps it. A server-ended session can arrive before or after the person
+ * types, so both places count.
+ */
+export function afterAccountBlockChange(focus: 'none' | 'heading' | 'other'): 'banner' | 'none' {
+  return focus === 'other' ? 'none' : 'banner';
+}
+
 /** Focus the first view heading that is on screen. A view that is still loading has none yet, so this tries again for a short while. */
 export function focusViewHeading(): void {
   let tries = 0;

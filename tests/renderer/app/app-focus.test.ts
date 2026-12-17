@@ -12,6 +12,7 @@ import {
   afterSetupMove,
   afterStopChange,
   afterViewChange,
+  afterAccountBlockChange,
 } from '../../../src/renderer/app/focus';
 import { pollWhileVisible } from '../../../src/renderer/common/poll';
 import { watchSettings } from '../../../src/renderer/app/useSettings';
@@ -236,5 +237,15 @@ describe('where focus goes when first-run setup changes screen', () => {
   it('moves into the panel when it appears, and back to Sign in when it goes', () => {
     expect(afterSetupMove(welcome, { step: 0, panel: true })).toBe('panel');
     expect(afterSetupMove({ step: 0, panel: true }, welcome)).toBe('sign-in');
+  });
+});
+
+describe('where focus goes on Ask when what the account allows changes', () => {
+  it('moves to the banner when focus was lost or still on the view heading the app put it on', () => {
+    expect(afterAccountBlockChange('none')).toBe('banner');
+    expect(afterAccountBlockChange('heading')).toBe('banner');
+  });
+  it('stays on any other control the person chose', () => {
+    expect(afterAccountBlockChange('other')).toBe('none');
   });
 });

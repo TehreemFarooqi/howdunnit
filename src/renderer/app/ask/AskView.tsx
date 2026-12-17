@@ -6,6 +6,7 @@ import { MissingBanner } from '../home/MissingBanner';
 import { AccountBanner } from '../account/AccountBanner';
 import { isBlocked, type AccountView } from '../account/account-view';
 import { chooseProject } from './choose';
+import { afterAccountBlockChange } from '../focus';
 
 /**
  * The typed question view: the ask bar and the answer card for the active project. The shell keeps it mounted once shown and passes
@@ -54,12 +55,11 @@ export function AskView({
     if (seenBlock.current === accountBlock) return;
     seenBlock.current = accountBlock;
     const a = document.activeElement;
-    // Lost focus goes to the banner's first button (Sign in when signed out), else the heading.
-    if (visible && (a === null || a === document.body))
-      (
-        section.current?.querySelector<HTMLElement>('[data-testid="account-banner"] button') ??
-        section.current?.querySelector<HTMLElement>('[data-view-heading]')
-      )?.focus();
+    const heading = section.current?.querySelector<HTMLElement>('[data-view-heading]') ?? null;
+    const focus = a === null || a === document.body ? 'none' : a === heading ? 'heading' : 'other';
+    // The banner's first button (Sign in when signed out), else the heading.
+    if (visible && afterAccountBlockChange(focus) === 'banner')
+      (section.current?.querySelector<HTMLElement>('[data-testid="account-banner"] button') ?? heading)?.focus();
   }, [accountBlock, visible]);
   return (
     <section className="app-ask" data-testid="ask-view" hidden={!visible} ref={section}>
