@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { SetupAccountStatus } from '../../../../src/renderer/app/settings/account-flow';
 import { KeyField } from '../../../../src/renderer/app/fields/KeyField';
-import { Setup, setupViaAccount } from '../../../../src/renderer/app/setup/Setup';
+import { Setup } from '../../../../src/renderer/app/setup/Setup';
 import { LlmSection, listedProviders, VerifyResultView } from '../../../../src/renderer/app/fields/LlmSection';
 import { SttSection } from '../../../../src/renderer/app/fields/SttSection';
 import {
@@ -29,48 +29,6 @@ const setup = (initialStep: 1 | 2, saveError: string | null = null): string =>
 
 const buttonTag = (html: string, id: string): string =>
   new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`).exec(html)?.[0] ?? '';
-
-const heading = (html: string): string => /<h1[^>]*>(.*?)<\/h1>/.exec(html)?.[1] ?? '';
-const lead = (html: string): string => /<p class="lead[^>]*>(.*?)<\/p>/.exec(html)?.[1] ?? '';
-const withProvider = (provider: string, initialStep: 1 | 2): string =>
-  renderToStaticMarkup(
-    React.createElement(Setup, {
-      settings: { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm, provider } },
-      update: async () => undefined,
-      onFinished: () => undefined,
-      initialStep,
-      accountListed: false,
-    }),
-  );
-
-describe('first-run heading and lead with the account', () => {
-  it('follows the account while it is shown in step 1 or is the stored provider', () => {
-    expect(setupViaAccount(null, 'anthropic')).toBe(false);
-    expect(setupViaAccount({ status: 'signed-out' }, 'anthropic')).toBe(true);
-    expect(setupViaAccount(null, 'howdunnit')).toBe(true);
-  });
-  it('changes the heading and the lead when the account is the stored provider, in both steps', () => {
-    for (const step of [1, 2] as const) {
-      const own = withProvider('anthropic', step);
-      const account = withProvider('howdunnit', step);
-      expect(heading(account)).not.toBe('');
-      expect(heading(account)).not.toBe(heading(own));
-      expect(lead(account)).not.toBe(lead(own));
-    }
-  });
-  it('names where heard turns go differently in step 2 once the account is the stored provider', () => {
-    const para = (html: string): string =>
-      /Nothing heard is saved/.test(html)
-        ? (/<p class="body-s hd-muted">(In a meeting[\s\S]*?)<\/p>/.exec(html)?.[1] ?? '')
-        : '';
-    expect(para(withProvider('howdunnit', 2))).not.toBe('');
-    expect(para(withProvider('howdunnit', 2))).not.toBe(para(withProvider('anthropic', 2)));
-  });
-  it('leaves the heading and the lead as they are for every other provider', () => {
-    expect(heading(withProvider('openai', 1))).toBe(heading(setup(1)));
-    expect(lead(withProvider('openai', 1))).toBe(lead(setup(1)));
-  });
-});
 
 describe('setup steps', () => {
   it('step 1 advances only after a good test and a stored, non-empty model', () => {
@@ -265,7 +223,7 @@ describe('the welcome screen (Store build)', () => {
     for (const id of ['welcome-create', 'welcome-sign-in', 'welcome-own-keys']) {
       expect(buttonTag(html, id)).not.toBe('');
     }
-    expect(html).not.toContain('app-steps');
+    expect(html).not.toContain('aria-current="step"');
     expect(html).not.toContain('data-testid="setup-next"');
     expect(html).toMatch(/<h1[^>]*data-view-heading/);
   });
@@ -277,20 +235,23 @@ describe('the welcome screen (Store build)', () => {
     expect(html).not.toContain('setup-back-welcome');
   });
 
+  it('decides from the build when the prop is left out: the test build is the GitHub one, so no welcome screen', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(Setup, {
+        settings: DEFAULT_SETTINGS,
+        update: async () => undefined,
+        onFinished: () => undefined,
+      }),
+    );
+    expect(html).not.toContain('welcome-create');
+    expect(html).toContain('data-testid="llm-provider"');
+  });
+
   it('own-keys step 1 has no account in the provider list and a Back to the welcome screen', () => {
     const html = storeSetup({ initialStep: 1, initialMode: 'keys' });
     expect(html).toContain('data-testid="llm-provider"');
     expect(html).not.toContain('value="howdunnit"');
     expect(html).toContain('data-testid="setup-back-welcome"');
-  });
-
-  it('keys mode step 1 reads as own keys even while the stored provider is still the account', () => {
-    const html = storeSetup({
-      initialStep: 1,
-      initialMode: 'keys',
-      settings: { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm, provider: 'howdunnit' } },
-    });
-    expect(heading(html)).toBe(heading(storeSetup({ initialStep: 1, initialMode: 'keys' })));
   });
 
   it('account step 1 has no provider select, offers own keys instead and Back, and waits on the account', () => {

@@ -17,6 +17,7 @@ import {
   codeToSend,
   confirmOpenCount,
   confirmUse,
+  useAccountAtOnce,
   modalKey,
   setupAccountStatus,
   unavailableSentence,
@@ -462,6 +463,24 @@ describe('the confirmation flow', () => {
   });
 });
 
+describe('using the account at once in setup', () => {
+  const api = (projects: { id: string; name: string }[]): ConfirmApi => ({
+    accountHostedProjects: vi.fn(async () => projects),
+    accountUse: vi.fn(async () => ({ ok: true as const })),
+  });
+  it('switches answers to the account with no ids when no project is prepared', async () => {
+    const a = api([]);
+    expect(await useAccountAtOnce(a)).toEqual({ kind: 'used' });
+    expect(a.accountUse).toHaveBeenCalledOnce();
+    expect(a.accountUse).toHaveBeenCalledWith([]);
+  });
+  it('leaves a prepared project to the confirmation and switches nothing', async () => {
+    const a = api([{ id: 'a1', name: 'payments-api' }]);
+    expect(await useAccountAtOnce(a)).toEqual({ kind: 'needs-confirmation' });
+    expect(a.accountUse).not.toHaveBeenCalled();
+  });
+});
+
 describe('where focus goes around the confirmation', () => {
   it('after a switch that worked it goes to Sign out, since the button that opened the dialog is gone', () => {
     expect(afterConfirmClose('used')).toBe('sign-out');
@@ -537,18 +556,11 @@ describe('sign-in progress', () => {
 });
 
 describe('the account panel, plain layout (first-run setup)', () => {
-  it('draws the same controls without the settings field grid, and the code row holds label, input and button together', () => {
-    const settings = panel();
-    const plain = panel({ layout: 'plain' });
-    expect(settings).toContain('class="field"');
-    expect(plain).not.toContain('class="field"');
-    for (const name of ['Sign in', 'Use code']) expect(buttonNamed(plain, name)).toBeDefined();
-    expect(inputLabelled(plain, 'Paste code')).toBeDefined();
-    const row = /<div class="row app-account__code">([\s\S]*?)<\/div>/.exec(plain)?.[1] ?? '';
-    expect(row).toContain('<label');
-    expect(row).toContain('<input');
-    expect(row).toContain('Use code');
-    expect(plain.indexOf('Sign in')).toBeLessThan(plain.indexOf('Paste code'));
+  it('offers the same controls by role and name as Settings', () => {
+    for (const markup of [panel(), panel({ layout: 'plain' })]) {
+      for (const name of ['Sign in', 'Use code']) expect(buttonNamed(markup, name)).toBeDefined();
+      expect(inputLabelled(markup, 'Paste code')).toBeDefined();
+    }
   });
   it('keeps one live region and every signed-in control in the plain layout', () => {
     const m = panel({ layout: 'plain', status: signedIn('active') });

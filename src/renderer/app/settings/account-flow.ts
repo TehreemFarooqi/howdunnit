@@ -133,6 +133,16 @@ export async function confirmUse(api: ConfirmApi, shown: HostedProject[]): Promi
   }
 }
 
+/**
+ * First-run setup uses the account without a dialog when no project is prepared, since nothing would be sent through it. A prepared
+ * project is left to the confirmation, and nothing is switched.
+ */
+export async function useAccountAtOnce(api: ConfirmApi): Promise<ConfirmOutcome | { kind: 'needs-confirmation' }> {
+  const projects = await api.accountHostedProjects();
+  if (projects.length > 0) return { kind: 'needs-confirmation' };
+  return confirmUse(api, []);
+}
+
 /** What a key press does inside the open confirmation. */
 export type ModalKey = { type: 'cancel' } | { type: 'focus'; index: number } | null;
 

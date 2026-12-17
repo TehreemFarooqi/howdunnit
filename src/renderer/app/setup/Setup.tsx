@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { ProviderInfo, VerifyResult } from '../../../shared/types';
+import type { VerifyResult } from '../../../shared/types';
+import { accountAvailable } from '../../../shared/flavour';
 import { isAccountProviderId } from '../../../shared/providers';
 import type { SettingsProps } from '../useSettings';
 import { LlmSection } from '../fields/LlmSection';
 import { SttSection } from '../fields/SttSection';
 import { useSttName } from '../fields/use-stt-name';
-import { cleanIpcError } from '../../common/format';
 import { afterSetupMove, focusViewHeading } from '../focus';
-import { AccountPanel, hasAccountProvider } from '../settings/AccountPanel';
+import { AccountPanel } from '../settings/AccountPanel';
 import { setupAccountStatus, type SetupAccountStatus } from '../settings/account-flow';
 import {
   backFromStep1,
@@ -15,17 +15,16 @@ import {
   canSkip,
   finishHint,
   firstStep,
+  introCopy,
   keysModePatch,
   nextHint,
   previousStep,
+  setupIntro,
+  shouldFocusNext,
   stepLabels,
   type SetupMode,
   type SetupStep,
 } from './setup-steps';
-
-/** Whether first-run setup reads as the account: it is the provider shown in step 1 (`account` is told only then) or the stored one. */
-export const setupViaAccount = (account: { status: SetupAccountStatus } | null, storedProvider: string): boolean =>
-  account !== null || isAccountProviderId(storedProvider);
 
 /**
  * First-run setup. The answers key is needed before anything else: Next waits for a good test of the answers provider,
@@ -39,38 +38,20 @@ export function Setup({
   onFinished,
   initialStep,
   initialMode = 'keys',
-  accountListed: listedProp,
+  accountListed = accountAvailable(),
   saveError = null,
 }: SettingsProps & {
   onFinished: () => void;
   initialStep?: SetupStep;
   initialMode?: SetupMode;
-  /** Whether the provider list has the account (Store build). Left out, setup asks main; tests and the e2e path may set it. */
+  /** Whether the account is offered, so setup opens on the welcome screen. Left out, the build decides (Store build only); tests set it. */
   accountListed?: boolean;
   saveError?: string | null;
 }): React.JSX.Element {
-  const [providers, setProviders] = useState<ProviderInfo[]>([]);
-  const [listed, setListed] = useState<boolean | null>(listedProp ?? null);
-  const [listError, setListError] = useState<string | null>(null);
-  const [listTry, setListTry] = useState(0);
-  useEffect(() => {
-    // The account panel needs the list even when the caller already said whether the account is in it.
-    setListError(null);
-    void window.howdunnit.providersList().then(
-      (p) => {
-        setProviders(p.llm);
-        if (listedProp === undefined) setListed(hasAccountProvider(p.llm));
-      },
-      (err: unknown) => {
-        if (listedProp === undefined) setListError(cleanIpcError(err));
-      },
-    );
-  }, [listedProp, listTry]);
   const [stepState, setStepState] = useState<SetupStep | undefined>(initialStep);
   const [mode, setMode] = useState<SetupMode>(initialMode);
   const [intent, setIntent] = useState<'sign-up' | 'sign-in' | undefined>(undefined);
-  const step: SetupStep | null = stepState ?? (listed === null ? null : firstStep(listed));
-  const accountListed = listed === true;
+  const step: SetupStep = stepState ?? firstStep(accountListed);
   const [llmVerify, setLlmVerify] = useState<VerifyResult | null>(null);
   const [account, setAccount] = useState<{ status: SetupAccountStatus } | null>(null);
   const [sttVerify, setSttVerify] = useState<VerifyResult | null>(null);
@@ -79,6 +60,7 @@ export function Setup({
   const go = (next: SetupStep): void => {
     setLlmVerify(null);
     setSttVerify(null);
+    setFocusNext(false);
     setStepState(next);
   };
 
@@ -119,10 +101,10 @@ export function Setup({
         : null,
   };
   const transcription = { verifyOk: !!sttVerify?.ok, modelStored: true };
-  const viaAccount =
-    step === 1
-      ? inAccountMode || (!accountListed && setupViaAccount(account, settings.llm.provider))
-      : isAccountProviderId(settings.llm.provider);
+  const intro =
+    step === 0
+      ? null
+      : introCopy(setupIntro({ step, accountListed, mode, account, storedProvider: settings.llm.provider }));
   const hint = nextHint(answers);
   const doneHint = finishHint(transcription);
   const saveAlert = saveError ? (
@@ -131,36 +113,22 @@ export function Setup({
     </p>
   ) : null;
 
+  const nextEnabled = canAdvance(1, answers);
+  const nextButton = useRef<HTMLButtonElement>(null);
+  const [focusNext, setFocusNext] = useState(false);
+  // After the account was used at once, focus goes to Next as soon as it is enabled, not to Sign out.
+  useEffect(() => {
+    if (!shouldFocusNext({ pending: focusNext, step, enabled: nextEnabled })) return;
+    nextButton.current?.focus();
+    setFocusNext(false);
+  }, [focusNext, step, nextEnabled]);
+
   const moved = useRef<{ step: number; mode: string } | null>(null);
   useEffect(() => {
-    if (step === null) return;
     const here = { step, mode };
     if (afterSetupMove(moved.current, here) === 'heading') focusViewHeading();
     moved.current = here;
   }, [step, mode]);
-
-  if (step === null) {
-    return (
-      <section className="app-setup" data-testid="setup">
-        {listError && (
-          <>
-            <p className="hd-error body-s" role="alert" data-testid="setup-list-error">
-              {listError}
-            </p>
-            <div>
-              <button
-                className="hd-btn hd-btn--secondary"
-                data-testid="setup-list-retry"
-                onClick={() => setListTry((n) => n + 1)}
-              >
-                Try again
-              </button>
-            </div>
-          </>
-        )}
-      </section>
-    );
-  }
 
   if (step === 0) {
     return (
@@ -200,13 +168,9 @@ export function Setup({
   return (
     <section className="app-setup" data-testid="setup">
       <h1 className="display-m" tabIndex={-1} data-view-heading>
-        {viaAccount ? 'Sign in to get started.' : "One key and you're in."}
+        {intro?.heading}
       </h1>
-      <p className="lead hd-muted">
-        {viaAccount
-          ? "Your code is read on this PC. Redacted parts go through Howdunnit's server to Anthropic, when you prepare a project and with each question."
-          : 'Your code is read on this PC. Redacted parts go to the AI provider you choose, when you prepare a project and with each question.'}
-      </p>
+      <p className="lead hd-muted">{intro?.lead}</p>
 
       <ol className="app-steps">
         {([1, 2] as const).map((n) => (
@@ -222,12 +186,13 @@ export function Setup({
           {inAccountMode ? (
             <>
               <AccountPanel
-                providers={providers}
+                listed
                 chosen
                 inUse={isAccountProviderId(settings.llm.provider)}
                 layout="plain"
                 startIntent={intent}
                 autoUse
+                onAutoUsed={() => setFocusNext(true)}
                 onStatus={(s) => setAccount({ status: setupAccountStatus(s) })}
               />
               <div>
@@ -259,8 +224,9 @@ export function Setup({
             )}
             <button
               className="hd-btn hd-btn--primary"
+              ref={nextButton}
               data-testid="setup-next"
-              disabled={!canAdvance(1, answers)}
+              disabled={!nextEnabled}
               aria-describedby={hint ? 'setup-next-hint' : undefined}
               onClick={() => go(2)}
             >
