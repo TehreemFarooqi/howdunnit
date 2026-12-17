@@ -10,7 +10,8 @@ import {
 import { getLlmProvider } from '../llm/registry';
 import { makeUsage } from '../llm/prices';
 import { accountReasonInChain, EmptyAnswerError, noCredit } from '../llm/errors';
-import { ACCOUNT_SENTENCES, type AccountReason } from '../../../shared/account-reasons';
+import { ACCOUNT_SENTENCES, ACCOUNT_UNREACHABLE_SENTENCE, type AccountReason } from '../../../shared/account-reasons';
+import { isAccountProviderId } from '../../../shared/providers';
 import type { AnswerTrace } from '../../brain/answer/pipeline';
 import { providerContext } from '../config/provider-context';
 import { settings } from '../config/settings';
@@ -165,6 +166,8 @@ function describeError(providerId: string, err: unknown): string {
   const classified = classifyError(err, providerId);
   if (classified.category === 'account') return ACCOUNT_SENTENCES[classified.reason];
   const { category, status } = classified;
+  // The account has no provider name or status the person can act on: a connection that failed says so, in the account's own words.
+  if (category === 'network' && isAccountProviderId(providerId)) return ACCOUNT_UNREACHABLE_SENTENCE;
   if (category === 'empty answer') {
     return `${providerId}: the model returned no text, likely because its output went to reasoning. Pick a non-reasoning model or a longer answer length.`;
   }

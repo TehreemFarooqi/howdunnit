@@ -1,6 +1,7 @@
 import { AccountService } from './account-service';
 import { accountHost } from '../config/account-host';
 import { clearAccountToken, readAccountToken, writeAccountToken } from './account-token';
+import { onAccountSessionRefused } from './refusal-watch';
 import { findHandBackArg, registerAccountProtocol } from './protocol';
 
 export interface WireAccountDeps {
@@ -34,6 +35,7 @@ export function wireAccount(d: WireAccountDeps): AccountService | null {
     meetingActive: d.meetingActive,
     onChange: d.onChange,
   });
+  onAccountSessionRefused(() => void service.recheckAfterRefusal());
   const link = findHandBackArg(d.rt.argv);
   if (link) void service.acceptLink(link);
   return service;

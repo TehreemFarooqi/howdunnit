@@ -84,8 +84,9 @@ export class AccountRefusal extends Error {
  * which one is shown is decided by the code, never by comparing a sentence.
  */
 export const ACCOUNT_SENTENCES: Record<AccountReason, string> = {
-  not_signed_in: 'You are not signed in to your Howdunnit account. Sign in again in Settings.',
-  account_pending: 'Your Howdunnit account is not active yet.',
+  not_signed_in: "You're signed out of Howdunnit. Sign in, then try again.",
+  // Until billing exists a pending account is told what a pause is told: nothing it can fix, and nothing about being "not open yet".
+  account_pending: "Howdunnit couldn't answer just now. Try again in a moment.",
   account_stopped: 'Your Howdunnit account has been stopped.',
   hosted_paused: 'Answers through the Howdunnit account are paused for now. Try again later.',
   allowance_used: 'The allowance of your Howdunnit account for this month is used up. It starts again next month.',
@@ -93,3 +94,6 @@ export const ACCOUNT_SENTENCES: Record<AccountReason, string> = {
   model_not_allowed: 'The Howdunnit account does not serve the model this request asked for.',
   request_not_allowed: 'The Howdunnit server did not accept this request.',
 };
+
+/** What an answer says when the account server cannot be reached at all (no refusal, no code): decided by the error's kind, not its text. */
+export const ACCOUNT_UNREACHABLE_SENTENCE = "Howdunnit can't be reached. Check your connection, then ask again.";

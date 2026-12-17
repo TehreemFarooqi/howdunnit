@@ -137,6 +137,24 @@ export class AccountService {
     return this.statusFor(true);
   }
 
+  private rechecking: Promise<void> | null = null;
+
+  /**
+   * A request through the account was refused as signed out. The state is read again, once however many refusals arrive together; a
+   * session the server no longer knows is cleared there and the pages are told, so every screen shows the signed-out state.
+   */
+  recheckAfterRefusal(): Promise<void> {
+    this.rechecking ??= this.status()
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        this.rechecking = null;
+      });
+    return this.rechecking;
+  }
+
   private async statusFor(mayRetry: boolean): Promise<AccountStatus> {
     const token = this.deps.readToken();
     if (!token) return { signedIn: false };
