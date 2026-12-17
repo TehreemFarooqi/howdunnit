@@ -3,6 +3,7 @@ import {
   autoUseNow,
   backFromStep1,
   firstStep,
+  PANEL_CLOSED,
   finishesSetup,
   keysModePatch,
   previousStep,
@@ -42,6 +43,12 @@ describe('welcome step logic', () => {
     for (const status of ['signed-out', 'stopped', 'unavailable', 'unreadable'] as const) {
       expect(autoUseNow({ status, inUse: false, tried: false })).toBe(false);
     }
+  });
+});
+
+describe('closing the sign-in panel', () => {
+  it('forgets the account status it read, so a later page starts from signed out', () => {
+    expect(PANEL_CLOSED).toEqual({ intent: undefined, account: 'signed-out' });
   });
 });
 

@@ -61,6 +61,8 @@ export interface AccountPanelViewProps {
   signInRef?: React.Ref<HTMLButtonElement>;
   /** `settings` (the default) draws the panel as a group of fields; `plain` is first-run setup's sign-in on the welcome page, with no group or field grid. */
   layout?: 'settings' | 'plain';
+  /** Leaves out the line that tells a signed-out person what signing in does, where the page already says it (the welcome page). */
+  hideIntro?: boolean;
 }
 
 /** The panel's frame: Settings' titled group, or a plain column in first-run setup. */
@@ -125,9 +127,11 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
     return frame(
       p.signInStarted ? 'Waiting for your browser.' : '',
       <>
-        <p className="body-s hd-muted">
-          Sign in to answer questions through your Howdunnit account, with no API key of your own.
-        </p>
+        {!p.hideIntro && (
+          <p className="body-s hd-muted">
+            Sign in to answer questions through your Howdunnit account, with no API key of your own.
+          </p>
+        )}
         {field(
           <button
             ref={p.signInRef}
@@ -267,6 +271,7 @@ export function AccountPanel({
   layout,
   startIntent,
   autoUse,
+  hideIntro,
 }: {
   /** The provider list, which says whether the account is offered. Left out when `listed` says so. */
   providers?: readonly ProviderInfo[];
@@ -280,6 +285,8 @@ export function AccountPanel({
   startIntent?: 'sign-up' | 'sign-in';
   /** First-run setup: when the account is active and answers do not use it yet, use it at once if no project is prepared. */
   autoUse?: boolean;
+  /** First-run setup: the page around the panel already says what signing in does. */
+  hideIntro?: boolean;
   /** Told the account state as it is read (null until the first answer), so first-run setup knows when it may go on. */
   onStatus?: (status: AccountStatus | null) => void;
 }): React.JSX.Element | null {
@@ -468,6 +475,7 @@ export function AccountPanel({
         signInStarted={progress === 'waiting'}
         onSignIn={() => void signIn(startIntent)}
         layout={layout}
+        hideIntro={hideIntro}
         onUseCode={() => void useCode()}
         onSignOut={() =>
           void act(() => {

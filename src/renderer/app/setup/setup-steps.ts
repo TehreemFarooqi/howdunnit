@@ -22,6 +22,9 @@ export function keysModePatch(storedProvider: string): { llm: { provider: string
     : null;
 }
 
+/** What closing the welcome page's sign-in panel leaves: no panel, and nothing remembered of the account it read. */
+export const PANEL_CLOSED = { intent: undefined, account: 'signed-out' } as const;
+
 /** The heading and lead of the own-key steps. */
 export const KEYS_INTRO = {
   heading: "One key and you're in.",

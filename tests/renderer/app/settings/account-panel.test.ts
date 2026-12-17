@@ -263,19 +263,20 @@ describe('the account panel, signed in', () => {
     expect(isDisabled(b)).toBe(false);
   });
 
-  it.each(['pending', 'stopped'] as const)(
-    'greys out the switch while the account is %s, with the reason tied to it',
-    (state) => {
-      const m = panel({ status: signedIn(state) });
-      const b = buttonNamed(m, 'Use Howdunnit account for answers');
-      expect(isDisabled(b)).toBe(true);
-      expect(textOfId(m, attr(b, 'aria-describedby'))).toBe(accountState(state).reason);
-      expect(accountState(state).canUse).toBe(false);
-    },
-  );
+  it('offers the switch for a new (pending) account like an active one, with no state sentence', () => {
+    const m = panel({ status: signedIn('pending') });
+    const b = buttonNamed(m, 'Use Howdunnit account for answers');
+    expect(isDisabled(b)).toBe(false);
+    expect(accountState('pending')).toEqual(accountState('active'));
+    expect(strip(m)).not.toMatch(/not open/i);
+  });
 
-  it('shows that access is not open for a pending account', () => {
-    expect(strip(panel({ status: signedIn('pending') }))).toContain(accountState('pending').line);
+  it.each(['stopped'] as const)('greys out the switch while the account is %s, with the reason tied to it', (state) => {
+    const m = panel({ status: signedIn(state) });
+    const b = buttonNamed(m, 'Use Howdunnit account for answers');
+    expect(isDisabled(b)).toBe(true);
+    expect(textOfId(m, attr(b, 'aria-describedby'))).toBe(accountState(state).reason);
+    expect(accountState(state).canUse).toBe(false);
   });
 
   it('does not offer the switch when answers already use the account', () => {

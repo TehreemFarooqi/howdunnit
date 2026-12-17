@@ -181,6 +181,7 @@ test.describe('Howdunnit account', () => {
         expect(`${url!.origin}${url!.pathname}`).toBe(`${server.url}/app/sign-in`);
         expect(url!.searchParams.has('mode')).toBe(false);
         await expect(main.getByLabel('Paste code')).toBeVisible();
+        await expect(main.getByRole('button', { name: 'Open the sign-in page again' })).toBeFocused();
         await expect(main.getByTestId('welcome-create')).toHaveCount(0);
         await main.getByTestId('welcome-back').click();
         await expect(main.getByTestId('welcome-create')).toBeVisible();

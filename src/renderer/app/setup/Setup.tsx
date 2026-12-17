@@ -16,6 +16,7 @@ import {
   canAdvance,
   canSkip,
   finishHint,
+  PANEL_CLOSED,
   finishesSetup,
   firstStep,
   keysModePatch,
@@ -82,16 +83,18 @@ export function Setup({
   const chooseAccount = (chosen: 'sign-up' | 'sign-in'): void => {
     setIntent(chosen);
   };
+  const closePanel = (): void => {
+    setIntent(PANEL_CLOSED.intent);
+    setAccount(PANEL_CLOSED.account);
+  };
   const chooseKeys = (): void => {
     const patch = keysModePatch(settings.llm.provider);
     if (patch) void update(patch);
-    setIntent(undefined);
-    setAccount('signed-out');
+    closePanel();
     go(1);
   };
   const backToWelcome = (): void => {
-    setIntent(undefined);
-    setAccount('signed-out');
+    closePanel();
     go(0);
   };
 
@@ -128,7 +131,8 @@ export function Setup({
     const here = { step, panel };
     const move = afterSetupMove(moved.current, here);
     if (move === 'heading') focusViewHeading();
-    else if (move === 'panel') focusFirstControl(() => panelRoot.current);
+    else if (move === 'panel')
+      focusFirstControl(() => panelRoot.current?.querySelector<HTMLElement>('.app-account') ?? null);
     else if (move === 'sign-in') signInButton.current?.focus();
     moved.current = here;
   }, [step, panel]);
@@ -177,10 +181,11 @@ export function Setup({
                 layout="plain"
                 startIntent={intent}
                 autoUse
+                hideIntro
                 onStatus={(s) => setAccount(setupAccountStatus(s))}
               />
               {saveAlert}
-              <button className="hd-btn hd-btn--link" data-testid="welcome-back" onClick={() => setIntent(undefined)}>
+              <button className="hd-btn hd-btn--link" data-testid="welcome-back" onClick={closePanel}>
                 Back
               </button>
             </div>

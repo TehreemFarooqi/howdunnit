@@ -61,14 +61,10 @@ export function accountState(status: Extract<AccountStatus, { email: string }>['
   reason: string | null;
 } {
   switch (status) {
+    // A new account (pending) is used like an active one: the plan comes when a project is connected, not here.
     case 'active':
-      return { line: 'Active', canUse: true, reason: null };
     case 'pending':
-      return {
-        line: 'Pending: access is not open yet',
-        canUse: false,
-        reason: 'Your account is not open yet, so answers cannot use it.',
-      };
+      return { line: 'Active', canUse: true, reason: null };
     case 'stopped':
       return {
         line: 'Stopped',
