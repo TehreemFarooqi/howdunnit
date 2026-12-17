@@ -31,9 +31,12 @@ describe('the answer brief', () => {
   it.each([
     ['native', RULES_NATIVE],
     ['labelled', RULES_LABELLED],
-  ])('asks for the NOT_FOUND token the parser reads (%s)', (_name, brief) => {
-    expect(brief).toContain('NOT_FOUND:');
-  });
+  ])(
+    'offers no NOT_FOUND reply: the app says not found itself, only when nothing was retrieved (%s)',
+    (_name, brief) => {
+      expect(brief).not.toContain('NOT_FOUND');
+    },
+  );
 
   it.each([
     ['native', RULES_NATIVE],
@@ -50,7 +53,7 @@ describe('the answer brief', () => {
     }
   });
 
-  it('the line it asks for is recognised by the parser', () => {
+  it('a NOT_FOUND line written anyway is still recognised by the parser', () => {
     expect(parseNotFound('NOT_FOUND: what is the retry limit', 'typed')).toBe('what is the retry limit');
   });
 
