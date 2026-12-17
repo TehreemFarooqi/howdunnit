@@ -4,11 +4,14 @@ import { cleanIpcError } from '../../common/format';
 import { Mark } from '../../common/design/Icon';
 import { ConnectError } from './ConnectError';
 import { EmptyHome } from './EmptyHome';
-import { afterSheetClose } from '../focus';
+import { afterSheetClose, focusViewHeading } from '../focus';
 import { PrepareSheet } from './PrepareSheet';
 import { buildRequest, prepareReducer } from './prepare-flow';
 import { ProjectCard } from './ProjectCard';
 import { MissingBanner } from './MissingBanner';
+import { AccountBanner } from '../account/AccountBanner';
+import { Welcome } from '../account/Welcome';
+import { homeBody, isBlocked, type AccountView } from '../account/account-view';
 import { homeKeyBanner } from './project-card';
 import { LOAD_ERROR, type ProjectsState } from './useProjects';
 
@@ -39,6 +42,14 @@ export interface HomeViewProps {
   /** Called once the notice has been drawn as an alert, so the page can say it was announced. */
   onEndedShown?: () => void;
   onDismissEnded?: () => void;
+  /** What the account state says (Store build, answers on the account): Home swaps its body and shows one banner for it. `off` is every other case. */
+  account?: AccountView;
+  /** The stored answers provider, which the welcome page needs to know whether answers use the account. */
+  provider?: string;
+  /** Leaves the account for own keys: Settings, Answers on the default own-key provider. */
+  onUseOwnKeys?: () => void;
+  /** Reads the account state again (the banner's Try again). */
+  onAccountRetry?: () => void;
   /** The prepare sheet, when open. The page behind it is inert, so a screen reader sees one primary button. */
   sheet?: React.ReactNode;
 }
@@ -62,9 +73,22 @@ export function HomeView({
   onEndedShown,
   onDismissEnded = () => undefined,
   onRemoved,
+  account = 'off',
+  provider = '',
+  onUseOwnKeys = () => undefined,
+  onAccountRetry = () => undefined,
   sheet = null,
-}: HomeViewProps): React.JSX.Element {
-  if (projects.length === 0) {
+}: HomeViewProps): React.JSX.Element | null {
+  const body = homeBody(projects.length, account);
+  const accountBanner = isBlocked(account) ? (
+    <AccountBanner block={account} onUseOwnKeys={onUseOwnKeys} onRetry={onAccountRetry} />
+  ) : null;
+  if (body === 'blank') return null;
+  if (body === 'welcome') {
+    // Signed out with nothing to list: the first-run page, in place. When the sign-in lands the account state changes and this becomes the empty home.
+    return <Welcome provider={provider} testId="home-welcome" onSignedIn={() => undefined} onOwnKeys={onUseOwnKeys} />;
+  }
+  if (body === 'empty') {
     return (
       <>
         {ended !== null && (
@@ -76,12 +100,18 @@ export function HomeView({
             floating
           />
         )}
-        <EmptyHome onConnect={onConnect} connecting={connecting} connectError={connectError} inert={sheet !== null} />
+        <EmptyHome
+          onConnect={onConnect}
+          connecting={connecting}
+          connectError={connectError}
+          inert={sheet !== null}
+          notice={accountBanner}
+        />
         {sheet}
       </>
     );
   }
-  const banner = homeKeyBanner(projects.map((p) => notes[p.id] ?? null));
+  const banner = accountBanner === null ? homeKeyBanner(projects.map((p) => notes[p.id] ?? null)) : null;
   return (
     <>
       <div className="home" data-testid="home" tabIndex={-1} inert={sheet !== null}>
@@ -94,12 +124,13 @@ export function HomeView({
             <button
               className="hd-btn hd-btn--secondary"
               data-testid="connect-project"
-              disabled={connecting}
+              disabled={connecting || account === 'signed-out'}
               onClick={onConnect}
             >
               Connect new project
             </button>
           </div>
+          {accountBanner}
           {banner !== null && (
             // One banner for every project: the cards only say what is missing, short, beside what is greyed out.
             <MissingBanner
@@ -120,6 +151,7 @@ export function HomeView({
               project={p}
               notes={notes[p.id] ?? null}
               statusFailed={unavailable[p.id] === true}
+              accountBlock={isBlocked(account) ? account : null}
               progress={progress}
               onChanged={onChanged}
               onAsk={onAsk}
@@ -210,7 +242,15 @@ export function Home({
   onDismissEnded,
   projects: read,
   onSheetOpen,
+  account = 'off',
+  provider = '',
+  onUseOwnKeys,
+  onAccountRetry,
 }: {
+  account?: AccountView;
+  provider?: string;
+  onUseOwnKeys?: () => void;
+  onAccountRetry?: () => void;
   onAsk: (projectId: string) => void;
   onStartMeeting: (projectId: string, projectName: string) => void;
   onOpenSettings: () => void;
@@ -322,6 +362,19 @@ export function Home({
     }
   };
 
+  // Signing in from Home lands on what was there before: focus goes to the first card's Start meeting, or to the empty home's heading.
+  const lastAccount = useRef<AccountView>(account);
+  useEffect(() => {
+    const was = lastAccount.current;
+    lastAccount.current = account;
+    if (was !== 'signed-out' || account === 'signed-out' || account === 'loading') return;
+    requestAnimationFrame(() => {
+      const start = document.querySelector<HTMLElement>('[data-testid="start-meeting"]:not([disabled])');
+      if (start) start.focus();
+      else focusViewHeading();
+    });
+  }, [account]);
+
   if (!loaded) return loadError ? <HomeLoadError /> : null;
   const sheet =
     flow.step === 'sheet' || flow.step === 'submitting' ? (
@@ -347,6 +400,10 @@ export function Home({
       onPrepare={prepareFromCard}
       onStartMeeting={onStartMeeting}
       onOpenSettings={onOpenSettings}
+      account={account}
+      provider={provider}
+      onUseOwnKeys={onUseOwnKeys}
+      onAccountRetry={onAccountRetry}
       ended={ended}
       endedAlert={endedAlert}
       onEndedShown={onEndedShown}

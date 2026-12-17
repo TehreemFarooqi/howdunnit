@@ -3,6 +3,8 @@ import type { NotesStatus, Settings } from '../../../shared/types';
 import { AskBox } from '../../common/AskBox';
 import { askBoxKey, askProjectId } from '../view-state';
 import { MissingBanner } from '../home/MissingBanner';
+import { AccountBanner } from '../account/AccountBanner';
+import { isBlocked, type AccountView } from '../account/account-view';
 import { chooseProject } from './choose';
 
 /**
@@ -17,6 +19,9 @@ export function AskView({
   onProject,
   onOpenSettings,
   statuses,
+  account = 'off',
+  onUseOwnKeys = () => undefined,
+  onAccountRetry = () => undefined,
 }: {
   settings: Settings;
   onHome: () => void;
@@ -25,6 +30,10 @@ export function AskView({
   onProject?: (projectId: string) => void;
   onOpenSettings?: () => void;
   statuses: Record<string, NotesStatus>;
+  /** The account state: when the account cannot be used the view says so above the field, with the way forward, and the field waits. */
+  account?: AccountView;
+  onUseOwnKeys?: () => void;
+  onAccountRetry?: () => void;
 }): React.JSX.Element {
   // `statuses` are the ones Home shows, from the shell's one reader, so the flag for "no usable answers provider" is the one Home shows.
   // `projectId` is the project whose card opened the view; it wins over the settings, which may not have caught up yet.
@@ -37,6 +46,7 @@ export function AskView({
   const active = settings.projects.find((p) => p.id === (pick ?? shownId)) ?? null;
   const missing = active ? statuses[active.id] : undefined;
   const needs = missing?.needs ?? null;
+  const accountBlock = isBlocked(account) ? account : null;
   return (
     <section className="app-ask" data-testid="ask-view" hidden={!visible}>
       <div className="app-ask__column">
@@ -91,7 +101,15 @@ export function AskView({
               </button>
             </div>
             {active === null && <p data-testid="ask-hint">Choose a project to ask about.</p>}
-            {missing && needs !== null && (
+            {accountBlock !== null && (
+              <AccountBanner
+                block={accountBlock}
+                onUseOwnKeys={onUseOwnKeys}
+                onRetry={onAccountRetry}
+                textId="ask-account-block"
+              />
+            )}
+            {accountBlock === null && missing && needs !== null && (
               <MissingBanner
                 needs={needs}
                 provider={missing.keyProvider}
@@ -104,7 +122,7 @@ export function AskView({
             <AskBox
               key={askBoxKey(active?.id ?? null)}
               projectId={active?.id ?? null}
-              disabled={needs !== null}
+              disabled={needs !== null || accountBlock !== null}
               idleHint="Ask in your own words. The answer shows where it came from."
             />
           </>

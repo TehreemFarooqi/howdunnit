@@ -1,0 +1,68 @@
+import { isAccountProviderId } from '../../../shared/providers';
+import type { AccountStatus } from '../../../shared/types';
+
+/** Why an account user cannot use their projects right now, one value per state Home and the Ask view say something about. */
+export type AccountBlock = 'signed-out' | 'stopped' | 'paused' | 'unreachable';
+
+/** `off`: no account in play (GitHub build, or answers use own keys). `loading`: the first read has not come back. `ok`: nothing to say. */
+export type AccountView = 'off' | 'loading' | 'ok' | AccountBlock;
+
+/**
+ * The one account state every screen reacts to, from what main's `account:status` said. Decided by the codes main sends, never by a
+ * sentence. A session whose state could not be read (`unavailable`) is stopped or paused only when the server said so; any other
+ * failure to read is "unreachable", which a retry can clear.
+ */
+export function accountView(i: { available: boolean; provider: string; status: AccountStatus | null }): AccountView {
+  if (!i.available || !isAccountProviderId(i.provider)) return 'off';
+  const s = i.status;
+  if (s === null) return 'loading';
+  if (!s.signedIn) return 'signed-out';
+  switch (s.unavailable) {
+    case undefined:
+      return s.status === 'stopped' ? 'stopped' : 'ok';
+    case 'not_signed_in':
+      return 'signed-out';
+    case 'account_pending':
+      return 'ok';
+    case 'account_stopped':
+      return 'stopped';
+    case 'hosted_paused':
+      return 'paused';
+    default:
+      return 'unreachable';
+  }
+}
+
+/** What Home draws: nothing yet, the welcome page (signed out and no project to show), the empty home, or the list. */
+export type HomeBodyKind = 'blank' | 'welcome' | 'empty' | 'list';
+
+export function homeBody(projectCount: number, view: AccountView): HomeBodyKind {
+  if (projectCount > 0) return 'list';
+  if (view === 'loading') return 'blank';
+  return view === 'signed-out' ? 'welcome' : 'empty';
+}
+
+export type BannerAction = 'sign-in' | 'own-keys' | 'sign-out' | 'retry';
+
+/** The Home and Ask banner for each state: its sentence and the buttons it offers, in order. */
+export const ACCOUNT_BANNERS: Record<AccountBlock, { text: string; actions: readonly BannerAction[] }> = {
+  'signed-out': { text: "You're signed out of Howdunnit.", actions: ['sign-in', 'own-keys'] },
+  stopped: { text: 'Your Howdunnit account is stopped.', actions: ['own-keys', 'sign-out'] },
+  paused: { text: 'Answers through Howdunnit are paused for now.', actions: ['retry'] },
+  unreachable: { text: "Howdunnit can't be reached. Check your connection.", actions: ['retry'] },
+};
+
+/** The short line on a card whose actions are greyed by the state, as "Needs an API key." is for a missing key. */
+export const ACCOUNT_CARD_LINES: Record<AccountBlock, string> = {
+  'signed-out': 'Needs a sign-in.',
+  stopped: 'Account stopped.',
+  paused: 'Answers paused.',
+  unreachable: "Can't reach Howdunnit.",
+};
+
+/** The display name the card uses for the provider that cannot be used. */
+export const ACCOUNT_PROVIDER_NAME = 'Howdunnit account';
+
+/** Whether the state keeps a person from using their projects now (everything but ok, off and loading). */
+export const isBlocked = (v: AccountView): v is AccountBlock =>
+  v === 'signed-out' || v === 'stopped' || v === 'paused' || v === 'unreachable';

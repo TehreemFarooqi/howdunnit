@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountService } from '../../../../src/main/services/account/account-service';
-import { noteAccountResponse, onAccountSessionRefused } from '../../../../src/main/services/account/refusal-watch';
+import { noteAccountResponse, onAccountSessionRefused } from '../../../../src/main/services/llm/account-refusal-watch';
 import { noRedirectFetch } from '../../../../src/main/services/llm/no-redirect-fetch';
 
 afterEach(() => {

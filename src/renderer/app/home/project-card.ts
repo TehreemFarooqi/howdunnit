@@ -1,5 +1,6 @@
 import type { CatchUpResult, IndexProgress, NotesNeeds, NotesStatus, ProjectInfo } from '../../../shared/types';
 import { plural } from '../../common/format';
+import { ACCOUNT_CARD_LINES, ACCOUNT_PROVIDER_NAME, type AccountBlock } from '../account/account-view';
 import { backgroundLine, progressView, type ProgressView } from './progress-rows';
 
 export type CardStatus =
@@ -59,7 +60,7 @@ export interface CardView {
   /** The display name of the AI provider when no answers key is usable and something on this card needs one; the card says so and disables what needs it. Null otherwise. */
   keyMissing: string | null;
   /** What is missing when `keyMissing` is set: a stored key, or a model. Null with it. */
-  keyNeeds: NotesNeeds | null;
+  keyNeeds: NotesNeeds | AccountBlock | null;
   /** Which Stop is offered: the one that ends the reading of the folder, the one that ends a running build (it keeps what was written), or none. */
   stop: 'index' | 'build' | null;
   menu: CardMenu;
@@ -156,8 +157,11 @@ export function cardView(
   progress: IndexProgress | null,
   statusFailed = false,
   now: number = Date.now(),
+  /** The account cannot be used now (signed out, stopped, paused, unreachable): the same greying as a missing key, with its own short line. */
+  accountBlock: AccountBlock | null = null,
 ): CardView {
-  return withKeyRule(cardViewBase(p, n, progress, statusFailed, now), n);
+  const base = cardViewBase(p, n, progress, statusFailed, now);
+  return accountBlock !== null ? withAccountRule(base, accountBlock) : withKeyRule(base, n);
 }
 
 /**
@@ -165,6 +169,21 @@ export function cardView(
  * in a short line (Home's banner names the provider). That line replaces the blocked sentence and a stored did-not-start reason, which would
  * say the same thing or a stale one. Only when something on the card is disabled by it.
  */
+function withAccountRule(v: CardView, block: AccountBlock): CardView {
+  if (v.start === 'none' && v.fix === null && !v.ask) return v;
+  return {
+    ...v,
+    keyMissing: ACCOUNT_PROVIDER_NAME,
+    keyNeeds: block,
+    blocked: null,
+    reason: null,
+    stoppedLine: null,
+    startDisabled: v.startDisabled || v.start === 'start',
+    askDisabled: v.ask,
+    fix: v.fix === null ? null : { ...v.fix, disabled: true },
+  };
+}
+
 function withKeyRule(v: CardView, n: NotesStatus | null): CardView {
   if (n === null || !n.needsKey || (v.start === 'none' && v.fix === null && !v.ask)) return v;
   return {
@@ -184,12 +203,13 @@ function withKeyRule(v: CardView, n: NotesStatus | null): CardView {
 export const KEY_NEEDED_LINE = 'Needs an API key.';
 export const MODEL_NEEDED_LINE = 'Needs a model.';
 export const SIGN_IN_NEEDED_LINE = 'Needs a sign-in.';
-const CARD_LINES: Record<NotesNeeds, string> = {
+const CARD_LINES: Record<NotesNeeds | AccountBlock, string> = {
   key: KEY_NEEDED_LINE,
   model: MODEL_NEEDED_LINE,
   'sign-in': SIGN_IN_NEEDED_LINE,
+  ...ACCOUNT_CARD_LINES,
 };
-export const needsCardLine = (needs: NotesNeeds): string => CARD_LINES[needs];
+export const needsCardLine = (needs: NotesNeeds | AccountBlock): string => CARD_LINES[needs];
 
 /** The one sentence on Home (and on the Ask view) when no answers provider is usable. */
 export const needsBannerLine = (needs: NotesNeeds, provider: string): string =>

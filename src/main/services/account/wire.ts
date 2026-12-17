@@ -1,7 +1,7 @@
 import { AccountService } from './account-service';
 import { accountHost } from '../config/account-host';
 import { clearAccountToken, readAccountToken, writeAccountToken } from './account-token';
-import { onAccountSessionRefused } from './refusal-watch';
+import { onAccountSessionRefused } from '../llm/account-refusal-watch';
 import { findHandBackArg, registerAccountProtocol } from './protocol';
 
 export interface WireAccountDeps {

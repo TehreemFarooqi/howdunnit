@@ -11,6 +11,8 @@ import { Mark } from '../common/design/Icon';
 import { afterViewChange, focusViewHeading } from './focus';
 import { useSettings } from './useSettings';
 import { useProjects } from './home/useProjects';
+import { useAccountView } from './account/useAccountView';
+import { keysModePatch } from './setup/setup-steps';
 import {
   askPresence,
   effectiveView,
@@ -78,6 +80,15 @@ export function App(): React.JSX.Element {
     if (act === 'heading') focusViewHeading();
   }, [view]);
 
+  // The account state, read once for the whole shell: Home, the Ask view and the meeting screen all show it, and each change main reports reaches all.
+  const { view: account, retry: retryAccount } = useAccountView(settings?.llm.provider ?? '', view);
+  /** Leaves the account for own keys: the default own-key provider, then Settings, Answers where the key goes. */
+  const useOwnKeys = (): void => {
+    const patch = settings ? keysModePatch(settings.llm.provider) : null;
+    if (patch) void update(patch);
+    dispatch({ type: 'go', view: 'settings', section: 'answers' });
+  };
+
   // A view that shows the statuses reads them again when it is shown: storing a key in Settings has no event of its own, and the statuses say
   // whether one is missing.
   useEffect(() => {
@@ -130,6 +141,10 @@ export function App(): React.JSX.Element {
             onDismissEnded={() => dispatchEnded({ type: 'dismiss' })}
             onSheetOpen={setSheetOpen}
             projects={projects}
+            account={account}
+            provider={settings.llm.provider}
+            onUseOwnKeys={useOwnKeys}
+            onAccountRetry={retryAccount}
           />
         )}
         {view === 'meeting' && (
@@ -147,6 +162,7 @@ export function App(): React.JSX.Element {
                 projectId: state.meetingProjectId,
               })
             }
+            account={account}
             mark={() => endedNow.current.count}
             onAgreed={(markAtPress) => {
               // The notice rule always applies; the view changes only if the person is still on this screen (a late reply does not navigate).
@@ -164,6 +180,9 @@ export function App(): React.JSX.Element {
             projectId={state.askProjectId}
             onOpenSettings={() => dispatch({ type: 'go', view: 'settings', section: 'answers' })}
             onProject={(projectId) => dispatch({ type: 'ask-project', projectId })}
+            account={account}
+            onUseOwnKeys={useOwnKeys}
+            onAccountRetry={retryAccount}
           />
         )}
         {view === 'settings' && (

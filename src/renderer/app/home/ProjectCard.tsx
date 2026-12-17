@@ -1,5 +1,6 @@
 import React from 'react';
 import type { IndexProgress, NotesStatus, ProjectInfo } from '../../../shared/types';
+import type { AccountBlock } from '../account/account-view';
 import { ProjectCardView } from './ProjectCardView';
 import { cardView } from './project-card';
 import { useProjectActions } from './useProjectActions';
@@ -10,6 +11,8 @@ export interface ProjectCardProps {
   progress: IndexProgress | null;
   /** The status of this project failed to load on several polls in a row. */
   statusFailed?: boolean;
+  /** The account cannot be used now: the card greys what needs answers and says why. */
+  accountBlock?: AccountBlock | null;
   onChanged: () => void;
   /** Ask a question was pressed: the page opens the Ask view for this project. */
   onAsk: (projectId: string) => void;
@@ -26,13 +29,21 @@ export function ProjectCard({
   notes,
   progress,
   statusFailed = false,
+  accountBlock = null,
   onChanged,
   onAsk,
   onPrepare,
   onStartMeeting = () => undefined,
   onRemoved,
 }: ProjectCardProps): React.JSX.Element {
-  const view = cardView(p, notes, progress && progress.projectId === p.id ? progress : null, statusFailed, Date.now());
+  const view = cardView(
+    p,
+    notes,
+    progress && progress.projectId === p.id ? progress : null,
+    statusFailed,
+    Date.now(),
+    accountBlock,
+  );
   const { ui, on, refs } = useProjectActions({
     project: p,
     notes,

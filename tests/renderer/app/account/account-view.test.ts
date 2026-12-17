@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import type { AccountStatus } from '../../../../src/shared/types';
+import {
+  ACCOUNT_BANNERS,
+  accountView,
+  homeBody,
+  type AccountBlock,
+} from '../../../../src/renderer/app/account/account-view';
+
+const active: AccountStatus = {
+  signedIn: true,
+  email: 'a@b.c',
+  status: 'active',
+  allowanceUsedMicros: 0,
+  allowanceMicros: 1,
+};
+const view = (status: AccountStatus | null, over: Partial<{ available: boolean; provider: string }> = {}) =>
+  accountView({ available: true, provider: 'howdunnit', status, ...over });
+
+describe('accountView', () => {
+  it('is off outside the Store build and when answers use another provider', () => {
+    expect(view(active, { available: false })).toBe('off');
+    expect(view({ signedIn: false }, { provider: 'anthropic' })).toBe('off');
+  });
+  it('waits for the first read', () => {
+    expect(view(null)).toBe('loading');
+  });
+  it('is signed out for no session, whatever the cause', () => {
+    expect(view({ signedIn: false })).toBe('signed-out');
+    expect(view({ signedIn: true, unavailable: 'not_signed_in' })).toBe('signed-out');
+  });
+  it('is ok for an active or pending account', () => {
+    expect(view(active)).toBe('ok');
+    expect(view({ ...active, status: 'pending' })).toBe('ok');
+    expect(view({ signedIn: true, unavailable: 'account_pending' })).toBe('ok');
+  });
+  it('is stopped when the account is, whether the state or the refusal says so', () => {
+    expect(view({ ...active, status: 'stopped' })).toBe('stopped');
+    expect(view({ signedIn: true, unavailable: 'account_stopped' })).toBe('stopped');
+  });
+  it('is paused for a service pause and unreachable for anything else it could not read', () => {
+    expect(view({ signedIn: true, unavailable: 'hosted_paused' })).toBe('paused');
+    expect(view({ signedIn: true, unavailable: 'unreadable' })).toBe('unreachable');
+    expect(view({ signedIn: true, unavailable: 'rate_limited' })).toBe('unreachable');
+  });
+});
+
+describe('homeBody', () => {
+  it('shows the welcome page for no projects while signed out, and the empty home otherwise', () => {
+    expect(homeBody(0, 'signed-out')).toBe('welcome');
+    for (const v of ['off', 'ok', 'stopped', 'paused', 'unreachable'] as const) expect(homeBody(0, v)).toBe('empty');
+  });
+  it('waits for the account read before drawing the empty home', () => {
+    expect(homeBody(0, 'loading')).toBe('blank');
+  });
+  it('keeps the list when there are projects, in every state', () => {
+    for (const v of ['off', 'loading', 'ok', 'signed-out', 'stopped', 'paused', 'unreachable'] as const)
+      expect(homeBody(2, v)).toBe('list');
+  });
+});
+
+describe('ACCOUNT_BANNERS', () => {
+  it('offers a way forward for every state, and only controls that exist', () => {
+    const blocks: AccountBlock[] = ['signed-out', 'stopped', 'paused', 'unreachable'];
+    for (const b of blocks) expect(ACCOUNT_BANNERS[b].actions.length).toBeGreaterThan(0);
+    expect(ACCOUNT_BANNERS['signed-out'].actions).toEqual(['sign-in', 'own-keys']);
+    expect(ACCOUNT_BANNERS.stopped.actions).toEqual(['own-keys', 'sign-out']);
+    expect(ACCOUNT_BANNERS.paused.actions).toEqual(['retry']);
+    expect(ACCOUNT_BANNERS.unreachable.actions).toEqual(['retry']);
+  });
+});

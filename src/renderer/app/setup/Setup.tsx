@@ -6,38 +6,20 @@ import type { SettingsProps } from '../useSettings';
 import { LlmSection } from '../fields/LlmSection';
 import { SttSection } from '../fields/SttSection';
 import { useSttName } from '../fields/use-stt-name';
-import { afterSetupMove, focusViewHeading } from '../focus';
-import { Strip } from '../home/EmptyHome';
-import { AccountPanel } from '../settings/AccountPanel';
-import { setupAccountStatus, type SetupAccountStatus } from '../settings/account-flow';
+import { focusViewHeading } from '../focus';
+import { Welcome } from '../account/Welcome';
 import {
   KEYS_INTRO,
   backFromStep1,
   canAdvance,
   canSkip,
   finishHint,
-  PANEL_CLOSED,
-  finishesSetup,
   firstStep,
   keysModePatch,
   nextHint,
   previousStep,
   type SetupStep,
 } from './setup-steps';
-
-/** Focuses the first control inside `root` once it is drawn (the panel reads the account first), trying again for a short while. */
-function focusFirstControl(root: () => HTMLElement | null): void {
-  let tries = 0;
-  const attempt = (): void => {
-    const target = root()?.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled])');
-    if (target) {
-      target.focus();
-      return;
-    }
-    if (++tries < 60) requestAnimationFrame(attempt);
-  };
-  attempt();
-}
 
 /**
  * First-run setup. In the Store build it opens on the welcome page, drawn as the empty home page is: Create account, Sign in, or
@@ -64,15 +46,10 @@ export function Setup({
   saveError?: string | null;
 }): React.JSX.Element {
   const [stepState, setStepState] = useState<SetupStep | undefined>(initialStep);
-  /** Set once Create account or Sign in was pressed: the panel then stands in place of the buttons. */
-  const [intent, setIntent] = useState<'sign-up' | 'sign-in' | undefined>(initialIntent);
   const step: SetupStep = stepState ?? firstStep(accountListed);
   const [llmVerify, setLlmVerify] = useState<VerifyResult | null>(null);
-  const [account, setAccount] = useState<SetupAccountStatus>('signed-out');
   const [sttVerify, setSttVerify] = useState<VerifyResult | null>(null);
   const sttName = useSttName(settings.stt.provider);
-  const signInButton = useRef<HTMLButtonElement>(null);
-  const panelRoot = useRef<HTMLDivElement>(null);
 
   const go = (next: SetupStep): void => {
     setLlmVerify(null);
@@ -80,23 +57,12 @@ export function Setup({
     setStepState(next);
   };
 
-  const chooseAccount = (chosen: 'sign-up' | 'sign-in'): void => {
-    setIntent(chosen);
-  };
-  const closePanel = (): void => {
-    setIntent(PANEL_CLOSED.intent);
-    setAccount(PANEL_CLOSED.account);
-  };
   const chooseKeys = (): void => {
     const patch = keysModePatch(settings.llm.provider);
     if (patch) void update(patch);
-    closePanel();
     go(1);
   };
-  const backToWelcome = (): void => {
-    closePanel();
-    go(0);
-  };
+  const backToWelcome = (): void => go(0);
 
   const finish = async (): Promise<void> => {
     // The update is optimistic: start it, then move on, so the saved flag and the view change land in one render.
@@ -104,15 +70,6 @@ export function Setup({
     onFinished();
     await p;
   };
-
-  // A signed-in account ends setup: the app goes home, where Connect a project is. Once only.
-  const finished = useRef(false);
-  const accountDone = finishesSetup({ status: account, inUse: isAccountProviderId(settings.llm.provider) });
-  useEffect(() => {
-    if (!accountDone || finished.current || step !== 0) return;
-    finished.current = true;
-    void finish();
-  }, [accountDone, step]);
 
   const answers = { verifyOk: !!llmVerify?.ok, modelStored: settings.llm.model.trim() !== '' };
   const transcription = { verifyOk: !!sttVerify?.ok, modelStored: true };
@@ -125,74 +82,21 @@ export function Setup({
     </p>
   ) : null;
 
-  const panel = step === 0 && intent !== undefined;
-  const moved = useRef<{ step: number; panel: boolean } | null>(null);
+  const moved = useRef<number | null>(null);
   useEffect(() => {
-    const here = { step, panel };
-    const move = afterSetupMove(moved.current, here);
-    if (move === 'heading') focusViewHeading();
-    else if (move === 'panel')
-      focusFirstControl(() => panelRoot.current?.querySelector<HTMLElement>('.app-account') ?? null);
-    else if (move === 'sign-in') signInButton.current?.focus();
-    moved.current = here;
-  }, [step, panel]);
+    if (moved.current !== null && moved.current !== step) focusViewHeading();
+    moved.current = step;
+  }, [step]);
 
   if (step === 0) {
     return (
-      <div className="home-empty" data-testid="setup">
-        <div className="home-empty__text">
-          <h1 className="display-l" tabIndex={-1} data-view-heading>
-            You dunnit. Now for the how.
-          </h1>
-          <p className="body hd-muted">
-            Sign in and Howdunnit reads your project&apos;s code and its Claude Code and Cursor history, writes project
-            notes, and answers questions about the project in your meetings. Your code is read on this PC; redacted
-            parts go through Howdunnit&apos;s server to Anthropic.
-          </p>
-          {intent === undefined ? (
-            <>
-              <div className="app-setup__welcome">
-                <button
-                  className="hd-btn hd-btn--primary"
-                  data-testid="welcome-create"
-                  onClick={() => chooseAccount('sign-up')}
-                >
-                  Create account
-                </button>
-                <button
-                  ref={signInButton}
-                  className="hd-btn hd-btn--secondary"
-                  data-testid="welcome-sign-in"
-                  onClick={() => chooseAccount('sign-in')}
-                >
-                  Sign in
-                </button>
-              </div>
-              <button className="hd-btn hd-btn--link" data-testid="welcome-own-keys" onClick={chooseKeys}>
-                Use your own API keys
-              </button>
-            </>
-          ) : (
-            <div ref={panelRoot} className="home-empty__panel">
-              <AccountPanel
-                listed
-                chosen
-                inUse={isAccountProviderId(settings.llm.provider)}
-                layout="plain"
-                startIntent={intent}
-                autoUse
-                hideIntro
-                onStatus={(s) => setAccount(setupAccountStatus(s))}
-              />
-              {saveAlert}
-              <button className="hd-btn hd-btn--link" data-testid="welcome-back" onClick={closePanel}>
-                Back
-              </button>
-            </div>
-          )}
-        </div>
-        <Strip />
-      </div>
+      <Welcome
+        provider={settings.llm.provider}
+        initialIntent={initialIntent}
+        onSignedIn={() => void finish()}
+        onOwnKeys={chooseKeys}
+        extra={saveAlert}
+      />
     );
   }
 

@@ -54,11 +54,14 @@ export function EmptyHome({
   connecting,
   connectError = null,
   inert = false,
+  notice = null,
 }: {
   onConnect: () => void;
   connecting: boolean;
   connectError?: string | null;
   inert?: boolean;
+  /** The account banner, when the account cannot be used: above the button that would start a project. */
+  notice?: React.ReactNode;
 }): React.JSX.Element {
   return (
     <div className="home-empty" data-testid="home-empty" tabIndex={-1} inert={inert}>
@@ -70,6 +73,7 @@ export function EmptyHome({
           Connect a project folder. Howdunnit reads the code and your Claude Code and Cursor history for it, and writes
           project notes and an index of the project, ready for your meetings.
         </p>
+        {notice}
         {/* Picks the folder, then opens the prepare sheet: the person agrees there, not here. */}
         <button
           className="hd-btn hd-btn--primary"

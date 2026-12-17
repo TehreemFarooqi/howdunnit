@@ -84,7 +84,8 @@ export class AccountRefusal extends Error {
  * which one is shown is decided by the code, never by comparing a sentence.
  */
 export const ACCOUNT_SENTENCES: Record<AccountReason, string> = {
-  not_signed_in: "You're signed out of Howdunnit. Sign in, then try again.",
+  // Says only what is true wherever it appears (an answer, a notes build, the prepare sheet); the banner next to it has the Sign in button.
+  not_signed_in: "You're signed out of Howdunnit.",
   // Until billing exists a pending account is told what a pause is told: nothing it can fix, and nothing about being "not open yet".
   account_pending: "Howdunnit couldn't answer just now. Try again in a moment.",
   account_stopped: 'Your Howdunnit account has been stopped.',

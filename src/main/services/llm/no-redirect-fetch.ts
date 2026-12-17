@@ -1,4 +1,4 @@
-import { noteAccountResponse } from '../account/refusal-watch';
+import { noteAccountResponse } from './account-refusal-watch';
 
 /**
  * Every request that carries the account session token goes through this: a redirect fails the request instead of sending the
