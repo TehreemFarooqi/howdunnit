@@ -524,13 +524,11 @@ test.describe('Howdunnit account', () => {
         // The refusal is the banner alone: no second, red line in the answer area; focus is on the banner's Sign in.
         await expect(main.getByTestId('ask-view').getByRole('alert')).toHaveCount(0);
         await expect(main.getByTestId('ask-view').getByRole('button', { name: 'Sign in' })).toBeFocused();
-        // Leaving Ask and coming back leaves no old refusal either.
-        await main.getByTestId('go-home').click();
-        await showAsk(main);
-        await expect(main.getByTestId('ask-view').getByRole('alert')).toHaveCount(0);
+        // Back on Home the card waits for a sign-in too: Ask cannot be reopened until then.
         await main.getByTestId('go-home').click();
         await expect(banner).toHaveAttribute('data-block', 'signed-out');
         await expect(start).toBeDisabled();
+        await expect(main.getByTestId('ask-project-link').first()).toBeDisabled();
         // Connect new project waits too, and points at the banner as its reason.
         await expect(main.getByTestId('connect-project')).toBeDisabled();
         await expect(main.getByTestId('connect-project')).toHaveAccessibleDescription(/\S/);
