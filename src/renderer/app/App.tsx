@@ -94,6 +94,10 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     if (view === 'home' || view === 'ask') void refreshProjects();
   }, [view, refreshProjects]);
+  // Signing in or out changes what each project's status says it needs (a sign-in), so the statuses are read again when the account changes.
+  useEffect(() => {
+    void refreshProjects();
+  }, [account, refreshProjects]);
 
   if (loadError) {
     return (
