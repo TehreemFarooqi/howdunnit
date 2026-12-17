@@ -31,16 +31,21 @@ export const KEYS_INTRO = {
   lead: 'Your code is read on this PC. Redacted parts go to the AI provider you choose, when you prepare a project and with each question.',
 } as const;
 
-/** Whether setup should use the account for answers now: active or pending (a new account), not in use yet, and not tried since arriving at that state. */
+/** Whether the account is signed in and not stopped: active, pending (a new account), or paused or unreachable, which is the service's state and not the person's. */
+const usable = (s: SetupAccountStatus): boolean =>
+  s === 'active' || s === 'pending' || s === 'unavailable' || s === 'unreadable';
+
+/** Whether setup should use the account for answers now: signed in and not stopped, not in use yet, and not tried since arriving at that state. */
 export function autoUseNow(s: { status: SetupAccountStatus; inUse: boolean; tried: boolean }): boolean {
-  return (s.status === 'active' || s.status === 'pending') && !s.inUse && !s.tried;
+  return usable(s.status) && !s.inUse && !s.tried;
 }
 
 /**
- * Whether the account on the welcome page ends setup: an active or pending account once answers use it. A stopped, unavailable, unreadable or signed-out account keeps the person on the page with the panel's own sentences.
+ * Whether the account on the welcome page ends setup: a signed-in account that is not stopped, once answers use it. A paused or
+ * unreachable service does not keep a signed-in person out: Home says it. A stopped or signed-out account stays on the page.
  */
 export function finishesSetup(s: { status: SetupAccountStatus; inUse: boolean }): boolean {
-  return (s.status === 'active' || s.status === 'pending') && s.inUse;
+  return usable(s.status) && s.inUse;
 }
 
 interface AdvanceState {

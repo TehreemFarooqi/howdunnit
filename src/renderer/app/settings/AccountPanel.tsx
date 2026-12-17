@@ -8,7 +8,9 @@ import { SettingsGroup } from './controls';
 import { HostedConfirm } from './HostedConfirm';
 import {
   CLOSED,
-  CODE_ERRORS,
+  SIGN_IN_LABEL,
+  endsSignIn,
+  signInLabel,
   CODE_MAX_LENGTH,
   afterConfirmClose,
   focusRequest,
@@ -51,8 +53,13 @@ export interface AccountPanelViewProps {
   actionError: string | null;
   /** The sign-in was started and the person may paste the code. */
   signInStarted: boolean;
-  /** The sign-in ran out of time before it was finished: the panel says so and Sign in starts a new one. */
-  signInExpired?: boolean;
+  /** The sign-in is over (its code was refused or it ran out of time): `codeError` says why and the sign-in button starts a new one. */
+  signInEnded?: boolean;
+  /** What the button that starts a sign-in says: Sign in, or Create account when that was the intent. */
+  signInLabel?: string;
+  /** A link beside the sign-in button (Back on the welcome page, Cancel in a banner). */
+  back?: { label: string; onClick: () => void; testId?: string };
+  openAgainRef?: React.Ref<HTMLButtonElement>;
   onSignIn: () => void;
   onUseCode: () => void;
   onSignOut: () => void;
@@ -77,6 +84,12 @@ function Frame({ plain, children }: { plain: boolean; children: React.ReactNode 
     <SettingsGroup title="Howdunnit account">{children}</SettingsGroup>
   );
 }
+
+/** A button that is busy keeps focus: it is marked aria-disabled and does nothing, instead of being disabled (which drops focus to the page). */
+const busyProps = (busy: boolean, onClick: () => void): React.ButtonHTMLAttributes<HTMLButtonElement> => ({
+  'aria-disabled': busy ? true : undefined,
+  onClick: busy ? undefined : onClick,
+});
 
 function ErrorLine({ id, text }: { id?: string; text: string | null }): React.JSX.Element | null {
   if (!text) return null;
@@ -107,6 +120,16 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
     </Frame>
   );
 
+  const back = p.back && (
+    <button
+      type="button"
+      className="hd-btn hd-btn--link hd-btn--sm"
+      data-testid={p.back.testId}
+      onClick={p.back.onClick}
+    >
+      {p.back.label}
+    </button>
+  );
   if (status === null) {
     return frame(
       '',
@@ -115,7 +138,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
           <>
             <ErrorLine text={p.statusError} />
             {field(
-              <button className="hd-btn hd-btn--secondary hd-btn--sm" disabled={p.busy} onClick={p.onRetry}>
+              <button className="hd-btn hd-btn--secondary hd-btn--sm" {...busyProps(p.busy, p.onRetry)}>
                 Try again
               </button>,
             )}
@@ -123,70 +146,96 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
         ) : (
           <p className="body-s hd-muted">Loading the account.</p>
         )}
+        {back && field(<div className="row">{back}</div>)}
       </>,
     );
   }
 
   if (!status.signedIn) {
+    const label = p.signInLabel ?? SIGN_IN_LABEL;
+    const waiting = p.signInStarted;
+    const ended = !waiting && p.signInEnded === true && p.codeError !== null;
     return frame(
-      p.signInExpired ? CODE_ERRORS.expired : p.signInStarted ? 'Waiting for your browser.' : '',
+      waiting ? 'Waiting for your browser.' : ended ? p.codeError! : '',
       <>
-        {!p.hideIntro && (
+        {!p.hideIntro && !waiting && (
           <p className="body-s hd-muted">
             Sign in to answer questions through your Howdunnit account, with no API key of your own.
           </p>
         )}
-        {field(
-          <button
-            ref={p.signInRef}
-            className="hd-btn hd-btn--primary hd-btn--sm"
-            disabled={p.busy}
-            onClick={p.onSignIn}
-          >
-            {p.signInStarted && !p.signInExpired ? 'Open the sign-in page again' : 'Sign in'}
-          </button>,
-        )}
-        {p.signInExpired && <ErrorLine text={CODE_ERRORS.expired} />}
-        {p.signInStarted && !p.signInExpired && (
-          <p className="body-s hd-muted">
-            Waiting for you to finish in your browser. If this window does not pick it up, paste the code below.
-          </p>
-        )}
-        {field(
+        {waiting ? (
           <>
-            {!plain && (
-              <label className="hd-label" htmlFor={codeId}>
-                Paste code
-              </label>
+            <p className="app-account__waiting body-s">
+              <span className="app-account__dot" aria-hidden="true" />
+              Finish signing in in your browser.
+            </p>
+            {field(
+              <div className="row">
+                <button
+                  ref={p.openAgainRef}
+                  type="button"
+                  className="hd-btn hd-btn--link hd-btn--sm"
+                  {...busyProps(p.busy, p.onSignIn)}
+                >
+                  Open the sign-in page again
+                </button>
+                {back}
+              </div>,
             )}
-            <div className={plain ? 'row app-account__code' : 'row'}>
-              {plain && (
-                <label className="hd-label" htmlFor={codeId}>
-                  Paste code
-                </label>
-              )}
-              <input
-                id={codeId}
-                className="hd-field"
-                type="text"
-                maxLength={CODE_MAX_LENGTH}
-                autoComplete="off"
-                spellCheck={false}
-                value={p.code}
-                aria-invalid={p.codeError ? true : undefined}
-                aria-describedby={p.codeError ? codeErrorId : undefined}
-                onChange={(e) => p.onCode(e.target.value)}
-              />
-              <button
-                className="hd-btn hd-btn--secondary hd-btn--sm"
-                disabled={p.code.trim() === '' || p.busy}
-                onClick={p.onUseCode}
-              >
-                Use code
-              </button>
-            </div>
-            <ErrorLine id={codeErrorId} text={p.codeError} />
-          </>,
+            {field(
+              <>
+                {!plain && (
+                  <label className="hd-label" htmlFor={codeId}>
+                    Paste code
+                  </label>
+                )}
+                <div className={plain ? 'row app-account__code' : 'row'}>
+                  {plain && (
+                    <label className="hd-label" htmlFor={codeId}>
+                      Paste code
+                    </label>
+                  )}
+                  <input
+                    id={codeId}
+                    className="hd-field"
+                    type="text"
+                    maxLength={CODE_MAX_LENGTH}
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={p.code}
+                    aria-invalid={p.codeError ? true : undefined}
+                    aria-describedby={p.codeError ? codeErrorId : undefined}
+                    onChange={(e) => p.onCode(e.target.value)}
+                  />
+                  <button
+                    className="hd-btn hd-btn--secondary hd-btn--sm"
+                    disabled={p.code.trim() === ''}
+                    {...busyProps(p.busy, p.onUseCode)}
+                  >
+                    Use code
+                  </button>
+                </div>
+                <ErrorLine id={codeErrorId} text={p.codeError} />
+              </>,
+            )}
+          </>
+        ) : (
+          <>
+            {ended && <ErrorLine id={codeErrorId} text={p.codeError} />}
+            {field(
+              <div className="row">
+                <button
+                  ref={p.signInRef}
+                  className="hd-btn hd-btn--primary hd-btn--sm"
+                  aria-describedby={ended ? codeErrorId : undefined}
+                  {...busyProps(p.busy, p.onSignIn)}
+                >
+                  {label}
+                </button>
+                {back}
+              </div>,
+            )}
+          </>
         )}
         <ErrorLine text={p.actionError} />
       </>,
@@ -201,14 +250,13 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
         <p className="body-s hd-muted">{unavailableSentence(status.unavailable)}</p>
         {field(
           <div className="row">
-            <button className="hd-btn hd-btn--secondary hd-btn--sm" disabled={p.busy} onClick={p.onRetry}>
+            <button className="hd-btn hd-btn--secondary hd-btn--sm" {...busyProps(p.busy, p.onRetry)}>
               Try again
             </button>
             <button
               ref={p.signOutRef}
               className="hd-btn hd-btn--secondary hd-btn--sm"
-              disabled={p.busy}
-              onClick={p.onSignOut}
+              {...busyProps(p.busy, p.onSignOut)}
             >
               Sign out
             </button>
@@ -235,9 +283,9 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
               <button
                 ref={p.useButtonRef}
                 className="hd-btn hd-btn--primary hd-btn--sm"
-                disabled={!state.canUse || p.busy}
+                disabled={!state.canUse}
                 aria-describedby={state.reason ? reasonId : undefined}
-                onClick={p.onUse}
+                {...busyProps(p.busy, p.onUse)}
               >
                 Use Howdunnit account for answers
               </button>
@@ -245,8 +293,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
             <button
               ref={p.signOutRef}
               className="hd-btn hd-btn--secondary hd-btn--sm"
-              disabled={p.busy}
-              onClick={p.onSignOut}
+              {...busyProps(p.busy, p.onSignOut)}
             >
               Sign out
             </button>
@@ -277,6 +324,7 @@ export function AccountPanel({
   startIntent,
   autoUse,
   hideIntro,
+  back,
 }: {
   /** The provider list, which says whether the account is offered. Left out when `listed` says so. */
   providers?: readonly ProviderInfo[];
@@ -292,6 +340,8 @@ export function AccountPanel({
   autoUse?: boolean;
   /** First-run setup: the page around the panel already says what signing in does. */
   hideIntro?: boolean;
+  /** A link in the action row beside the sign-in button (Back on the welcome page, Cancel in a banner). */
+  back?: { label: string; onClick: () => void; testId?: string };
   /** Told the account state as it is read (null until the first answer), so first-run setup knows when it may go on. */
   onStatus?: (status: AccountStatus | null) => void;
 }): React.JSX.Element | null {
@@ -309,6 +359,8 @@ export function AccountPanel({
   const useButton = useRef<HTMLButtonElement>(null);
   const signOutButton = useRef<HTMLButtonElement>(null);
   const signInButton = useRef<HTMLButtonElement>(null);
+  const openAgainButton = useRef<HTMLButtonElement>(null);
+  const label = signInLabel(startIntent);
   const [pendingFocus, setPendingFocus] = useState<FocusRequest | null>(null);
   const [settled, setSettled] = useState(0);
   const show = (next: ConfirmState): void => {
@@ -344,6 +396,19 @@ export function AccountPanel({
     if (r.focus) (r.focus === 'sign-out' ? signOutButton : signInButton).current?.focus();
     if (!r.keep) setPendingFocus(null);
   }, [pendingFocus, status, inUse, settled]);
+
+  // The control that was pressed is gone when the panel changes state (Sign in becomes the waiting row, Use code leaves with the field):
+  // focus goes to what stands in its place, never to the page body. Focus the person moved elsewhere is left where it is.
+  const shownProgress = useRef(progress);
+  useEffect(() => {
+    const was = shownProgress.current;
+    shownProgress.current = progress;
+    if (was === progress) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    if (progress === 'waiting') openAgainButton.current?.focus();
+    else if (progress === 'ended') signInButton.current?.focus();
+  }, [progress]);
 
   // Focus that moves anywhere else (the person's own move) cancels the request.
   useEffect(() => {
@@ -388,7 +453,10 @@ export function AccountPanel({
       try {
         const started = intent ? await window.howdunnit.accountSignIn(intent) : await window.howdunnit.accountSignIn();
         expiry.current?.();
-        expiry.current = watchSignInExpiry(started.expiresInMs, () => step('expired'));
+        expiry.current = watchSignInExpiry(started.expiresInMs, () => {
+          setCodeError(codeErrorSentence('expired', label));
+          step('expired');
+        });
       } catch (err) {
         step('start-failed'); // a refused or failed sign-in leaves the waiting state
         throw err;
@@ -421,7 +489,7 @@ export function AccountPanel({
   useEffect(() => {
     if (!available || !autoUse) return;
     const s = setupAccountStatus(status);
-    if (s !== 'active' && s !== 'pending') {
+    if (s === 'signed-out' || s === 'stopped') {
       triedUse.current = false;
       return;
     }
@@ -446,8 +514,12 @@ export function AccountPanel({
       if (r.ok) {
         setCode('');
         step('read-signed-in'); // a good code means signed in, even if the read below fails
+        setPendingFocus({ target: 'sign-out', since: settled });
         await refresh();
-      } else setCodeError(codeErrorSentence(r.reason));
+      } else {
+        setCodeError(codeErrorSentence(r.reason, label));
+        if (endsSignIn(r.reason)) step('code-spent'); // the code is spent: only a new sign-in can work
+      }
     });
 
   const closeConfirm = (): void => {
@@ -489,7 +561,10 @@ export function AccountPanel({
         busy={busy}
         actionError={actionError}
         signInStarted={progress === 'waiting'}
-        signInExpired={progress === 'expired'}
+        signInEnded={progress === 'ended'}
+        signInLabel={label}
+        back={back}
+        openAgainRef={openAgainButton}
         onSignIn={() => void signIn(startIntent)}
         layout={layout}
         hideIntro={hideIntro}
@@ -497,6 +572,8 @@ export function AccountPanel({
         onSignOut={() =>
           void act(() => {
             step('signed-out');
+            setCodeError(null);
+            setPendingFocus({ target: 'sign-in', since: settled });
             return window.howdunnit.accountSignOut().then(() => refresh());
           })
         }

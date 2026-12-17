@@ -8,22 +8,42 @@ import { cycleIndex } from '../home/prepare-flow';
 
 type Refused = Extract<AccountResult, { ok: false }>['reason'];
 
-/** What a refused code says. Each names only controls the panel has: Sign in, the Paste code field and Use code. */
+/**
+ * What a refused code says. A sentence that ends the sign-in names the button that starts it again, so it carries `{again}` and
+ * `{Again}` ("sign in again", "Sign in again"; "create account again" for a sign-up) and `codeErrorSentence` fills them in with the
+ * label the button has.
+ */
 export const CODE_ERRORS: Record<Refused, string> = {
   'bad-code': 'That code was not accepted. Copy it again from the browser page and paste it here.',
-  'code-refused': 'The server did not accept that code. Press Sign in to start again.',
-  'no-sign-in': 'Press Sign in first, then paste the code from the browser page.',
-  expired: 'This sign-in ran out of time. Press Sign in to start again.',
-  server: 'Howdunnit could not be reached. Try again in a moment.',
+  'code-refused': "That code didn't work. {Again} to get a new one.",
+  'no-sign-in': 'That sign-in is no longer open. {Again}.',
+  expired: 'That sign-in timed out. {Again}.',
+  server: "Howdunnit couldn't be reached. Check your connection, then {again}.",
   'meeting-running': 'A meeting is running. Finish it before you sign in.',
-  superseded: 'A newer sign-in replaced this one. Use the code from the newest browser page.',
+  superseded: 'A newer sign-in replaced this one. {Again}.',
 };
 
 export const CODE_ERROR_FALLBACK = 'The code could not be used. Try again.';
 
+/** The reasons after which the sign-in is over: the code was spent or the sign-in is gone, so only a new sign-in can work. */
+const ENDING_REASONS: ReadonlySet<string> = new Set(['code-refused', 'no-sign-in', 'expired', 'server', 'superseded']);
+
+export function endsSignIn(reason: string): boolean {
+  return ENDING_REASONS.has(reason);
+}
+
+/** The label of the button that starts a sign-in: Create account when the person asked to create one, else Sign in. */
+export const SIGN_IN_LABEL = 'Sign in';
+export const CREATE_ACCOUNT_LABEL = 'Create account';
+export function signInLabel(intent: 'sign-up' | 'sign-in' | undefined): string {
+  return intent === 'sign-up' ? CREATE_ACCOUNT_LABEL : SIGN_IN_LABEL;
+}
+
 /** The sentence for a refused code. A reason this version does not know still gets a plain sentence, never an empty line. */
-export function codeErrorSentence(reason: string): string {
-  return (CODE_ERRORS as Record<string, string>)[reason] ?? CODE_ERROR_FALLBACK;
+export function codeErrorSentence(reason: string, label: string = SIGN_IN_LABEL): string {
+  const again = `${label.charAt(0).toLowerCase()}${label.slice(1)} again`;
+  const template = (CODE_ERRORS as Record<string, string>)[reason] ?? CODE_ERROR_FALLBACK;
+  return template.replace('{Again}', `${label} again`).replace('{again}', again);
 }
 
 /** The sentence for a stored session whose state could not be read: the server's own for a code it sent, and one for any other failure. */
@@ -201,18 +221,20 @@ export function codeToSend(text: string): string {
 export const CODE_MAX_LENGTH = 200;
 
 /**
- * Where a sign-in stands in the panel. `waiting` shows the progress line; `done` means a read already showed the account signed in,
+ * Where a sign-in stands in the panel. `waiting` shows the moving indicator and the code field; `ended` means the code was refused or
+ * the sign-in ran out (the panel says why and offers a new sign-in); `done` means a read already showed the account signed in,
  * so a late answer from the sign-in call (the hand-back can arrive first) must not bring the waiting line back.
  */
-export type SignInProgress = 'idle' | 'waiting' | 'expired' | 'done';
-export type SignInEvent = 'started' | 'start-failed' | 'read-signed-in' | 'read-signed-out' | 'signed-out' | 'expired';
+export type SignInProgress = 'idle' | 'waiting' | 'ended' | 'done';
+export type SignInEvent =
+  'started' | 'start-failed' | 'read-signed-in' | 'read-signed-out' | 'signed-out' | 'expired' | 'code-spent';
 
 export function nextSignInProgress(prev: SignInProgress, event: SignInEvent): SignInProgress {
   switch (event) {
     case 'started':
       return prev === 'done' ? 'done' : 'waiting';
     case 'start-failed':
-      return prev === 'waiting' ? 'idle' : prev;
+      return prev === 'waiting' || prev === 'ended' ? 'idle' : prev;
     case 'read-signed-in':
       return 'done';
     case 'read-signed-out':
@@ -220,7 +242,8 @@ export function nextSignInProgress(prev: SignInProgress, event: SignInEvent): Si
     case 'signed-out':
       return 'idle';
     case 'expired':
-      return prev === 'waiting' ? 'expired' : prev;
+    case 'code-spent':
+      return prev === 'waiting' ? 'ended' : prev;
   }
 }
 

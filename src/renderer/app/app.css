@@ -756,7 +756,37 @@ div.app-key-banner__text {
   gap: var(--space-3);
   width: 100%;
 }
-.home-empty__panel .app-account__code {
+.home-empty__panel .app-account__waiting {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+/* The progress dot: a small green dot that breathes while the browser page is open. It holds still for people who ask for less motion. */
+.app-account__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--safelight);
+  animation: app-account-dot 1.2s ease-in-out infinite;
+}
+@keyframes app-account-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-account__dot {
+    animation: none;
+  }
+}
+.app-account__code {
   flex-wrap: wrap;
 }
 .home-empty__strip {

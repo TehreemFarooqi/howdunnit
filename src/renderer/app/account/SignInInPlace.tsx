@@ -16,10 +16,16 @@ export function SignInInPlace({
   if (open) {
     return (
       <div className="home__signin" data-testid="signin-in-place">
-        <AccountPanel listed chosen inUse layout="plain" startIntent="sign-in" autoUse hideIntro />
-        <button type="button" className="hd-btn hd-btn--link hd-btn--sm" onClick={() => setOpen(false)}>
-          Cancel
-        </button>
+        <AccountPanel
+          listed
+          chosen
+          inUse
+          layout="plain"
+          startIntent="sign-in"
+          autoUse
+          hideIntro
+          back={{ label: 'Cancel', onClick: () => setOpen(false) }}
+        />
       </div>
     );
   }

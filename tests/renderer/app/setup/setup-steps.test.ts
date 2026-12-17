@@ -40,7 +40,10 @@ describe('welcome step logic', () => {
     expect(autoUseNow({ status: 'active', inUse: false, tried: true })).toBe(false);
     expect(autoUseNow({ status: 'pending', inUse: false, tried: false })).toBe(true);
     expect(autoUseNow({ status: 'pending', inUse: true, tried: false })).toBe(false);
-    for (const status of ['signed-out', 'stopped', 'unavailable', 'unreadable'] as const) {
+    for (const status of ['unavailable', 'unreadable'] as const) {
+      expect(autoUseNow({ status, inUse: false, tried: false })).toBe(true);
+    }
+    for (const status of ['signed-out', 'stopped'] as const) {
       expect(autoUseNow({ status, inUse: false, tried: false })).toBe(false);
     }
   });
@@ -53,14 +56,14 @@ describe('closing the sign-in panel', () => {
 });
 
 describe('when the sign-in on the welcome page finishes setup', () => {
-  it('finishes for an active or pending account once answers use it, not before', () => {
-    for (const status of ['active', 'pending'] as const) {
+  it('finishes for a signed-in account that is not stopped once answers use it, not before; a paused or unreachable service included', () => {
+    for (const status of ['active', 'pending', 'unavailable', 'unreadable'] as const) {
       expect(finishesSetup({ status, inUse: true })).toBe(true);
       expect(finishesSetup({ status, inUse: false })).toBe(false);
     }
   });
   it('stays on the page for every other state', () => {
-    for (const status of ['signed-out', 'stopped', 'unavailable', 'unreadable'] as const) {
+    for (const status of ['signed-out', 'stopped'] as const) {
       expect(finishesSetup({ status, inUse: false })).toBe(false);
       expect(finishesSetup({ status, inUse: true })).toBe(false);
     }

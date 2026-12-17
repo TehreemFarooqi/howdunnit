@@ -5,6 +5,7 @@ import { Strip } from '../home/EmptyHome';
 import { AccountPanel } from '../settings/AccountPanel';
 import { setupAccountStatus, type SetupAccountStatus } from '../settings/account-flow';
 import { PANEL_CLOSED, finishesSetup } from '../setup/setup-steps';
+import { ACCOUNT_BANNERS } from './account-view';
 
 /** Focuses the first control inside `root` once it is drawn (the panel reads the account first), trying again for a short while. */
 function focusFirstControl(root: () => HTMLElement | null): void {
@@ -48,11 +49,25 @@ export function Welcome({
   const [account, setAccount] = useState<SetupAccountStatus>('signed-out');
   const signInButton = useRef<HTMLButtonElement>(null);
   const panelRoot = useRef<HTMLDivElement>(null);
+  const ownKeysButton = useRef<HTMLButtonElement>(null);
   const inUse = isAccountProviderId(provider);
 
   const closePanel = (): void => {
     setIntent(PANEL_CLOSED.intent);
     setAccount(PANEL_CLOSED.account);
+  };
+
+  // A stopped account has nothing to wait for: the page offers own keys or signing out, and focus goes to the first of them.
+  const stopped = intent !== undefined && account === 'stopped';
+  useEffect(() => {
+    if (stopped) ownKeysButton.current?.focus();
+  }, [stopped]);
+  const signOut = async (): Promise<void> => {
+    try {
+      await window.howdunnit.accountSignOut();
+    } finally {
+      closePanel();
+    }
   };
 
   // A signed-in account ends the page: the caller goes on. Once only.
@@ -109,6 +124,21 @@ export function Welcome({
               Use your own API keys
             </button>
           </>
+        ) : account === 'stopped' ? (
+          <div className="home-empty__panel" data-testid="welcome-stopped">
+            <p className="body" role="alert">
+              {ACCOUNT_BANNERS.stopped.text}
+            </p>
+            <div className="app-setup__welcome">
+              <button ref={ownKeysButton} className="hd-btn hd-btn--primary" onClick={onOwnKeys}>
+                Use your own API keys
+              </button>
+              <button className="hd-btn hd-btn--secondary" onClick={() => void signOut()}>
+                Sign out
+              </button>
+            </div>
+            {extra}
+          </div>
         ) : (
           <div ref={panelRoot} className="home-empty__panel">
             <AccountPanel
@@ -120,11 +150,9 @@ export function Welcome({
               autoUse
               hideIntro
               onStatus={(s) => setAccount(setupAccountStatus(s))}
+              back={{ label: 'Back', onClick: closePanel, testId: 'welcome-back' }}
             />
             {extra}
-            <button className="hd-btn hd-btn--link" data-testid="welcome-back" onClick={closePanel}>
-              Back
-            </button>
           </div>
         )}
       </div>
