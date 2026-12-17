@@ -50,6 +50,12 @@ describe('account sign-in', () => {
     expect(u.searchParams.get('state')).toMatch(/^[A-Za-z0-9_-]{22}$/);
   });
 
+  it('tells the page how long it will still accept the sign-in, counted from its start', async () => {
+    const t = setup();
+    const started = await t.svc.startSignIn();
+    expect(started.expiresInMs).toBe(SIGN_IN_WINDOW_MS);
+  });
+
   it('asks the page to read as sign-up only when told to', async () => {
     const t = setup();
     await t.svc.startSignIn('sign-up');

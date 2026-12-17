@@ -8,6 +8,7 @@ import { SettingsGroup } from './controls';
 import { HostedConfirm } from './HostedConfirm';
 import {
   CLOSED,
+  CODE_ERRORS,
   CODE_MAX_LENGTH,
   afterConfirmClose,
   focusRequest,
@@ -23,6 +24,7 @@ import {
   setupAccountStatus,
   SIGNED_OUT,
   nextSignInProgress,
+  watchSignInExpiry,
   type SignInEvent,
   type SignInProgress,
   type ConfirmState,
@@ -49,6 +51,8 @@ export interface AccountPanelViewProps {
   actionError: string | null;
   /** The sign-in was started and the person may paste the code. */
   signInStarted: boolean;
+  /** The sign-in ran out of time before it was finished: the panel says so and Sign in starts a new one. */
+  signInExpired?: boolean;
   onSignIn: () => void;
   onUseCode: () => void;
   onSignOut: () => void;
@@ -125,7 +129,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
 
   if (!status.signedIn) {
     return frame(
-      p.signInStarted ? 'Waiting for your browser.' : '',
+      p.signInExpired ? CODE_ERRORS.expired : p.signInStarted ? 'Waiting for your browser.' : '',
       <>
         {!p.hideIntro && (
           <p className="body-s hd-muted">
@@ -139,10 +143,11 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
             disabled={p.busy}
             onClick={p.onSignIn}
           >
-            {p.signInStarted ? 'Open the sign-in page again' : 'Sign in'}
+            {p.signInStarted && !p.signInExpired ? 'Open the sign-in page again' : 'Sign in'}
           </button>,
         )}
-        {p.signInStarted && (
+        {p.signInExpired && <ErrorLine text={CODE_ERRORS.expired} />}
+        {p.signInStarted && !p.signInExpired && (
           <p className="body-s hd-muted">
             Waiting for you to finish in your browser. If this window does not pick it up, paste the code below.
           </p>
@@ -367,12 +372,23 @@ export function AccountPanel({
     }
   };
 
+  // Counts down the time main gave this sign-in; a newer sign-in, a sign-in that finished and leaving the page all end it.
+  const expiry = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (progress !== 'waiting') {
+      expiry.current?.();
+      expiry.current = null;
+    }
+  }, [progress]);
+  useEffect(() => () => expiry.current?.(), []);
+
   const signIn = (intent?: 'sign-up' | 'sign-in'): Promise<void> =>
     act(async () => {
       setCodeError(null);
       try {
-        if (intent) await window.howdunnit.accountSignIn(intent);
-        else await window.howdunnit.accountSignIn();
+        const started = intent ? await window.howdunnit.accountSignIn(intent) : await window.howdunnit.accountSignIn();
+        expiry.current?.();
+        expiry.current = watchSignInExpiry(started.expiresInMs, () => step('expired'));
       } catch (err) {
         step('start-failed'); // a refused or failed sign-in leaves the waiting state
         throw err;
@@ -473,6 +489,7 @@ export function AccountPanel({
         busy={busy}
         actionError={actionError}
         signInStarted={progress === 'waiting'}
+        signInExpired={progress === 'expired'}
         onSignIn={() => void signIn(startIntent)}
         layout={layout}
         hideIntro={hideIntro}

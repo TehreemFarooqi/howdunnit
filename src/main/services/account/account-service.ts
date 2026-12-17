@@ -63,7 +63,8 @@ export class AccountService {
     return this.deps.readToken() !== null;
   }
 
-  async startSignIn(intent?: 'sign-up' | 'sign-in'): Promise<void> {
+  /** Starts a sign-in and says how long main will accept it, so the page can tell the person when it has run out. */
+  async startSignIn(intent?: 'sign-up' | 'sign-in'): Promise<{ expiresInMs: number }> {
     const p = await this.serial(async () => {
       this.generation += 1;
       this.pending = newSignIn(this.deps.now());
@@ -74,6 +75,7 @@ export class AccountService {
     url.searchParams.set('state', p.state);
     if (intent === 'sign-up') url.searchParams.set('mode', 'sign-up');
     await this.deps.openExternal(url.toString());
+    return { expiresInMs: Math.max(0, p.startedAt + SIGN_IN_WINDOW_MS - this.deps.now()) };
   }
 
   /** A `howdunnit://` link from the operating system. Never throws and never explains: a bad link is dropped. */

@@ -275,7 +275,7 @@ Signing in opens the system browser on the account host (the first page's Create
 
 Controls: the app starts a sign-in with a one-time PKCE verifier (S256 challenge) and a `state` it keeps in memory for five minutes. It accepts a link only when the scheme and path are exactly `howdunnit://signed-in`, the `state` matches a sign-in this app started, that sign-in is under five minutes old and has not been used. Anything else is dropped without a message. The code is redeemed once, and only together with the pending sign-in's verifier; a pasted code carries no `state`, so it is bound by the verifier alone: it is redeemed only for the pending sign-in that is under five minutes old and unused, and only with that sign-in's verifier. Sign-in, pasting a code, sign-out and switching to the account provider are refused while a meeting runs (T26).
 
-The main window is told only that the account state changed (`account:changed`, no payload) and asks for the state again.
+The main window is told only that the account state changed (`account:changed`, no payload) and asks for the state again. `account:sign-in` answers with how many milliseconds main will still accept that sign-in, so the page can say when it has run out; it carries no secret.
 
 Enforced in the account service in `src/main/services/account/` (`account-service.ts`, `hand-back.ts`, `pkce.ts`, `protocol.ts`) and its IPC handlers in `src/main/ipc/account.ts`, which take the main window only.
 

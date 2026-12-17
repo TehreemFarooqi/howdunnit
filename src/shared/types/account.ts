@@ -27,4 +27,9 @@ export type AccountResult =
       reason: 'bad-code' | 'code-refused' | 'no-sign-in' | 'expired' | 'server' | 'meeting-running' | 'superseded';
     };
 
+/** What starting a sign-in answers: how long main will still accept it, so the page can say when it has run out. */
+export interface AccountSignInStarted {
+  expiresInMs: number;
+}
+
 export type AccountUseResult = { ok: true } | { ok: false; reason: 'not-signed-in' | 'projects-changed' };

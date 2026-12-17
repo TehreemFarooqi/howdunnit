@@ -23,6 +23,7 @@ import {
   unavailableSentence,
   openConfirm,
   nextSignInProgress,
+  watchSignInExpiry,
   type ConfirmApi,
   type SignInEvent,
   type SignInProgress,
@@ -553,6 +554,44 @@ describe('sign-in progress', () => {
   });
   it('can start again after being signed out elsewhere', () => {
     expect(run(['read-signed-in', 'read-signed-out', 'started'])).toBe('waiting');
+  });
+});
+
+describe('a sign-in that ran out of time', () => {
+  const signInButton = (m: string): Found => all(m, 'button').find((b) => b.text !== 'Use code')!;
+  it('moves from waiting to expired only while waiting, and Sign in can start again', () => {
+    const run = (events: SignInEvent[]): SignInProgress =>
+      events.reduce<SignInProgress>((p, e) => nextSignInProgress(p, e), 'idle');
+    expect(run(['started', 'expired'])).toBe('expired');
+    expect(run(['expired'])).toBe('idle');
+    expect(run(['read-signed-in', 'expired'])).toBe('done');
+    expect(run(['started', 'expired', 'started'])).toBe('waiting');
+  });
+  it('replaces the waiting line with the expired sentence and offers Sign in', () => {
+    const m = panel({ signInStarted: true, signInExpired: true });
+    expect(strip(outsideRegion(m))).toContain(CODE_ERRORS.expired);
+    expect(strip(outsideRegion(m))).not.toContain('Waiting for you to finish');
+    expect(liveRegions(m)[0]).toBe(CODE_ERRORS.expired);
+    expect(signInButton(m).text).toBe('Sign in');
+    expect(isDisabled(signInButton(m))).toBe(false);
+  });
+  it('calls back once, when the time main gave has passed, and not after it is cancelled', () => {
+    vi.useFakeTimers();
+    try {
+      const onExpire = vi.fn();
+      watchSignInExpiry(300_000, onExpire);
+      vi.advanceTimersByTime(299_999);
+      expect(onExpire).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(onExpire).toHaveBeenCalledTimes(1);
+      const later = vi.fn();
+      const cancel = watchSignInExpiry(1000, later);
+      cancel();
+      vi.advanceTimersByTime(5000);
+      expect(later).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

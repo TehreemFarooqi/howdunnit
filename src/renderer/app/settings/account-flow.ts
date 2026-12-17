@@ -204,8 +204,8 @@ export const CODE_MAX_LENGTH = 200;
  * Where a sign-in stands in the panel. `waiting` shows the progress line; `done` means a read already showed the account signed in,
  * so a late answer from the sign-in call (the hand-back can arrive first) must not bring the waiting line back.
  */
-export type SignInProgress = 'idle' | 'waiting' | 'done';
-export type SignInEvent = 'started' | 'start-failed' | 'read-signed-in' | 'read-signed-out' | 'signed-out';
+export type SignInProgress = 'idle' | 'waiting' | 'expired' | 'done';
+export type SignInEvent = 'started' | 'start-failed' | 'read-signed-in' | 'read-signed-out' | 'signed-out' | 'expired';
 
 export function nextSignInProgress(prev: SignInProgress, event: SignInEvent): SignInProgress {
   switch (event) {
@@ -219,5 +219,23 @@ export function nextSignInProgress(prev: SignInProgress, event: SignInEvent): Si
       return prev === 'done' ? 'idle' : prev;
     case 'signed-out':
       return 'idle';
+    case 'expired':
+      return prev === 'waiting' ? 'expired' : prev;
   }
+}
+
+/**
+ * Calls `onExpire` once main's window for the sign-in has passed (main said how long it has left). Returns what cancels it. Main is the
+ * authority on the deadline: the page only counts down the time main reported.
+ */
+export function watchSignInExpiry(
+  expiresInMs: number,
+  onExpire: () => void,
+  timers: { set(fn: () => void, ms: number): unknown; clear(t: unknown): void } = {
+    set: (fn, ms) => setTimeout(fn, ms),
+    clear: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+  },
+): () => void {
+  const t = timers.set(onExpire, Math.max(0, expiresInMs));
+  return () => timers.clear(t);
 }

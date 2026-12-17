@@ -4,7 +4,7 @@ import { howdunnitSpec } from '../../shared/provider-specs/howdunnit';
 import { applySettingsPatch } from '../services/config/settings-patch';
 import { settings } from '../services/config/settings';
 import { getNotes } from '../services/registry';
-import type { AccountUseResult } from '../../shared/types';
+import type { AccountSignInStarted, AccountUseResult } from '../../shared/types';
 import type { AccountService } from '../services/account/account-service';
 import { MEETING_RUNNING } from '../services/project/consent-text';
 import { mainWindowId } from '../windows/main-window';
@@ -36,9 +36,9 @@ export function registerAccountIpc(d: AccountIpcDeps): void {
     if (d.meetingActive()) throw new UserFacingError(MEETING_RUNNING);
   };
   handle(IPC.accountStatus, INVOKE_ARGS[IPC.accountStatus], () => d.service.status());
-  handle(IPC.accountSignIn, INVOKE_ARGS[IPC.accountSignIn], async (_e, ...args) => {
+  handle(IPC.accountSignIn, INVOKE_ARGS[IPC.accountSignIn], async (_e, ...args): Promise<AccountSignInStarted> => {
     notDuringMeeting();
-    await d.service.startSignIn(args[0]?.intent);
+    return d.service.startSignIn(args[0]?.intent);
   });
   handle(IPC.accountPasteCode, INVOKE_ARGS[IPC.accountPasteCode], (_e, text) => {
     notDuringMeeting();

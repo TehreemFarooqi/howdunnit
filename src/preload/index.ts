@@ -4,6 +4,7 @@ import { IPC } from '../shared/ipc-channels';
 import type {
   AccountResult,
   AccountStatus,
+  AccountSignInStarted,
   AccountUseResult,
   AnswerDone,
   AnswerErrorReason,
@@ -116,7 +117,7 @@ const api = {
 
   /** The Howdunnit account (Store build only; the GitHub build registers none of these). Main window only. */
   accountStatus: (): Promise<AccountStatus> => ipcRenderer.invoke(IPC.accountStatus),
-  accountSignIn: (intent?: 'sign-up' | 'sign-in'): Promise<void> =>
+  accountSignIn: (intent?: 'sign-up' | 'sign-in'): Promise<AccountSignInStarted> =>
     intent ? ipcRenderer.invoke(IPC.accountSignIn, { intent }) : ipcRenderer.invoke(IPC.accountSignIn),
   accountPasteCode: (code: string): Promise<AccountResult> => ipcRenderer.invoke(IPC.accountPasteCode, code),
   accountSignOut: (): Promise<void> => ipcRenderer.invoke(IPC.accountSignOut),
