@@ -142,6 +142,8 @@ export function buildAnswerRequest(o: AnswerRequestOptions): LlmRequest {
     ],
     model: o.model,
     maxTokens: o.maxTokens,
-    ...(meeting ? { cacheTtl: CACHE_TTL, effort: 'low' as const } : {}),
+    // Low effort for every answer: at the default, Claude reasons silently before its first word on questions that need working out.
+    effort: 'low' as const,
+    ...(meeting ? { cacheTtl: CACHE_TTL } : {}),
   };
 }

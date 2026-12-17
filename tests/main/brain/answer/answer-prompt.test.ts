@@ -23,6 +23,13 @@ const build = (ev: Evidence, nativeCitations = true) =>
   });
 
 describe('buildAnswerRequest', () => {
+  it('asks for low effort on a typed question too, so the model writes instead of reasoning first', () => {
+    const req = build(evidence());
+    expect(req.effort).toBe('low');
+    // The hour-long cache lifetime stays a meeting setting.
+    expect(req.cacheTtl).toBeUndefined();
+  });
+
   it('layers for caching: the rules block first and cacheable, the evidence as documents, the question last', () => {
     const req = build(evidence());
     expect(req.system).toHaveLength(1);

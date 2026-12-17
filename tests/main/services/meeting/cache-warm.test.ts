@@ -94,7 +94,7 @@ describe('the cacheable prefix of a meeting answer', () => {
     expect(buildCachePrefixRequest(s, { projectDir: 'x', model: 'm', nativeCitations: true })).toBeNull();
   });
 
-  it('a typed answer keeps the default lifetime and the default effort; a heard question asks for the low effort level', () => {
+  it('a typed answer keeps the default lifetime; typed and heard questions both ask for the low effort level', () => {
     const typed = buildAnswerRequest({
       question: 'q',
       evidence: { documents: [], references: {}, totalChars: 0 },
@@ -103,7 +103,7 @@ describe('the cacheable prefix of a meeting answer', () => {
       nativeCitations: true,
     });
     expect(typed.cacheTtl).toBeUndefined();
-    expect(typed.effort).toBeUndefined();
+    expect(typed.effort).toBe('low');
     expect(answerFor(projectNotes(3), 'kw1').effort).toBe('low');
   });
 });

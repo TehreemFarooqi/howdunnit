@@ -4,7 +4,7 @@
 //
 // Call sites (grep: createAnthropicClient, messages.create, runAgent(, provider.stream(, models):
 //   answer      src/main/services/ask/ask.ts (prepareAsk -> buildAnswerRequest, HOSTED_ANSWER_MAX_TOKENS), answer-runner.ts:212 provider.stream
-//   answer-meeting  the same call for a heard question (meeting-ask.ts:174 -> meeting-wiring.ts stream): adds cache lifetime and effort
+//   answer-meeting  the same call for a heard question (meeting-ask.ts:174 -> meeting-wiring.ts stream): adds the cache lifetime
 //   warm        src/main/services/meeting/cache-warm.ts:47 provider.stream of buildCachePrefixRequest
 //   question    src/main/services/meeting/question-call.ts:70 provider.stream of askQuestionCall
 //   notes-step, notes-step-tool-round   src/main/services/notes/build/context.ts runStage -> ai-sdk.ts:239 runAgent (two requests)
