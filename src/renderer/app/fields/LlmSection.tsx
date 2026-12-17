@@ -67,6 +67,7 @@ export function LlmSection({
   grouped,
   providerNotice,
   onAccount,
+  hideAccount,
 }: SettingsProps & {
   /** Called with each test result, and with null when a change makes the last result stale. */
   onVerify?: (r: VerifyResult | null) => void;
@@ -76,6 +77,8 @@ export function LlmSection({
   providerNotice?: boolean;
   /** First-run setup: told what the account looks like while it is the provider shown (null otherwise), since it has no test to wait for. */
   onAccount?: (a: { status: SetupAccountStatus } | null) => void;
+  /** First-run setup with own keys: the account is not offered in the provider list and its panel is never drawn. */
+  hideAccount?: boolean;
 }): React.JSX.Element {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [keyStatus, setKeyStatus] = useState<Record<string, boolean>>({});
@@ -94,7 +97,7 @@ export function LlmSection({
   const modelId = useId();
   const llmId = settings.llm.provider;
   const shownId = accountChosen ?? llmId;
-  const accountShown = isAccountProviderId(shownId);
+  const accountShown = !hideAccount && isAccountProviderId(shownId);
   const llmProvider = providers.find((p) => p.id === llmId);
   const spec = specOf(llmId);
 
@@ -181,15 +184,17 @@ export function LlmSection({
               if (id !== llmId) onProvider(e);
             }}
           >
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.displayName}
-              </option>
-            ))}
+            {providers
+              .filter((p) => !hideAccount || !isAccountProviderId(p.id))
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.displayName}
+                </option>
+              ))}
           </select>
         </div>
 
-        {!keyFieldsShown(shownId) ? null : spec?.kind === 'address' ? (
+        {accountShown ? null : spec?.kind === 'address' ? (
           <>
             <div className="field">
               <label className="hd-label" htmlFor={addressId}>

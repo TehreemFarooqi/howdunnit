@@ -535,3 +535,25 @@ describe('sign-in progress', () => {
     expect(run(['read-signed-in', 'read-signed-out', 'started'])).toBe('waiting');
   });
 });
+
+describe('the account panel, plain layout (first-run setup)', () => {
+  it('draws the same controls without the settings field grid, and the code row holds label, input and button together', () => {
+    const settings = panel();
+    const plain = panel({ layout: 'plain' });
+    expect(settings).toContain('class="field"');
+    expect(plain).not.toContain('class="field"');
+    for (const name of ['Sign in', 'Use code']) expect(buttonNamed(plain, name)).toBeDefined();
+    expect(inputLabelled(plain, 'Paste code')).toBeDefined();
+    const row = /<div class="row app-account__code">([\s\S]*?)<\/div>/.exec(plain)?.[1] ?? '';
+    expect(row).toContain('<label');
+    expect(row).toContain('<input');
+    expect(row).toContain('Use code');
+    expect(plain.indexOf('Sign in')).toBeLessThan(plain.indexOf('Paste code'));
+  });
+  it('keeps one live region and every signed-in control in the plain layout', () => {
+    const m = panel({ layout: 'plain', status: signedIn('active') });
+    expect([...m.matchAll(/role="status"/g)]).toHaveLength(1);
+    expect(buttonNamed(m, 'Sign out')).toBeDefined();
+    expect(buttonNamed(m, 'Use Howdunnit account for answers')).toBeDefined();
+  });
+});

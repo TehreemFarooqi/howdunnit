@@ -22,6 +22,7 @@ const setup = (initialStep: 1 | 2, saveError: string | null = null): string =>
       update: async () => undefined,
       onFinished: () => undefined,
       initialStep,
+      accountListed: false,
       saveError,
     }),
   );
@@ -38,6 +39,7 @@ const withProvider = (provider: string, initialStep: 1 | 2): string =>
       update: async () => undefined,
       onFinished: () => undefined,
       initialStep,
+      accountListed: false,
     }),
   );
 
@@ -146,6 +148,7 @@ describe('the setup screen', () => {
         update: async () => undefined,
         onFinished: () => undefined,
         initialStep: 1,
+        accountListed: false,
       }),
     );
     expect(buttonTag(html, 'setup-next')).toMatch(/disabled/);
@@ -242,6 +245,52 @@ describe('setup fixes', () => {
     expect(ok).toContain('data-testid="verify-result"');
     expect(ok.indexOf('role="status"')).toBeLessThan(ok.indexOf('verify-result'));
     for (const html of [setup(1), setup(2)]) expect(html).toContain('role="status"');
+  });
+});
+
+const storeSetup = (over: Record<string, unknown>): string =>
+  renderToStaticMarkup(
+    React.createElement(Setup, {
+      settings: DEFAULT_SETTINGS,
+      update: async () => undefined,
+      onFinished: () => undefined,
+      accountListed: true,
+      ...over,
+    } as React.ComponentProps<typeof Setup>),
+  );
+
+describe('the welcome screen (Store build)', () => {
+  it('opens on three choices and no steps list', () => {
+    const html = storeSetup({});
+    for (const id of ['welcome-create', 'welcome-sign-in', 'welcome-own-keys']) {
+      expect(buttonTag(html, id)).not.toBe('');
+    }
+    expect(html).not.toContain('app-steps');
+    expect(html).not.toContain('data-testid="setup-next"');
+    expect(html).toMatch(/<h1[^>]*data-view-heading/);
+  });
+
+  it('does not appear when the account is not listed: setup opens on step 1 with no Back', () => {
+    const html = storeSetup({ accountListed: false });
+    expect(html).not.toContain('welcome-create');
+    expect(html).toContain('data-testid="llm-provider"');
+    expect(html).not.toContain('setup-back-welcome');
+  });
+
+  it('own-keys step 1 has no account in the provider list and a Back to the welcome screen', () => {
+    const html = storeSetup({ initialStep: 1, initialMode: 'keys' });
+    expect(html).toContain('data-testid="llm-provider"');
+    expect(html).not.toContain('value="howdunnit"');
+    expect(html).toContain('data-testid="setup-back-welcome"');
+  });
+
+  it('account step 1 has no provider select, offers own keys instead and Back, and waits on the account', () => {
+    const html = storeSetup({ initialStep: 1, initialMode: 'account' });
+    expect(html).not.toContain('data-testid="llm-provider"');
+    expect(html).toContain('data-testid="setup-own-keys"');
+    expect(html).toContain('data-testid="setup-back-welcome"');
+    expect(buttonTag(html, 'setup-next')).toMatch(/disabled/);
+    expect(html).toContain('id="setup-next-hint"');
   });
 });
 

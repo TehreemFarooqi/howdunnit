@@ -101,7 +101,25 @@ describe('the top heading of each view takes focus', () => {
     );
     mark(renderToStaticMarkup(React.createElement(AskView, { settings, onHome: noop, statuses: {} })));
     mark(
-      renderToStaticMarkup(React.createElement(Setup, { settings, update: () => Promise.resolve(), onFinished: noop })),
+      renderToStaticMarkup(
+        React.createElement(Setup, {
+          settings,
+          update: () => Promise.resolve(),
+          onFinished: noop,
+          accountListed: false,
+        }),
+      ),
+    );
+    // The welcome screen of the Store build is a view of its own: its heading takes focus too.
+    mark(
+      renderToStaticMarkup(
+        React.createElement(Setup, {
+          settings,
+          update: () => Promise.resolve(),
+          onFinished: noop,
+          accountListed: true,
+        }),
+      ),
     );
     mark(
       renderToStaticMarkup(

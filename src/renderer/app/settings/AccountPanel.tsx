@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { AccountStatus, ProviderInfo } from '../../../shared/types';
+import { autoUseNow } from '../setup/setup-steps';
 import { isAccountProviderId } from '../../../shared/providers';
 import { Mark } from '../../common/design/Icon';
 import { cleanIpcError } from '../../common/format';
@@ -18,6 +19,7 @@ import {
   unavailableSentence,
   confirmUse,
   openConfirm,
+  setupAccountStatus,
   SIGNED_OUT,
   nextSignInProgress,
   type SignInEvent,
@@ -56,6 +58,17 @@ export interface AccountPanelViewProps {
   useButtonRef?: React.Ref<HTMLButtonElement>;
   signOutRef?: React.Ref<HTMLButtonElement>;
   signInRef?: React.Ref<HTMLButtonElement>;
+  /** `settings` (the default) draws the panel as a group of fields; `plain` is first-run setup's account step, with no group or field grid. */
+  layout?: 'settings' | 'plain';
+}
+
+/** The panel's frame: Settings' titled group, or a plain column in first-run setup. */
+function Frame({ plain, children }: { plain: boolean; children: React.ReactNode }): React.JSX.Element {
+  return plain ? (
+    <div className="app-account">{children}</div>
+  ) : (
+    <SettingsGroup title="Howdunnit account">{children}</SettingsGroup>
+  );
 }
 
 function ErrorLine({ id, text }: { id?: string; text: string | null }): React.JSX.Element | null {
@@ -73,15 +86,18 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
   const codeErrorId = useId();
   const reasonId = useId();
   const { status } = p;
+  const plain = p.layout === 'plain';
+  /** A control on its own line: the settings grid's field, or bare in the plain layout. */
+  const field = (node: React.ReactNode): React.ReactNode => (plain ? node : <div className="field">{node}</div>);
   // One live region, the same element in every state and always in the same place, so a change inside it is announced.
   // It holds a short announcement and is not drawn; what the eye reads is drawn in the group.
   const frame = (announce: string, rest: React.ReactNode): React.JSX.Element => (
-    <SettingsGroup title="Howdunnit account">
+    <Frame plain={plain}>
       <span className="hd-visually-hidden" role="status" aria-live="polite">
         {announce}
       </span>
       {rest}
-    </SettingsGroup>
+    </Frame>
   );
 
   if (status === null) {
@@ -91,11 +107,11 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
         {p.statusError ? (
           <>
             <ErrorLine text={p.statusError} />
-            <div className="field">
+            {field(
               <button className="hd-btn hd-btn--secondary hd-btn--sm" disabled={p.busy} onClick={p.onRetry}>
                 Try again
-              </button>
-            </div>
+              </button>,
+            )}
           </>
         ) : (
           <p className="body-s hd-muted">Loading the account.</p>
@@ -111,7 +127,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
         <p className="body-s hd-muted">
           Sign in to answer questions through your Howdunnit account, with no API key of your own.
         </p>
-        <div className="field">
+        {field(
           <button
             ref={p.signInRef}
             className="hd-btn hd-btn--primary hd-btn--sm"
@@ -119,40 +135,49 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
             onClick={p.onSignIn}
           >
             {p.signInStarted ? 'Open the sign-in page again' : 'Sign in'}
-          </button>
-        </div>
+          </button>,
+        )}
         {p.signInStarted && (
           <p className="body-s hd-muted">
             Waiting for you to finish in your browser. If this window does not pick it up, paste the code below.
           </p>
         )}
-        <div className="field">
-          <label className="hd-label" htmlFor={codeId}>
-            Paste code
-          </label>
-          <div className="row">
-            <input
-              id={codeId}
-              className="hd-field"
-              type="text"
-              maxLength={CODE_MAX_LENGTH}
-              autoComplete="off"
-              spellCheck={false}
-              value={p.code}
-              aria-invalid={p.codeError ? true : undefined}
-              aria-describedby={p.codeError ? codeErrorId : undefined}
-              onChange={(e) => p.onCode(e.target.value)}
-            />
-            <button
-              className="hd-btn hd-btn--secondary hd-btn--sm"
-              disabled={p.code.trim() === '' || p.busy}
-              onClick={p.onUseCode}
-            >
-              Use code
-            </button>
-          </div>
-          <ErrorLine id={codeErrorId} text={p.codeError} />
-        </div>
+        {field(
+          <>
+            {!plain && (
+              <label className="hd-label" htmlFor={codeId}>
+                Paste code
+              </label>
+            )}
+            <div className={plain ? 'row app-account__code' : 'row'}>
+              {plain && (
+                <label className="hd-label" htmlFor={codeId}>
+                  Paste code
+                </label>
+              )}
+              <input
+                id={codeId}
+                className="hd-field"
+                type="text"
+                maxLength={CODE_MAX_LENGTH}
+                autoComplete="off"
+                spellCheck={false}
+                value={p.code}
+                aria-invalid={p.codeError ? true : undefined}
+                aria-describedby={p.codeError ? codeErrorId : undefined}
+                onChange={(e) => p.onCode(e.target.value)}
+              />
+              <button
+                className="hd-btn hd-btn--secondary hd-btn--sm"
+                disabled={p.code.trim() === '' || p.busy}
+                onClick={p.onUseCode}
+              >
+                Use code
+              </button>
+            </div>
+            <ErrorLine id={codeErrorId} text={p.codeError} />
+          </>,
+        )}
         <ErrorLine text={p.actionError} />
       </>,
     );
@@ -164,7 +189,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
       unavailableSentence(status.unavailable),
       <>
         <p className="body-s hd-muted">{unavailableSentence(status.unavailable)}</p>
-        <div className="field">
+        {field(
           <div className="row">
             <button className="hd-btn hd-btn--secondary hd-btn--sm" disabled={p.busy} onClick={p.onRetry}>
               Try again
@@ -177,8 +202,8 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
             >
               Sign out
             </button>
-          </div>
-        </div>
+          </div>,
+        )}
         <ErrorLine text={p.actionError} />
       </>,
     );
@@ -193,34 +218,36 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
       </p>
       <p className="body-s hd-muted">{`Account: ${state.line}`}</p>
       {p.inUse && <p className="body-s hd-muted">Answers use this account.</p>}
-      <div className="field">
-        <div className="row">
-          {!p.inUse && (
+      {field(
+        <>
+          <div className="row">
+            {!p.inUse && (
+              <button
+                ref={p.useButtonRef}
+                className="hd-btn hd-btn--primary hd-btn--sm"
+                disabled={!state.canUse || p.busy}
+                aria-describedby={state.reason ? reasonId : undefined}
+                onClick={p.onUse}
+              >
+                Use Howdunnit account for answers
+              </button>
+            )}
             <button
-              ref={p.useButtonRef}
-              className="hd-btn hd-btn--primary hd-btn--sm"
-              disabled={!state.canUse || p.busy}
-              aria-describedby={state.reason ? reasonId : undefined}
-              onClick={p.onUse}
+              ref={p.signOutRef}
+              className="hd-btn hd-btn--secondary hd-btn--sm"
+              disabled={p.busy}
+              onClick={p.onSignOut}
             >
-              Use Howdunnit account for answers
+              Sign out
             </button>
+          </div>
+          {!p.inUse && state.reason && (
+            <p id={reasonId} className="hint">
+              {state.reason}
+            </p>
           )}
-          <button
-            ref={p.signOutRef}
-            className="hd-btn hd-btn--secondary hd-btn--sm"
-            disabled={p.busy}
-            onClick={p.onSignOut}
-          >
-            Sign out
-          </button>
-        </div>
-        {!p.inUse && state.reason && (
-          <p id={reasonId} className="hint">
-            {state.reason}
-          </p>
-        )}
-      </div>
+        </>,
+      )}
       <ErrorLine text={p.actionError} />
     </>,
   );
@@ -235,10 +262,19 @@ export function AccountPanel({
   chosen,
   inUse,
   onStatus,
+  layout,
+  startIntent,
+  autoUse,
 }: {
   providers: readonly ProviderInfo[];
   chosen: boolean;
   inUse: boolean;
+  /** First-run setup draws the panel plain; Settings leaves this out. */
+  layout?: 'settings' | 'plain';
+  /** First-run setup: once, when the panel first reads that nobody is signed in, starts the sign-in with this intent. */
+  startIntent?: 'sign-up' | 'sign-in';
+  /** First-run setup: when the account is active and answers do not use it yet, use it at once if no project is prepared. */
+  autoUse?: boolean;
   /** Told the account state as it is read (null until the first answer), so first-run setup knows when it may go on. */
   onStatus?: (status: AccountStatus | null) => void;
 }): React.JSX.Element | null {
@@ -306,8 +342,6 @@ export function AccountPanel({
     return window.howdunnit.onAccountChanged(() => void refresh());
   }, [available, refresh]);
 
-  if (!available) return null;
-
   /** Runs one account request: busy while it is on its way, its failure shown as a sentence. */
   const act = async (run: () => Promise<void>): Promise<void> => {
     setBusy(true);
@@ -320,6 +354,63 @@ export function AccountPanel({
       setBusy(false);
     }
   };
+
+  const signIn = (intent?: 'sign-up' | 'sign-in'): Promise<void> =>
+    act(async () => {
+      setCodeError(null);
+      try {
+        if (intent) await window.howdunnit.accountSignIn(intent);
+        else await window.howdunnit.accountSignIn();
+      } catch (err) {
+        step('start-failed'); // a refused or failed sign-in leaves the waiting state
+        throw err;
+      }
+      step('started');
+    });
+
+  // Setup asks for a sign-in on arrival: once per mount, after the first read shows nobody is signed in.
+  const startedIntent = useRef(false);
+  useEffect(() => {
+    if (!available || !startIntent || startedIntent.current || status === null) return;
+    startedIntent.current = true;
+    if (!status.signedIn) void signIn(startIntent);
+  }, [available, startIntent, status]);
+
+  const afterUsed = (outcome: Awaited<ReturnType<typeof confirmUse>>): void | Promise<void> => {
+    if (outcome.kind === 'stay') return;
+    setPendingFocus({
+      target: afterConfirmClose(outcome.kind === 'used' ? 'used' : 'signed-out') as 'sign-out' | 'sign-in',
+      since: settled,
+    });
+    if (outcome.kind === 'signed-out') {
+      setActionError(SIGNED_OUT);
+      return refresh();
+    }
+  };
+
+  // Setup uses the account at once when no prepared project would be sent through it; otherwise the button and its dialog stay.
+  const triedUse = useRef(false);
+  useEffect(() => {
+    if (!available || !autoUse) return;
+    const s = setupAccountStatus(status);
+    if (s !== 'active') {
+      triedUse.current = false;
+      return;
+    }
+    if (!autoUseNow({ status: s, inUse, tried: triedUse.current })) return;
+    triedUse.current = true;
+    void act(async () => {
+      const projects = await window.howdunnit.accountHostedProjects();
+      if (projects.length > 0) return;
+      const outcome = await confirmUse(window.howdunnit, []);
+      if (outcome.kind === 'stay') {
+        const st = outcome.state;
+        setActionError((st.step === 'open' && (st.error ?? st.notice)) || null);
+      } else await afterUsed(outcome);
+    });
+  }, [available, autoUse, status, inUse]);
+
+  if (!available) return null;
 
   const useCode = (): Promise<void> =>
     act(async () => {
@@ -352,14 +443,7 @@ export function AccountPanel({
     if (outcome.kind === 'stay') show(outcome.state);
     else {
       setConfirm(CLOSED);
-      setPendingFocus({
-        target: afterConfirmClose(outcome.kind === 'used' ? 'used' : 'signed-out') as 'sign-out' | 'sign-in',
-        since: settled,
-      });
-      if (outcome.kind === 'signed-out') {
-        setActionError(SIGNED_OUT);
-        await refresh();
-      }
+      await afterUsed(outcome);
     }
   };
 
@@ -378,18 +462,8 @@ export function AccountPanel({
         busy={busy}
         actionError={actionError}
         signInStarted={progress === 'waiting'}
-        onSignIn={() =>
-          void act(async () => {
-            setCodeError(null);
-            try {
-              await window.howdunnit.accountSignIn();
-            } catch (err) {
-              step('start-failed'); // a refused or failed sign-in leaves the waiting state
-              throw err;
-            }
-            step('started');
-          })
-        }
+        onSignIn={() => void signIn()}
+        layout={layout}
         onUseCode={() => void useCode()}
         onSignOut={() =>
           void act(() => {

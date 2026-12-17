@@ -1217,3 +1217,19 @@ div.app-key-banner__text {
   visibility: visible;
   opacity: 1;
 }
+.app-setup__welcome {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3, 12px);
+}
+.app-account {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3, 12px);
+}
+.app-account__code {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
