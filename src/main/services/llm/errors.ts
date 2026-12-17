@@ -69,6 +69,15 @@ function chain(err: unknown): Loose[] {
   return out;
 }
 
+/** Whether the call failed at the network (no connection, a reset or aborted socket, a lookup or connect that timed out), on the error or what it wraps. */
+export function isNetworkFailure(err: unknown): boolean {
+  return chain(err).some(
+    (e) =>
+      NETWORK_CODES.test(String(e.code)) ||
+      (typeof e.message === 'string' && /fetch failed|network|^terminated$|socket hang up/i.test(e.message)),
+  );
+}
+
 /**
  * The account server's reason code on the error or what it wraps (RetryError, cause), or null. Only the account provider is the account
  * server: another provider's error body that happens to carry one of the codes is that provider's error, so it gives null.
@@ -149,15 +158,7 @@ export function classifyAgentError(
   if ((status !== undefined && OVERLOADED_STATUS.has(status)) || links.some(overloadedType))
     return withStatus('overloaded');
   if (status === 408 || status === 504 || links.some((e) => e.name === 'TimeoutError')) return withStatus('timeout');
-  if (
-    links.some(
-      (e) =>
-        NETWORK_CODES.test(String(e.code)) ||
-        (typeof e.message === 'string' && /fetch failed|network/i.test(e.message)),
-    )
-  ) {
-    return withStatus('network');
-  }
+  if (isNetworkFailure(err)) return withStatus('network');
   // After the status checks, and never for a 5xx: a rate limit or outage that mentions tools is not a model without tools.
   if (
     (status === undefined || status < 500) &&

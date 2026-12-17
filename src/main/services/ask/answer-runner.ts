@@ -9,7 +9,7 @@ import {
 } from '../llm/provider';
 import { getLlmProvider } from '../llm/registry';
 import { makeUsage } from '../llm/prices';
-import { accountReasonInChain, EmptyAnswerError, noCredit } from '../llm/errors';
+import { accountReasonInChain, EmptyAnswerError, isNetworkFailure, noCredit } from '../llm/errors';
 import { ACCOUNT_SENTENCES, ACCOUNT_UNREACHABLE_SENTENCE, type AccountReason } from '../../../shared/account-reasons';
 import { isAccountProviderId } from '../../../shared/providers';
 import type { AnswerTrace } from '../../brain/answer/pipeline';
@@ -149,13 +149,7 @@ export function classifyError(err: unknown, providerId: string): ClassifiedError
   if (noCredit(err)) return withStatus('no credit');
   if (status === 429) return withStatus('rate limit');
   if (status === 408 || status === 504 || e.name === 'TimeoutError') return withStatus('timeout');
-  const message = typeof e.message === 'string' ? e.message : '';
-  if (
-    /^(ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN)$/.test(String(e.code)) ||
-    /fetch failed|network/i.test(message)
-  ) {
-    return withStatus('network');
-  }
+  if (isNetworkFailure(err)) return withStatus('network');
   return withStatus('provider error');
 }
 

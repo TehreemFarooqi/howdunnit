@@ -296,6 +296,21 @@ describe('errors are sanitised', () => {
       category: 'timeout',
     });
     expect(classifyError(new ConnectionClosedError(STREAM_ENDED_EARLY), 'anthropic')).toEqual({ category: 'network' });
+    // A connection that fails at the socket arrives wrapped (the SDK's error, the fetch TypeError), the code on the innermost cause.
+    for (const code of ['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_SOCKET']) {
+      const wrapped = e('Cannot connect to API', { cause: e('terminated', { cause: e('x', { code }) }) });
+      expect(classifyError(wrapped, 'howdunnit')).toEqual({ category: 'network' });
+    }
+    expect(classifyError(e('Cannot connect to API: other side closed'), 'howdunnit')).toEqual({ category: 'network' });
+    expect(classifyError(e('wrapped', { cause: new TypeError('fetch failed') }), 'howdunnit')).toEqual({
+      category: 'network',
+    });
+    expect(classifyError(new TypeError('terminated', { cause: e('x', { code: 'UND_ERR_SOCKET' }) }), 'howdunnit')).toEqual(
+      { category: 'network' },
+    );
+    expect(classifyError(e('x', { code: 'EPIPE', cause: e('x', { code: 'ECONNRESET' }) }), 'howdunnit')).toEqual({
+      category: 'network',
+    });
     expect(classifyError('a string', 'anthropic')).toEqual({ category: 'provider error' });
     expect(classifyError(null, 'anthropic')).toEqual({ category: 'provider error' });
   });
