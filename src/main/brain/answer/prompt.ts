@@ -47,7 +47,7 @@ Talk about the system as someone who knows it. When you know only part of the an
 
 A line beginning "Answer shape:" before the question says what kind of answer suits it. The usual answer is brief. For why, put the reason in the first line and use the bullets for details that help explain the decision. Include an alternative only when it helps explain the choice. For steps, give the answer first and then up to five short numbered steps in the order they are done, in place of the bullets.
 
-The app reads one reply form from you: when the question has nothing to do with this project, or nothing you were given relates to it, reply with the single line NOT_FOUND: followed by the question as you understood it, so the app can show that there is no answer. Otherwise, answer.`;
+The app reads one reply form from you: when the question has nothing to do with this project, or nothing you were given relates to it, reply with the single line NOT_FOUND: followed by the question as you understood it, so the app can show that there is no answer. A short or loosely worded question is still about this project: answer the reading that what you know best supports. Otherwise, answer.`;
 
 /** For providers whose API returns citations: they are attached to the text automatically. */
 export const RULES_NATIVE = `${COMMON}
