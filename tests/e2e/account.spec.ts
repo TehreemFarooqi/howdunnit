@@ -29,6 +29,17 @@ test.describe('Howdunnit account', () => {
     return new URL(opened!);
   }
 
+  /** Every page the app has opened in the system browser, in order, once there are `count` of them. */
+  async function openedPages(app: ElectronApplication, count: number): Promise<URL[]> {
+    await expect
+      .poll(() =>
+        app.evaluate(() => (globalThis as { __howdunnitOpenedUrls?: string[] }).__howdunnitOpenedUrls?.length),
+      )
+      .toBe(count);
+    const all = await app.evaluate(() => (globalThis as { __howdunnitOpenedUrls?: string[] }).__howdunnitOpenedUrls!);
+    return all.map((u) => new URL(u));
+  }
+
   const inDialog = (page: Page): Promise<boolean> =>
     page.evaluate(() => !!document.activeElement?.closest('[data-testid="hosted-confirm"]'));
   const focusedName = (page: Page): Promise<string> =>
@@ -139,6 +150,92 @@ test.describe('Howdunnit account', () => {
       });
     } finally {
       // The server and the folder go whatever the app's close does.
+      await Promise.allSettled([server.close(), app?.close()]);
+      removeTempDir(base);
+    }
+  });
+
+  test('Store flavour: first run opens on the welcome screen; Sign in, Create account and the code lead to answers on the account', async () => {
+    test.setTimeout(180_000);
+    const server: FakeAccountServer = await startFakeAccountServer();
+    const base = tempDir('howdunnit-account-setup-');
+    let app: ElectronApplication | undefined;
+    try {
+      const userData = join(base, 'userData');
+      mkdirSync(userData, { recursive: true });
+      app = await launchApp(
+        userData,
+        { HOWDUNNIT_E2E: '1', HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture', HOWDUNNIT_SERVER_URL: server.url },
+        storeMain,
+      );
+      const running: ElectronApplication = app;
+      const main = await mainPage(running);
+      expect((await main.evaluate(() => window.howdunnit.settingsGet())).setupDone).toBe(false);
+      await expect(main.getByTestId('welcome-create')).toBeVisible();
+      await expect(main.getByTestId('welcome-sign-in')).toBeVisible();
+      await expect(main.getByTestId('welcome-own-keys')).toBeVisible();
+
+      await test.step('Sign in opens the sign-in page as it is; Back returns to the welcome screen', async () => {
+        await main.getByTestId('welcome-sign-in').click();
+        const [url] = await openedPages(running, 1);
+        expect(`${url!.origin}${url!.pathname}`).toBe(`${server.url}/app/sign-in`);
+        expect(url!.searchParams.has('mode')).toBe(false);
+        await main.getByTestId('setup-back-welcome').click();
+        await expect(main.getByTestId('welcome-create')).toBeVisible();
+      });
+
+      let challenge = '';
+      await test.step('Create account opens the same page asking to read as sign-up', async () => {
+        await main.getByTestId('welcome-create').click();
+        const pages = await openedPages(running, 2);
+        const url = pages[1]!;
+        expect(`${url.origin}${url.pathname}`).toBe(`${server.url}/app/sign-in`);
+        expect(url.searchParams.get('mode')).toBe('sign-up');
+        challenge = url.searchParams.get('challenge')!;
+      });
+
+      await test.step('the pasted code signs in, and the account is in use with no confirmation', async () => {
+        await expect(main.getByTestId('setup-next')).toBeDisabled();
+        await main.getByLabel('Paste code').fill(server.mintCode(challenge));
+        await main.getByRole('button', { name: 'Use code' }).click();
+        await expect(main.getByTestId('setup-next')).toBeEnabled({ timeout: 30_000 });
+        await expect(main.getByRole('dialog')).toHaveCount(0);
+        expect((await main.evaluate(() => window.howdunnit.settingsGet())).llm.provider).toBe('howdunnit');
+      });
+
+      await test.step('Next, then Skip for now, ends setup on the home screen', async () => {
+        await main.getByTestId('setup-next').click();
+        await main.getByTestId('setup-skip').click();
+        await expect(main.getByTestId('go-home')).toBeVisible();
+        await expect.poll(async () => (await main.evaluate(() => window.howdunnit.settingsGet())).setupDone).toBe(true);
+      });
+    } finally {
+      await Promise.allSettled([server.close(), app?.close()]);
+      removeTempDir(base);
+    }
+  });
+
+  test('Store flavour: "Use your own API keys" leads to the provider list without the account and a key field', async () => {
+    test.setTimeout(120_000);
+    const server: FakeAccountServer = await startFakeAccountServer();
+    const base = tempDir('howdunnit-account-keys-');
+    let app: ElectronApplication | undefined;
+    try {
+      const userData = join(base, 'userData');
+      mkdirSync(userData, { recursive: true });
+      app = await launchApp(
+        userData,
+        { HOWDUNNIT_E2E: '1', HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture', HOWDUNNIT_SERVER_URL: server.url },
+        storeMain,
+      );
+      const main = await mainPage(app);
+      await main.getByTestId('welcome-own-keys').click();
+      const provider = main.getByTestId('llm-provider');
+      await expect(provider).toBeVisible();
+      await expect(provider.locator('option', { hasText: 'Howdunnit account' })).toHaveCount(0);
+      await expect(main.getByTestId('key-input-anthropic')).toBeVisible();
+      await expect(main.getByTestId('setup-back-welcome')).toBeVisible();
+    } finally {
       await Promise.allSettled([server.close(), app?.close()]);
       removeTempDir(base);
     }
