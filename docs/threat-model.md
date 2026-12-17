@@ -131,7 +131,7 @@ Enforced in `src/main/brain/index/scope.ts`, `src/main/brain/index/sources/claud
 
 Stages bound a build: each run has a step ceiling and each step an output ceiling, the map holds at most `MAX_TOPICS` functionalities, each page is handed in once and never sent back, and the decision pass reads at most `DEFAULT_MAX_EPISODES` pieces per build and ends after three failed calls in a row. Tool results are size-capped.
 
-The prepare sheet names who bills the user (the provider, or Howdunnit for an account) and estimates build time; the card shows the spend so far as an estimate, and nothing for a model with no known price (`src/renderer/app/home/progress-rows.ts`); Stop ends a build and keeps what was written. A meeting start stops a build. Only Prepare project, Continue preparing or Catch up on changes starts one.
+The prepare sheet names who bills the user (the provider, or says the cost is included for an account) and estimates build time; the card shows the spend so far as an estimate, and nothing for a model with no known price or for the account (`src/renderer/app/home/progress-rows.ts`); Stop ends a build and keeps what was written. A meeting start stops a build. Only Prepare project, Continue preparing or Catch up on changes starts one.
 
 Enforced in `src/main/services/notes/build/` and `src/main/services/notes/decision-mining.ts`.
 

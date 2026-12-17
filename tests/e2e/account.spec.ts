@@ -469,7 +469,25 @@ test.describe('Howdunnit account', () => {
         await expect(banner).toContainText('Your Howdunnit account is stopped.');
         await expect(main.getByRole('button', { name: 'Use your own API keys' })).toBeVisible();
         await expect(start).toBeDisabled();
+        // Settings says the same and offers the way out; the provider list then shows what answers use until the account is switched back.
+        await main.getByTestId('open-settings').click();
+        const answers = main.getByTestId('settings-answers');
+        await expect(answers).toContainText('Your Howdunnit account is stopped.');
+        await expect(answers).not.toContainText('Answers use this account.');
+        await answers.getByRole('button', { name: 'Use your own API keys' }).click();
+        await expect(main.getByTestId('key-input-anthropic')).toBeVisible();
+        await expect(main.getByTestId('llm-provider')).toHaveValue('anthropic');
         server.setAccountStatus('active');
+        await main.getByTestId('llm-provider').selectOption({ label: 'Howdunnit account' });
+        await expect(main.getByTestId('provider-in-use-note')).toHaveText('Answers still use Anthropic (Claude).');
+        await main.getByRole('button', { name: 'Use Howdunnit account for answers' }).click();
+        await main
+          .getByRole('dialog', { name: 'Use Howdunnit account' })
+          .getByRole('button', { name: 'Use Howdunnit account' })
+          .click();
+        await expect(main.getByTestId('provider-in-use-note')).toHaveCount(0);
+        await main.getByTestId('go-home').click();
+        await expect(banner).toHaveCount(0);
       });
 
       await test.step('a paused service: the banner says so, and Try again clears it once the pause is over', async () => {

@@ -35,14 +35,20 @@ test.describe('onboarding', () => {
       await test.step('1. setup needs a tested answers provider, then a tested transcription key, before anything else', async () => {
         expect((await page.evaluate(() => window.howdunnit.settingsGet())).setupDone).toBe(false);
         await expect(page.getByTestId('setup')).toBeVisible();
+        // The GitHub build opens on the same film-strip page as the Store build, with the answers key's fields where the account buttons are.
+        await expect(page.getByRole('heading', { name: 'You dunnit. Now for the how.' })).toBeVisible();
+        await expect(page.getByRole('button', { name: /Create account|Sign in/ })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Use your own API keys' })).toHaveCount(0);
+        await expect(page.getByTestId('go-home')).toHaveCount(0); // the logo is not a control here
         await page.getByTestId('llm-provider').selectOption('fake');
         // A provider with no default model starts with none (a model is never carried from the previous provider): choose one.
         await expect(page.getByTestId('llm-model')).toHaveValue('');
-        await expect(page.getByTestId('llm-model-needed')).toBeVisible();
+        // Said once, under Next, not also under the field.
+        await expect(page.getByTestId('setup-next-hint')).toBeVisible();
+        await expect(page.getByTestId('llm-model-needed')).toHaveCount(0);
         // A model whose prices are known, so the sheet shows a typical cost.
         await page.getByTestId('llm-model').fill('claude-sonnet-5-5');
         await page.getByTestId('llm-model').press('Enter');
-        await expect(page.getByTestId('llm-model-needed')).toHaveCount(0);
         // The fake provider needs no key; a dummy one is stored where the OS key store allows, as the other specs do.
         await storeDummyKey(page);
         await page.getByTestId('llm-test').click();
