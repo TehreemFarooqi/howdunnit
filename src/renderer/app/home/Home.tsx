@@ -368,11 +368,16 @@ export function Home({
     const was = lastAccount.current;
     lastAccount.current = account;
     if (was !== 'signed-out' || account === 'signed-out' || account === 'loading') return;
-    requestAnimationFrame(() => {
+    // The cards' statuses are read again after the change, so Start meeting is enabled a moment later: wait for it, then fall back to the heading.
+    let tries = 0;
+    const attempt = (): void => {
       const start = document.querySelector<HTMLElement>('[data-testid="start-meeting"]:not([disabled])');
       if (start) start.focus();
+      else if (document.querySelector('[data-testid="project-card"]') === null) focusViewHeading();
+      else if (++tries < 60) requestAnimationFrame(attempt);
       else focusViewHeading();
-    });
+    };
+    requestAnimationFrame(attempt);
   }, [account]);
 
   if (!loaded) return loadError ? <HomeLoadError /> : null;
