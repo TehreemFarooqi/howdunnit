@@ -8,7 +8,17 @@ import { join } from 'node:path';
 import { createFixtureProject } from '../helpers/fixture-project';
 import { tempDir } from '../helpers/temp';
 import { startFakeAccountServer, type FakeAccountServer } from './app/fake-account-server';
-import { built, indexFixture, launchApp, mainPage, removeTempDir, showAsk, storeMain, storeDummyKey } from './helpers';
+import {
+  built,
+  indexFixture,
+  launchApp,
+  mainPage,
+  reopenHome,
+  removeTempDir,
+  showAsk,
+  storeMain,
+  storeDummyKey,
+} from './helpers';
 
 test.describe('Howdunnit account', () => {
   test.skip(!built && !process.env.CI, 'run `npm run build` first');
@@ -239,6 +249,170 @@ test.describe('Howdunnit account', () => {
       const settings = await main.evaluate(() => window.howdunnit.settingsGet());
       expect(settings.setupDone).toBe(true);
       expect(settings.llm.provider).toBe('howdunnit');
+    } finally {
+      await Promise.allSettled([server.close(), app?.close()]);
+      removeTempDir(base);
+    }
+  });
+
+  /** Pastes the code for the sign-in page the app opened last, once `count` pages have been opened. */
+  async function pasteCodeForPage(
+    app: ElectronApplication,
+    main: Page,
+    server: FakeAccountServer,
+    count: number,
+  ): Promise<void> {
+    const pages = await openedPages(app, count);
+    const challenge = pages[count - 1]!.searchParams.get('challenge')!;
+    await main.getByLabel('Paste code').fill(server.mintCode(challenge));
+    await main.getByRole('button', { name: 'Use code' }).click();
+  }
+
+  /** Settings, Answers: Sign out, then back to Home. */
+  async function signOutInSettings(main: Page): Promise<void> {
+    await main.getByTestId('open-settings').click();
+    await expect(main.getByTestId('settings-view')).toBeVisible();
+    await main.getByRole('button', { name: 'Sign out' }).click();
+    await expect(main.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await main.getByTestId('go-home').click();
+  }
+
+  test('Store flavour: signed out with no project, Home is the welcome page, and signing in there lands on the empty home', async () => {
+    test.setTimeout(180_000);
+    const server: FakeAccountServer = await startFakeAccountServer();
+    const base = tempDir('howdunnit-account-home-empty-');
+    let app: ElectronApplication | undefined;
+    try {
+      const userData = join(base, 'userData');
+      mkdirSync(userData, { recursive: true });
+      app = await launchApp(
+        userData,
+        { HOWDUNNIT_E2E: '1', HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture', HOWDUNNIT_SERVER_URL: server.url },
+        storeMain,
+      );
+      const running: ElectronApplication = app;
+      const main = await mainPage(running);
+      await main.getByTestId('welcome-sign-in').click();
+      await pasteCodeForPage(running, main, server, 1);
+      await expect(main.getByTestId('home-empty')).toBeVisible({ timeout: 30_000 });
+
+      await test.step('Sign out in Settings, then Home offers Create account and Sign in, not Connect a project', async () => {
+        await signOutInSettings(main);
+        await expect(main.getByTestId('home-welcome')).toBeVisible();
+        await expect(main.getByRole('button', { name: 'Create account' })).toBeVisible();
+        await expect(main.getByRole('button', { name: 'Sign in' })).toBeVisible();
+        await expect(main.getByTestId('connect-project')).toHaveCount(0);
+      });
+
+      await test.step('Sign in there signs in in place and the page becomes the empty home', async () => {
+        await main.getByRole('button', { name: 'Sign in' }).click();
+        await pasteCodeForPage(running, main, server, 2);
+        await expect(main.getByTestId('home-empty')).toBeVisible({ timeout: 30_000 });
+        await expect(main.getByTestId('connect-project')).toBeVisible();
+        await expect(main.getByTestId('home-welcome')).toHaveCount(0);
+        expect((await main.evaluate(() => window.howdunnit.settingsGet())).llm.provider).toBe('howdunnit');
+      });
+    } finally {
+      await Promise.allSettled([server.close(), app?.close()]);
+      removeTempDir(base);
+    }
+  });
+
+  test('Store flavour: Home with a project follows the account: signed out, a session the server ended, stopped, paused', async () => {
+    test.setTimeout(240_000);
+    const server: FakeAccountServer = await startFakeAccountServer();
+    const base = tempDir('howdunnit-account-home-list-');
+    let app: ElectronApplication | undefined;
+    try {
+      const fx = createFixtureProject(join(base, 'fixture'));
+      const userData = join(base, 'userData');
+      mkdirSync(userData, { recursive: true });
+      app = await launchApp(
+        userData,
+        {
+          HOWDUNNIT_E2E: '1',
+          HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture',
+          HOWDUNNIT_E2E_PICK_FOLDER: fx.project,
+          HOWDUNNIT_SERVER_URL: server.url,
+          CLAUDE_CONFIG_DIR: fx.claudeDir,
+        },
+        storeMain,
+      );
+      const running: ElectronApplication = app;
+      const main = await mainPage(running);
+      await indexFixture(main);
+      const banner = main.getByTestId('account-banner');
+      const start = main.getByTestId('start-meeting').first();
+
+      await test.step('sign in through Settings and switch answers to the account', async () => {
+        await main.getByTestId('open-settings').click();
+        await main.getByTestId('llm-provider').selectOption({ label: 'Howdunnit account' });
+        await main.getByRole('button', { name: 'Sign in' }).click();
+        await pasteCodeForPage(running, main, server, 1);
+        await expect(main.getByText(server.email)).toBeVisible({ timeout: 30_000 });
+        await main.getByRole('button', { name: 'Use Howdunnit account for answers' }).click();
+        await main
+          .getByRole('dialog', { name: 'Use Howdunnit account' })
+          .getByRole('button', { name: 'Use Howdunnit account' })
+          .click();
+        await expect.poll(() => focusedName(main)).toBe('Sign out');
+        await main.getByTestId('go-home').click();
+        await expect(main.getByTestId('project-card')).toBeVisible();
+        await expect(banner).toHaveCount(0);
+        await expect(start).toBeEnabled();
+      });
+
+      await test.step('a stopped account: one banner with its way out, and the card greyed', async () => {
+        server.setAccountStatus('stopped');
+        await reopenHome(main);
+        await expect(banner).toContainText('Your Howdunnit account is stopped.');
+        await expect(main.getByRole('button', { name: 'Use your own API keys' })).toBeVisible();
+        await expect(start).toBeDisabled();
+        server.setAccountStatus('active');
+      });
+
+      await test.step('a paused service: the banner says so, and Try again clears it once the pause is over', async () => {
+        server.setPaused(true);
+        await reopenHome(main);
+        await expect(banner).toContainText('Answers through Howdunnit are paused for now.');
+        await expect(start).toBeDisabled();
+        server.setPaused(false);
+        await main.getByRole('button', { name: 'Try again' }).click();
+        await expect(banner).toHaveCount(0);
+        await expect(start).toBeEnabled();
+      });
+
+      await test.step('a session the server ended: the next refused question flips Home to signed out by itself', async () => {
+        server.endSession();
+        await showAsk(main);
+        await main.getByTestId('ask-input').fill('Where do we claim jobs from the queue?');
+        await main.getByTestId('ask-submit').click();
+        await expect(main.getByTestId('ask-view').getByTestId('account-banner')).toContainText(
+          "You're signed out of Howdunnit.",
+          { timeout: 30_000 },
+        );
+        await main.getByTestId('go-home').click();
+        await expect(banner).toContainText("You're signed out of Howdunnit.");
+        await expect(start).toBeDisabled();
+        expect((await main.evaluate(() => window.howdunnit.accountStatus())).signedIn).toBe(false);
+      });
+
+      await test.step('Sign in in the banner signs in in place: nothing navigates, and the card works again', async () => {
+        await banner.getByRole('button', { name: 'Sign in' }).click();
+        await pasteCodeForPage(running, main, server, 2);
+        await expect(banner).toHaveCount(0, { timeout: 30_000 });
+        await expect(main.getByTestId('project-card')).toBeVisible();
+        await expect(start).toBeEnabled();
+        await expect(start).toBeFocused();
+      });
+
+      await test.step('Sign out in Settings, then Home shows the same signed-out banner', async () => {
+        await signOutInSettings(main);
+        await expect(banner).toContainText("You're signed out of Howdunnit.");
+        await expect(main.getByRole('button', { name: 'Use your own API keys' })).toBeVisible();
+        await expect(main.getByTestId('open-settings-key')).toHaveCount(0);
+        await expect(start).toBeDisabled();
+      });
     } finally {
       await Promise.allSettled([server.close(), app?.close()]);
       removeTempDir(base);
