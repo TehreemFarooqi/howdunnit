@@ -5,6 +5,7 @@ import { isAccountProviderId } from '../../../shared/providers';
 import { Mark } from '../../common/design/Icon';
 import { cleanIpcError } from '../../common/format';
 import { SettingsGroup } from './controls';
+import { ACCOUNT_BANNERS } from '../account/account-view';
 import { HostedConfirm } from './HostedConfirm';
 import {
   CLOSED,
@@ -72,6 +73,8 @@ export interface AccountPanelViewProps {
   signInRef?: React.Ref<HTMLButtonElement>;
   /** `settings` (the default) draws the panel as a group of fields; `plain` is first-run setup's sign-in on the welcome page, with no group or field grid. */
   layout?: 'settings' | 'plain';
+  /** Leaves the account for own keys (the stopped account's way out); the button is drawn only when this is given. */
+  onOwnKeys?: () => void;
   /** Leaves out the line that tells a signed-out person what signing in does, where the page already says it (the welcome page). */
   hideIntro?: boolean;
 }
@@ -267,6 +270,38 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
     );
   }
 
+  // A stopped account that answers use: say so, and offer the way out. "Answers use this account" would be true and no help.
+  if (status.status === 'stopped' && p.inUse) {
+    return frame(
+      ACCOUNT_BANNERS.stopped.text,
+      <>
+        <p className="body-s">
+          Signed in as <strong>{status.email}</strong>
+        </p>
+        <p className="body-s" data-testid="account-stopped">
+          {ACCOUNT_BANNERS.stopped.text}
+        </p>
+        {field(
+          <div className="row">
+            {p.onOwnKeys && (
+              <button className="hd-btn hd-btn--primary hd-btn--sm" {...busyProps(p.busy, p.onOwnKeys)}>
+                Use your own API keys
+              </button>
+            )}
+            <button
+              ref={p.signOutRef}
+              className="hd-btn hd-btn--secondary hd-btn--sm"
+              {...busyProps(p.busy, p.onSignOut)}
+            >
+              Sign out
+            </button>
+          </div>,
+        )}
+        <ErrorLine text={p.actionError} />
+      </>,
+    );
+  }
+
   const state = accountState(status.status);
   return frame(
     'Signed in.',
@@ -325,6 +360,7 @@ export function AccountPanel({
   autoUse,
   hideIntro,
   back,
+  onOwnKeys,
 }: {
   /** The provider list, which says whether the account is offered. Left out when `listed` says so. */
   providers?: readonly ProviderInfo[];
@@ -342,6 +378,8 @@ export function AccountPanel({
   hideIntro?: boolean;
   /** A link in the action row beside the sign-in button (Back on the welcome page, Cancel in a banner). */
   back?: { label: string; onClick: () => void; testId?: string };
+  /** Leaves the account for own keys; offered when the account is stopped and in use. */
+  onOwnKeys?: () => void;
   /** Told the account state as it is read (null until the first answer), so first-run setup knows when it may go on. */
   onStatus?: (status: AccountStatus | null) => void;
 }): React.JSX.Element | null {
@@ -564,6 +602,7 @@ export function AccountPanel({
         signInEnded={progress === 'ended'}
         signInLabel={label}
         back={back}
+        onOwnKeys={onOwnKeys}
         openAgainRef={openAgainButton}
         onSignIn={() => void signIn(startIntent)}
         layout={layout}

@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useState } from 'react';
 import type { ModelInfo, ProviderInfo, VerifyResult } from '../../../shared/types';
 import { endpointOf } from '../../../shared/provider-endpoints';
-import { isAccountProviderId, specOf } from '../../../shared/providers';
+import { DEFAULT_PROVIDER, isAccountProviderId, specOf } from '../../../shared/providers';
 import { Icon, Mark } from '../../common/design/Icon';
 import { cleanIpcError } from '../../common/format';
 import { requestGate } from '../../common/request-gate';
@@ -59,6 +59,10 @@ function Group({
 export const listedProviders = (providers: readonly ProviderInfo[], hideAccount?: boolean): ProviderInfo[] =>
   providers.filter((p) => !hideAccount || !isAccountProviderId(p.id));
 
+/** The line under the provider list while the one shown is not the one answers use: nothing changes until the switch is confirmed. */
+export const providerInUseNote = (shownId: string, inUseId: string, inUseName: string | undefined): string | null =>
+  shownId !== inUseId && inUseName ? `Answers still use ${inUseName}.` : null;
+
 /** Whether the provider's own key and address fields are drawn: not while the account is the provider shown in the list, which needs neither. */
 export const keyFieldsShown = (shownId: string): boolean => !isAccountProviderId(shownId);
 
@@ -102,6 +106,7 @@ export function LlmSection({
   const accountShown = !hideAccount && isAccountProviderId(shownId);
   const llmProvider = providers.find((p) => p.id === llmId);
   const spec = specOf(llmId);
+  const inUseNote = providerInUseNote(shownId, llmId, llmProvider?.displayName);
 
   // A reply is shown only for the settings it was asked about: each change that makes earlier replies stale invalidates these.
   const [modelsGate] = useState(requestGate);
@@ -153,6 +158,12 @@ export function LlmSection({
     modelsGate.invalidate();
     return set(patch);
   });
+  /** The stopped account's way out: the provider list goes to the default own-key provider, and focus stays on the list. */
+  const chooseOwnKeys = (): void => {
+    setAccountChosen(null);
+    if (isAccountProviderId(llmId)) onProvider({ target: { value: DEFAULT_PROVIDER } });
+    document.getElementById(providerId)?.focus();
+  };
   const testConnection = async (): Promise<void> => {
     const show = verifyGate.guard(setVerify);
     show(await verifyCall(() => window.howdunnit.providerVerify('llm', llmId)));
@@ -186,6 +197,11 @@ export function LlmSection({
               </option>
             ))}
           </select>
+          {inUseNote !== null && (
+            <div className="hint" data-testid="provider-in-use-note">
+              {inUseNote}
+            </div>
+          )}
         </div>
 
         {accountShown ? null : spec?.kind === 'address' ? (
@@ -235,7 +251,12 @@ export function LlmSection({
             />
           )
         )}
-        <AccountPanel providers={providers} chosen={accountShown} inUse={isAccountProviderId(llmId)} />
+        <AccountPanel
+          providers={providers}
+          chosen={accountShown}
+          inUse={isAccountProviderId(llmId)}
+          onOwnKeys={chooseOwnKeys}
+        />
         <ProviderNotice
           shown={providerNoticeShown({
             enabled: !!providerNotice && !accountShown,

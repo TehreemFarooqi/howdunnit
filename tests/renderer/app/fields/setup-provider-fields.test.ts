@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { KeySaveError, saveKeyCall } from '../../../../src/renderer/app/fields/KeyField';
-import { keyFieldsShown, LlmSection } from '../../../../src/renderer/app/fields/LlmSection';
+import { keyFieldsShown, LlmSection, providerInUseNote } from '../../../../src/renderer/app/fields/LlmSection';
 import {
   modelHint,
   PROVIDER_CHANGE_NOTICE,
@@ -135,5 +135,15 @@ describe('the provider-change notice (Settings, Answers)', () => {
       );
       expect(html).not.toContain('provider-change-notice');
     }
+  });
+});
+
+describe('the note under the provider list', () => {
+  it('names the provider answers still use while the one shown is another, and says nothing otherwise', () => {
+    expect(providerInUseNote('howdunnit', 'anthropic', 'Anthropic (Claude)')).toBe(
+      'Answers still use Anthropic (Claude).',
+    );
+    expect(providerInUseNote('anthropic', 'anthropic', 'Anthropic (Claude)')).toBeNull();
+    expect(providerInUseNote('howdunnit', 'anthropic', undefined)).toBeNull();
   });
 });
