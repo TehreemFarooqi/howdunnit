@@ -185,6 +185,11 @@ describe('the Ask view stays mounted once shown', () => {
     expect(askBoxKey('a')).not.toBe(askBoxKey('b'));
     expect(askBoxKey(null)).toBe('none');
   });
+  it('keys the ask box by the account block too, so a refused answer does not outlast the state it was about', () => {
+    expect(askBoxKey('a', 'signed-out')).not.toBe(askBoxKey('a', null));
+    expect(askBoxKey('a', 'signed-out')).not.toBe(askBoxKey('a', 'stopped'));
+    expect(askBoxKey('a', null)).toBe(askBoxKey('a'));
+  });
 });
 
 describe('which project the Ask view shows', () => {

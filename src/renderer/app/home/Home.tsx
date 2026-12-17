@@ -11,9 +11,12 @@ import { ProjectCard } from './ProjectCard';
 import { MissingBanner } from './MissingBanner';
 import { AccountBanner } from '../account/AccountBanner';
 import { Welcome } from '../account/Welcome';
-import { homeBody, isBlocked, type AccountView } from '../account/account-view';
+import { ACCOUNT_CARD_LINES, homeBody, isBlocked, type AccountView } from '../account/account-view';
 import { homeKeyBanner } from './project-card';
 import { LOAD_ERROR, type ProjectsState } from './useProjects';
+
+/** The id on the banner's sentence, which Connect new project points at while it is greyed by a sign-out. */
+const HOME_BANNER_TEXT_ID = 'home-account-block';
 
 export interface HomeViewProps {
   projects: ProjectInfo[];
@@ -49,7 +52,7 @@ export interface HomeViewProps {
   /** Leaves the account for own keys: Settings, Answers on the default own-key provider. */
   onUseOwnKeys?: () => void;
   /** Reads the account state again (the banner's Try again). */
-  onAccountRetry?: () => void;
+  onAccountRetry?: () => void | Promise<void>;
   /** The prepare sheet, when open. The page behind it is inert, so a screen reader sees one primary button. */
   sheet?: React.ReactNode;
 }
@@ -81,9 +84,8 @@ export function HomeView({
 }: HomeViewProps): React.JSX.Element | null {
   const body = homeBody(projects.length, account);
   const accountBanner = isBlocked(account) ? (
-    <AccountBanner block={account} onUseOwnKeys={onUseOwnKeys} onRetry={onAccountRetry} />
+    <AccountBanner block={account} onUseOwnKeys={onUseOwnKeys} onRetry={onAccountRetry} textId={HOME_BANNER_TEXT_ID} />
   ) : null;
-  if (body === 'blank') return null;
   if (body === 'welcome') {
     // Signed out with nothing to list: the first-run page, in place. When the sign-in lands the account state changes and this becomes the empty home.
     return <Welcome provider={provider} testId="home-welcome" onSignedIn={() => undefined} onOwnKeys={onUseOwnKeys} />;
@@ -121,14 +123,22 @@ export function HomeView({
               Projects
             </h1>
             {/* Picks the folder, then opens the prepare sheet: the person agrees there. */}
-            <button
-              className="hd-btn hd-btn--secondary"
-              data-testid="connect-project"
-              disabled={connecting || account === 'signed-out'}
-              onClick={onConnect}
-            >
-              Connect new project
-            </button>
+            <div className="home__connect">
+              {account === 'signed-out' && (
+                <span className="body-s hd-muted" id="home-connect-needs" data-testid="connect-needs">
+                  {ACCOUNT_CARD_LINES['signed-out']}
+                </span>
+              )}
+              <button
+                className="hd-btn hd-btn--secondary"
+                data-testid="connect-project"
+                disabled={connecting || account === 'signed-out'}
+                aria-describedby={account === 'signed-out' ? `home-connect-needs ${HOME_BANNER_TEXT_ID}` : undefined}
+                onClick={onConnect}
+              >
+                Connect new project
+              </button>
+            </div>
           </div>
           {accountBanner}
           {banner !== null && (
@@ -250,7 +260,7 @@ export function Home({
   account?: AccountView;
   provider?: string;
   onUseOwnKeys?: () => void;
-  onAccountRetry?: () => void;
+  onAccountRetry?: () => void | Promise<void>;
   onAsk: (projectId: string) => void;
   onStartMeeting: (projectId: string, projectName: string) => void;
   onOpenSettings: () => void;

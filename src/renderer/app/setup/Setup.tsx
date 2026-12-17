@@ -147,8 +147,48 @@ export function Setup({
     </div>
   );
 
-  // Without the account the first screen is the welcome page too, with the answers key's fields where the account buttons would be.
-  if (step === 1 && !accountListed) {
+  const transcriptionBody = (
+    <div className="app-setup__body">
+      <p className="body hd-muted">Turns what is said in a meeting into text.</p>
+      <SttSection settings={settings} update={update} onVerify={setSttVerify} />
+      <p className="body-s hd-muted">
+        In a meeting, everything your PC plays, including other apps and notifications, goes to {sttName} only while the
+        meeting is on and only after you agree. When you ask about what was said, the recent heard turns go with the
+        question to{' '}
+        {isAccountProviderId(settings.llm.provider) ? "Anthropic, through Howdunnit's server" : 'your AI provider'}.
+        Nothing heard is saved.
+      </p>
+      {doneHint && (
+        <p id="setup-finish-hint" className="hd-muted body-s" data-testid="setup-finish-hint">
+          {doneHint}
+        </p>
+      )}
+      {saveAlert}
+      <div className="app-setup__buttons">
+        <button className="hd-btn hd-btn--link" data-testid="setup-back" onClick={() => go(previousStep(2))}>
+          Back
+        </button>
+        {canSkip(2) && (
+          <button className="hd-btn hd-btn--secondary" data-testid="setup-skip" onClick={() => void finish()}>
+            Skip for now
+          </button>
+        )}
+        <button
+          className="hd-btn hd-btn--primary"
+          data-testid="setup-finish"
+          disabled={!canAdvance(2, transcription)}
+          aria-describedby={doneHint ? 'setup-finish-hint' : undefined}
+          onClick={() => void finish()}
+        >
+          Finish
+        </button>
+      </div>
+    </div>
+  );
+
+  // Without the account both screens keep the welcome page's layout, so the page does not change under the person between steps: the
+  // answers key's fields where the account buttons would be, then the transcription.
+  if (!accountListed) {
     return (
       <div className="home-empty" data-testid="setup">
         <div className="home-empty__text">
@@ -157,7 +197,7 @@ export function Setup({
           </h1>
           <p className="body hd-muted">{WELCOME.lead}</p>
           {stepList}
-          {keysBody}
+          {step === 1 ? keysBody : transcriptionBody}
         </div>
         <Strip />
       </div>
@@ -175,44 +215,7 @@ export function Setup({
 
       {step === 1 && keysBody}
 
-      {step === 2 && (
-        <div className="app-setup__body">
-          <p className="body hd-muted">Turns what is said in a meeting into text.</p>
-          <SttSection settings={settings} update={update} onVerify={setSttVerify} />
-          <p className="body-s hd-muted">
-            In a meeting, everything your PC plays, including other apps and notifications, goes to {sttName} only while
-            the meeting is on and only after you agree. When you ask about what was said, the recent heard turns go with
-            the question to{' '}
-            {isAccountProviderId(settings.llm.provider) ? "Anthropic, through Howdunnit's server" : 'your AI provider'}.
-            Nothing heard is saved.
-          </p>
-          {doneHint && (
-            <p id="setup-finish-hint" className="hd-muted body-s" data-testid="setup-finish-hint">
-              {doneHint}
-            </p>
-          )}
-          {saveAlert}
-          <div className="app-setup__buttons">
-            <button className="hd-btn hd-btn--link" data-testid="setup-back" onClick={() => go(previousStep(2))}>
-              Back
-            </button>
-            {canSkip(2) && (
-              <button className="hd-btn hd-btn--secondary" data-testid="setup-skip" onClick={() => void finish()}>
-                Skip for now
-              </button>
-            )}
-            <button
-              className="hd-btn hd-btn--primary"
-              data-testid="setup-finish"
-              disabled={!canAdvance(2, transcription)}
-              aria-describedby={doneHint ? 'setup-finish-hint' : undefined}
-              onClick={() => void finish()}
-            >
-              Finish
-            </button>
-          </div>
-        </div>
-      )}
+      {step === 2 && transcriptionBody}
     </section>
   );
 }

@@ -320,7 +320,7 @@ test.describe('Howdunnit account', () => {
       await main.getByTestId('welcome-sign-in').click();
       await pasteCodeForPage(running, main, stoppedServer, 1);
       const stopped = main.getByTestId('welcome-stopped');
-      await expect(stopped).toContainText('Your Howdunnit account is stopped.', { timeout: 30_000 });
+      await expect(stopped.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
       await expect(stopped.getByRole('button', { name: 'Use your own API keys' })).toBeFocused();
       await expect(main.getByRole('button', { name: 'Use Howdunnit account for answers' })).toHaveCount(0);
       await stopped.getByRole('button', { name: 'Sign out' }).click();
@@ -348,7 +348,10 @@ test.describe('Howdunnit account', () => {
       await main.getByTestId('welcome-sign-in').click();
       await pasteCodeForPage(running, main, pausedServer, 1);
       await expect(main.getByTestId('home-empty')).toBeVisible({ timeout: 30_000 });
-      await expect(main.getByTestId('home-empty').getByTestId('account-banner')).toContainText('paused for now');
+      await expect(main.getByTestId('home-empty').getByTestId('account-banner')).toHaveAttribute(
+        'data-block',
+        'paused',
+      );
       expect((await main.evaluate(() => window.howdunnit.settingsGet())).setupDone).toBe(true);
     } finally {
       await Promise.allSettled([pausedServer.close(), app2?.close()]);
@@ -466,13 +469,13 @@ test.describe('Howdunnit account', () => {
       await test.step('a stopped account: one banner with its way out, and the card greyed', async () => {
         server.setAccountStatus('stopped');
         await reopenHome(main);
-        await expect(banner).toContainText('Your Howdunnit account is stopped.');
+        await expect(banner).toHaveAttribute('data-block', 'stopped');
         await expect(main.getByRole('button', { name: 'Use your own API keys' })).toBeVisible();
         await expect(start).toBeDisabled();
         // Settings says the same and offers the way out; the provider list then shows what answers use until the account is switched back.
         await main.getByTestId('open-settings').click();
         const answers = main.getByTestId('settings-answers');
-        await expect(answers).toContainText('Your Howdunnit account is stopped.');
+        await expect(answers.getByRole('button', { name: 'Use your own API keys' })).toBeVisible();
         await expect(answers).not.toContainText('Answers use this account.');
         await answers.getByRole('button', { name: 'Use your own API keys' }).click();
         await expect(main.getByTestId('key-input-anthropic')).toBeVisible();
@@ -493,7 +496,7 @@ test.describe('Howdunnit account', () => {
       await test.step('a paused service: the banner says so, and Try again clears it once the pause is over', async () => {
         server.setPaused(true);
         await reopenHome(main);
-        await expect(banner).toContainText('Answers through Howdunnit are paused for now.');
+        await expect(banner).toHaveAttribute('data-block', 'paused');
         await expect(start).toBeDisabled();
         server.setPaused(false);
         await main.getByRole('button', { name: 'Try again' }).click();
@@ -513,13 +516,19 @@ test.describe('Howdunnit account', () => {
           .getByTestId('ask-submit')
           .click({ timeout: 5_000 })
           .catch(() => undefined);
-        await expect(main.getByTestId('ask-view').getByTestId('account-banner')).toContainText(
-          "You're signed out of Howdunnit.",
+        await expect(main.getByTestId('ask-view').getByTestId('account-banner')).toHaveAttribute(
+          'data-block',
+          'signed-out',
           { timeout: 30_000 },
         );
+        // The refusal is the banner alone: no second, red line in the answer area.
+        await expect(main.getByTestId('ask-view').getByRole('alert')).toHaveCount(1);
         await main.getByTestId('go-home').click();
-        await expect(banner).toContainText("You're signed out of Howdunnit.");
+        await expect(banner).toHaveAttribute('data-block', 'signed-out');
         await expect(start).toBeDisabled();
+        // Connect new project waits too, and points at the banner as its reason.
+        await expect(main.getByTestId('connect-project')).toBeDisabled();
+        await expect(main.getByTestId('connect-project')).toHaveAccessibleDescription(/\S/);
         expect((await main.evaluate(() => window.howdunnit.accountStatus())).signedIn).toBe(false);
       });
 
@@ -530,11 +539,16 @@ test.describe('Howdunnit account', () => {
         await expect(main.getByTestId('project-card')).toBeVisible();
         await expect(start).toBeEnabled();
         await expect(start).toBeFocused();
+        // The Ask view carries nothing of the signed-out state over: no error line under the working field.
+        await showAsk(main);
+        await expect(main.getByTestId('ask-input')).toBeEnabled();
+        await expect(main.getByTestId('ask-view').getByRole('alert')).toHaveCount(0);
+        await main.getByTestId('ask-back-home').click();
       });
 
       await test.step('Sign out in Settings, then Home shows the same signed-out banner', async () => {
         await signOutInSettings(main);
-        await expect(banner).toContainText("You're signed out of Howdunnit.");
+        await expect(banner).toHaveAttribute('data-block', 'signed-out');
         await expect(main.getByRole('button', { name: 'Use your own API keys' })).toBeVisible();
         await expect(main.getByTestId('open-settings-key')).toHaveCount(0);
         await expect(start).toBeDisabled();

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AccountPanel } from '../settings/AccountPanel';
 
 /**
@@ -13,6 +13,15 @@ export function SignInInPlace({
   children?: React.ReactNode;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
+  // Cancel unmounts the panel the person was in: focus goes back to the button that opened it.
+  const button = useRef<HTMLButtonElement>(null);
+  const cancelled = useRef(false);
+  useEffect(() => {
+    if (!open && cancelled.current) {
+      cancelled.current = false;
+      button.current?.focus();
+    }
+  }, [open]);
   if (open) {
     return (
       <div className="home__signin" data-testid="signin-in-place">
@@ -24,7 +33,13 @@ export function SignInInPlace({
           startIntent="sign-in"
           autoUse
           hideIntro
-          back={{ label: 'Cancel', onClick: () => setOpen(false) }}
+          back={{
+            label: 'Cancel',
+            onClick: () => {
+              cancelled.current = true;
+              setOpen(false);
+            },
+          }}
         />
       </div>
     );
@@ -32,6 +47,7 @@ export function SignInInPlace({
   return (
     <>
       <button
+        ref={button}
         type="button"
         className="hd-btn hd-btn--primary hd-btn--sm"
         data-testid="account-sign-in"

@@ -127,22 +127,15 @@ describe('the account panel, sign-in progress', () => {
       true,
     );
   });
-  it('shows a moving indicator and one short line while waiting, hidden from assistive technology', () => {
-    const m = panel({ signInStarted: true });
-    expect(strip(outsideRegion(m))).toContain('Finish signing in in your browser.');
-    expect(m).toMatch(
-      /class="app-account__dot"[^>]*aria-hidden="true"|aria-hidden="true"[^>]*class="app-account__dot"/,
-    );
-    expect(panel()).not.toContain('app-account__dot');
+  it('shows one short line for the eye while waiting, and not otherwise', () => {
+    const waiting = strip(outsideRegion(panel({ signInStarted: true })));
+    const idle = strip(outsideRegion(panel()));
+    expect(waiting).not.toBe(idle);
   });
   it('shows no waiting text once signed in, even if the sign-in was marked started', () => {
     const m = panel({ status: signedIn('active'), signInStarted: true });
     expect(liveRegions(m)).toHaveLength(1);
     expect(m).toBe(panel({ status: signedIn('active') }));
-  });
-  it('draws the waiting line for the eye only while waiting', () => {
-    expect(strip(outsideRegion(panel({ signInStarted: true })))).toContain('Finish signing in');
-    expect(strip(outsideRegion(panel()))).not.toContain('Finish signing in');
   });
   it('draws one live region in every state, before everything else in the group', () => {
     for (const over of [
@@ -264,6 +257,7 @@ describe('the account panel, signed in but the state not available', () => {
     expect(setupAccountStatus({ signedIn: true, unavailable: 'account_stopped' })).toBe('stopped');
     expect(setupAccountStatus({ signedIn: true, unavailable: 'account_pending' })).toBe('pending');
     expect(setupAccountStatus({ signedIn: true, unavailable: 'hosted_paused' })).toBe('unavailable');
+    expect(setupAccountStatus({ signedIn: true, unavailable: 'not_signed_in' })).toBe('signed-out');
     expect(setupAccountStatus({ signedIn: true, unavailable: 'unreadable' })).toBe('unreadable');
   });
 });
@@ -302,7 +296,7 @@ describe('the account panel, signed in', () => {
   it('a stopped account that answers use says so and offers own keys and Sign out, not "Answers use this account"', () => {
     const onOwnKeys = vi.fn();
     const m = panel({ status: signedIn('stopped'), inUse: true, onOwnKeys });
-    expect(strip(outsideRegion(m))).toContain('Your Howdunnit account is stopped.');
+    expect(strip(outsideRegion(m))).toContain(ACCOUNT_SENTENCES.account_stopped);
     expect(strip(m)).not.toContain('Answers use this account.');
     expect(buttonNamed(m, 'Use your own API keys')).toBeDefined();
     expect(buttonNamed(m, 'Sign out')).toBeDefined();

@@ -8,12 +8,15 @@ export function AskBox({
   projectId,
   idleHint,
   disabled = false,
+  describedBy,
 }: {
   projectId: string | null;
   /** One plain sentence shown while there is no answer yet (the main window's Ask view). */
   idleHint?: string;
   /** No usable answers provider: the field and the button wait (the view above says why). */
   disabled?: boolean;
+  /** The id of the sentence that says why the field waits, for the field and the button to point at. */
+  describedBy?: string;
 }): React.JSX.Element {
   const { state, ask, blocked, cancel, elapsedMs, asked } = useAsk();
   const [question, setQuestion] = useState('');
@@ -37,6 +40,7 @@ export function AskBox({
           value={question}
           maxLength={2000}
           disabled={!projectId || disabled}
+          aria-describedby={describedBy}
           placeholder={projectId ? 'So… how does auth actually work?' : 'Connect a project first'}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
@@ -47,6 +51,7 @@ export function AskBox({
           className="hd-btn hd-btn--primary"
           data-testid="ask-submit"
           disabled={!projectId || disabled || blocked || !question.trim()}
+          aria-describedby={describedBy}
           onMouseDown={(e) => e.preventDefault()}
           onClick={submit}
         >

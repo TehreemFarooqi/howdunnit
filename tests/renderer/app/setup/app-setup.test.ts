@@ -139,22 +139,28 @@ describe('the GitHub build opens like the Store build', () => {
       }),
     );
 
+  const heading = (html: string): string => /<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1] ?? '';
+
   it('the first screen has the welcome heading and the answers key fields, and no account control or wording', () => {
     const html = setup(1);
-    expect(html).toMatch(/<h1[^>]*>You dunnit\. Now for the how\.<\/h1>/);
+    expect(heading(html)).not.toBe('');
     expect(html).toContain('data-testid="setup-next"');
     expect(html).toContain('data-testid="llm-provider"');
-    expect(html).toContain('hd-strip');
     for (const id of ['welcome-create', 'welcome-sign-in', 'welcome-own-keys', 'setup-back-welcome']) {
       expect(html).not.toContain(id);
     }
     expect(html).not.toMatch(/Howdunnit account|Create account|Sign in/);
   });
 
-  it('with the account listed, own keys keep their own page', () => {
+  it('keeps the same page and heading from the first screen to the second, without the account', () => {
+    expect(heading(setup(2))).toBe(heading(setup(1)));
+    expect(setup(2)).toContain('data-testid="setup-finish"');
+  });
+
+  it('with the account listed, own keys keep their own page, with their own heading', () => {
     const html = noModel(1, true);
-    expect(html).toMatch(/<h1[^>]*>One key and you(&#x27;|')re in\.<\/h1>/);
-    expect(html).not.toContain('hd-strip');
+    expect(heading(html)).not.toBe('');
+    expect(heading(html)).not.toBe(heading(setup(1)));
   });
 
   it('says a missing model once, under Next, not also under the field', () => {

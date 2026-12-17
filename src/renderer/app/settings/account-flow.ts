@@ -68,6 +68,8 @@ export function setupAccountStatus(s: AccountStatus | null): SetupAccountStatus 
       return 'pending';
     case 'account_stopped':
       return 'stopped';
+    case 'not_signed_in':
+      return 'signed-out'; // the server says there is no session: the same state every other screen shows
     default:
       return 'unavailable';
   }

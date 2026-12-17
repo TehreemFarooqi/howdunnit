@@ -486,6 +486,11 @@ describe('where focus goes on the before-you-start screen', () => {
   it('goes to Start once the words are read again after a refusal', () => {
     expect(afterMeetingStartChange(ready({}, 'x', { kind: 'reading' }), ready({}, 'x'))).toBe('start');
   });
+  it('goes to Start when what blocked it (a sign-in) is gone, and not when something still blocks', () => {
+    expect(afterMeetingStartChange(ready({ blocked: 'x' }), ready({ blocked: null }))).toBe('start');
+    expect(afterMeetingStartChange(ready({ blocked: 'x' }), ready({ blocked: 'y' }))).toBe('none');
+    expect(afterMeetingStartChange(ready({}), ready({}))).toBe('none');
+  });
   it('does not move on a stored key: the screen has no key field any more', () => {
     expect(afterMeetingStartChange(ready({ needsKey: true }), ready({ needsKey: false }))).toBe('none');
   });

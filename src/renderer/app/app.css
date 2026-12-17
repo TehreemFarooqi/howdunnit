@@ -223,6 +223,12 @@ input.hd-field:disabled {
   flex-wrap: wrap;
   gap: var(--space-3);
 }
+.home__connect {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
 .home__heading {
   margin: 0;
   min-width: 0;

@@ -1,4 +1,5 @@
 import { isAccountProviderId } from '../../../shared/providers';
+import { ACCOUNT_SENTENCES } from '../../../shared/account-reasons';
 import type { AccountStatus } from '../../../shared/types';
 
 /** Why an account user cannot use their projects right now, one value per state Home and the Ask view say something about. */
@@ -33,22 +34,30 @@ export function accountView(i: { available: boolean; provider: string; status: A
   }
 }
 
-/** What Home draws: nothing yet, the welcome page (signed out and no project to show), the empty home, or the list. */
-export type HomeBodyKind = 'blank' | 'welcome' | 'empty' | 'list';
+/** Counts reads of the account state so a slow earlier one cannot bring back a state a newer read has replaced. */
+export function latestOnly(): { next(): number; isLatest(n: number): boolean } {
+  let n = 0;
+  return { next: () => ++n, isLatest: (i) => i === n };
+}
+
+/** What Home draws: the welcome page (signed out and no project to show), the empty home, or the list. Never nothing. */
+export type HomeBodyKind = 'welcome' | 'empty' | 'list';
 
 export function homeBody(projectCount: number, view: AccountView): HomeBodyKind {
   if (projectCount > 0) return 'list';
-  if (view === 'loading') return 'blank';
   return view === 'signed-out' ? 'welcome' : 'empty';
 }
 
 export type BannerAction = 'sign-in' | 'own-keys' | 'sign-out' | 'retry';
 
-/** The Home and Ask banner for each state: its sentence and the buttons it offers, in order. */
+/**
+ * The Home and Ask banner for each state: its sentence and the buttons it offers, in order. The sentences are the ones an answer, the
+ * notes build and Settings use for the same state, so no screen words it differently.
+ */
 export const ACCOUNT_BANNERS: Record<AccountBlock, { text: string; actions: readonly BannerAction[] }> = {
-  'signed-out': { text: "You're signed out of Howdunnit.", actions: ['sign-in', 'own-keys'] },
-  stopped: { text: 'Your Howdunnit account is stopped.', actions: ['own-keys', 'sign-out'] },
-  paused: { text: 'Answers through Howdunnit are paused for now.', actions: ['retry'] },
+  'signed-out': { text: ACCOUNT_SENTENCES.not_signed_in, actions: ['sign-in', 'own-keys'] },
+  stopped: { text: ACCOUNT_SENTENCES.account_stopped, actions: ['own-keys', 'sign-out'] },
+  paused: { text: ACCOUNT_SENTENCES.hosted_paused, actions: ['retry'] },
   unreachable: { text: "Howdunnit can't be reached. Check your connection.", actions: ['retry'] },
 };
 

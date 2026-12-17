@@ -7,6 +7,8 @@ import { normalisePastedCode, parseHandBack } from './hand-back';
 export const SIGN_IN_WINDOW_MS = 5 * 60_000;
 /** How long a revoke waits for the server. It is best effort: the local sign-out never waits for it. */
 export const REVOKE_TIMEOUT_MS = 5_000;
+/** How long a read of the account state waits for the server. A server that does not answer is "unreadable", which a retry can clear; the token is never cleared by it. */
+export const STATUS_TIMEOUT_MS = 8_000;
 /** The longest session token the server takes in `x-api-key` (the server's `session.ts`); a longer one would be refused on every request. */
 export const TOKEN_MAX = 256;
 
@@ -20,6 +22,8 @@ export interface AccountDeps {
   clearToken(): Promise<void>;
   meetingActive(): boolean;
   onChange(): void;
+  /** How long a read of the account state waits; defaults to STATUS_TIMEOUT_MS. */
+  statusTimeoutMs?: number;
 }
 
 const accountBody = z.object({
@@ -146,7 +150,16 @@ export class AccountService {
   recheckAfterRefusal(): Promise<void> {
     this.rechecking ??= this.status()
       .then(
-        () => undefined,
+        (s) => {
+          // A stopped or paused account clears nothing, so nothing has told the pages yet: they read it again.
+          if (
+            s.signedIn &&
+            (s.unavailable === 'account_stopped' ||
+              s.unavailable === 'hosted_paused' ||
+              (s.unavailable === undefined && s.status === 'stopped'))
+          )
+            this.deps.onChange();
+        },
         () => undefined,
       )
       .finally(() => {
@@ -163,9 +176,10 @@ export class AccountService {
       res = await this.deps.fetch(new URL('/app/account', this.deps.host()), {
         headers: { 'x-api-key': token },
         redirect: 'error',
+        signal: AbortSignal.timeout(this.deps.statusTimeoutMs ?? STATUS_TIMEOUT_MS),
       });
     } catch {
-      res = null; // no network, or a redirect: nothing of the error is kept
+      res = null; // no network, no answer in time, or a redirect: nothing of the error is kept
     }
     if (this.deps.readToken() !== token) return mayRetry ? this.statusFor(false) : { signedIn: false };
     if (res?.status === 401) {

@@ -25,10 +25,17 @@ describe('a request through the account that the server refuses as signed out', 
     expect(seen).toHaveBeenCalledOnce();
   });
 
-  it('says nothing for other refusals, for success, or when nobody watches', async () => {
+  it('tells the watcher when the account was stopped or paused, so the screens can say so', async () => {
     const seen = vi.fn();
     onAccountSessionRefused(seen);
     await noteAccountResponse(new Response(body('account_stopped'), { status: 403 }));
+    await noteAccountResponse(new Response(body('hosted_paused'), { status: 503 }));
+    expect(seen).toHaveBeenCalledTimes(2);
+  });
+
+  it('says nothing for other refusals, for success, or when nobody watches', async () => {
+    const seen = vi.fn();
+    onAccountSessionRefused(seen);
     await noteAccountResponse(new Response(body('rate_limited'), { status: 429 }));
     await noteAccountResponse(new Response('{}', { status: 200 }));
     expect(seen).not.toHaveBeenCalled();
@@ -79,6 +86,22 @@ describe('AccountService.recheckAfterRefusal', () => {
     expect(t.fetch).toHaveBeenCalledOnce();
     expect(t.token()).toBeNull();
     expect(t.onChange).toHaveBeenCalledOnce();
+  });
+
+  it('tells the pages when the reread finds the account stopped or paused, and keeps the session', async () => {
+    const stopped = service(
+      async () =>
+        new Response(JSON.stringify({ email: 'a@b.c', status: 'stopped', allowanceUsedMicros: 0, allowanceMicros: 1 })),
+    );
+    await stopped.s.recheckAfterRefusal();
+    expect(stopped.onChange).toHaveBeenCalledOnce();
+    expect(stopped.token()).toBe('tok');
+    const paused = service(
+      async () => new Response(JSON.stringify({ type: 'error', error: { type: 'hosted_paused' } }), { status: 503 }),
+    );
+    await paused.s.recheckAfterRefusal();
+    expect(paused.onChange).toHaveBeenCalledOnce();
+    expect(paused.token()).toBe('tok');
   });
 
   it('keeps a session the server still accepts, and tells nobody', async () => {

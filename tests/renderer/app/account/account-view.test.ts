@@ -4,6 +4,7 @@ import {
   ACCOUNT_BANNERS,
   accountView,
   homeBody,
+  latestOnly,
   type AccountBlock,
 } from '../../../../src/renderer/app/account/account-view';
 
@@ -45,13 +46,24 @@ describe('accountView', () => {
   });
 });
 
+describe('latestOnly', () => {
+  it('lets only the newest read apply, whatever order the reads come back in', () => {
+    const l = latestOnly();
+    const first = l.next();
+    const second = l.next();
+    expect(l.isLatest(first)).toBe(false);
+    expect(l.isLatest(second)).toBe(true);
+  });
+});
+
 describe('homeBody', () => {
   it('shows the welcome page for no projects while signed out, and the empty home otherwise', () => {
     expect(homeBody(0, 'signed-out')).toBe('welcome');
-    for (const v of ['off', 'ok', 'stopped', 'paused', 'unreachable'] as const) expect(homeBody(0, v)).toBe('empty');
+    for (const v of ['off', 'loading', 'ok', 'stopped', 'paused', 'unreachable'] as const)
+      expect(homeBody(0, v)).toBe('empty');
   });
-  it('waits for the account read before drawing the empty home', () => {
-    expect(homeBody(0, 'loading')).toBe('blank');
+  it('draws the empty home, never nothing, while the account read is out', () => {
+    expect(homeBody(0, 'loading')).toBe('empty');
   });
   it('keeps the list when there are projects, in every state', () => {
     for (const v of ['off', 'loading', 'ok', 'signed-out', 'stopped', 'paused', 'unreachable'] as const)

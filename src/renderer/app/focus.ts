@@ -70,10 +70,12 @@ export function focusViewHeading(): void {
 
 /**
  * Where focus goes on the before-you-start screen. After a refusal (the words were read again) it moves to Start meeting once that is
- * enabled; a switch, the first load and a retry leave it where it is.
+ * enabled, and so does a block lifting; a switch, the first load and a retry leave it where it is.
  */
 export function afterMeetingStartChange(previous: MeetingStartState, next: MeetingStartState): 'start' | 'none' {
   if (previous.step !== 'ready' || next.step !== 'ready') return 'none';
   if (next.busy !== null) return 'none';
+  // A block that is gone (the sign-in landed here): Start meeting is the next thing to do.
+  if (previous.disclosure.blocked && !next.disclosure.blocked) return 'start';
   return previous.busy?.kind === 'reading' && next.error !== null ? 'start' : 'none';
 }

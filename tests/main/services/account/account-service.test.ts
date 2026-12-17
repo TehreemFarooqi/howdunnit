@@ -398,6 +398,18 @@ describe('status races', () => {
   });
 });
 
+describe('an account read the server never answers', () => {
+  it('ends as unreadable within the time given, and keeps the token', async () => {
+    const hang = (async (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_res, rej) => {
+        init?.signal?.addEventListener('abort', () => rej(new Error('aborted')));
+      })) as unknown as typeof fetch;
+    const t = setup({ readToken: () => 'tok', fetch: hang, statusTimeoutMs: 20 });
+    expect(await t.svc.status()).toEqual({ signedIn: true, unavailable: 'unreadable' });
+    expect(t.deps.onChange).not.toHaveBeenCalled();
+  });
+});
+
 describe('what the server may send back', () => {
   const good = { email: 'a@b.test', status: 'active', allowanceUsedMicros: 1, allowanceMicros: 9 };
   it.each([

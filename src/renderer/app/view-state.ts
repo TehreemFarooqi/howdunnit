@@ -144,8 +144,12 @@ export function askPresence(
   return { shown, mounted: shown, visible };
 }
 
-/** The ask box is keyed by the active project: another project starts a clean box and ends an answer in flight. */
-export const askBoxKey = (activeProjectId: string | null): string => activeProjectId ?? 'none';
+/**
+ * The ask box is keyed by the active project and the account block: another project, or a change in what the account allows (signed out,
+ * signed in again), starts a clean box and ends an answer in flight, so an answer's refusal never outlasts the state it was about.
+ */
+export const askBoxKey = (activeProjectId: string | null, accountBlock: string | null = null): string =>
+  `${activeProjectId ?? 'none'}${accountBlock === null ? '' : `|${accountBlock}`}`;
 
 /**
  * The project the Ask view shows and asks about: the one whose card opened it, whatever the page's settings say yet (the settings event can

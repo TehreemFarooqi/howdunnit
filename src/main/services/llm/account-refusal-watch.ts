@@ -4,6 +4,9 @@ import { accountReasonOfResponse } from '../../../shared/account-reasons';
 // out here, from the one fetch every account request goes through, and has the account state read again once (which clears the token
 // and tells the pages when the server no longer knows it). No page is told from here, and nothing of the response is kept.
 
+/** The refusals that mean the account state the screens show is out of date: a session the server ended, a stopped account, a pause. */
+const REREAD_ON: ReadonlySet<string> = new Set(['not_signed_in', 'account_stopped', 'hosted_paused']);
+
 let watcher: (() => void) | null = null;
 
 /** Sets what happens when a refusal as signed out is seen; null removes it. Set once at start, in the Store build only. */
@@ -18,9 +21,10 @@ export async function noteAccountResponse(res: Response): Promise<void> {
     watcher();
     return;
   }
-  if (res.status < 400 || res.status > 499) return;
+  if (res.status < 400) return;
   try {
-    if ((await accountReasonOfResponse(res.clone())) === 'not_signed_in') watcher?.();
+    const reason = await accountReasonOfResponse(res.clone());
+    if (reason !== null && REREAD_ON.has(reason)) watcher?.();
   } catch {
     // A body that cannot be read says nothing.
   }
