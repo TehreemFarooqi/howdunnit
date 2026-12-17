@@ -383,8 +383,8 @@ test.describe('Howdunnit account', () => {
       });
 
       await test.step('a session the server ended: the next refused question flips Home to signed out by itself', async () => {
+        await showAsk(main); // already open when the server ends the session: nothing on screen knows yet
         server.endSession();
-        await showAsk(main);
         await main.getByTestId('ask-input').fill('Where do we claim jobs from the queue?');
         await main.getByTestId('ask-submit').click();
         await expect(main.getByTestId('ask-view').getByTestId('account-banner')).toContainText(

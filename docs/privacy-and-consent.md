@@ -85,6 +85,8 @@ What passes through the server: when notes are built or caught up, the redacted 
 
 Meeting audio is not part of the account. It goes from your PC straight to Deepgram with the Deepgram key you set in Settings, and never passes through Howdunnit's server.
 
+The home page, the Ask view and the meeting screen read the account state from the main process (the same read as Settings: your email and whether the account is active, stopped, paused or unreachable) so that they can say you are signed out or the account is stopped; nothing more is sent anywhere for it. When a request through the account is refused as signed out, main reads that state once to find out whether the server still accepts the session.
+
 Signing in, pasting a sign-in code, signing out and switching to the account provider are refused while a meeting runs. Signing out deletes the session on your PC and asks the server to end it; the PC does not wait long for the server's answer.
 
 ## Removing local data
