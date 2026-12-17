@@ -385,8 +385,15 @@ test.describe('Howdunnit account', () => {
       await test.step('a session the server ended: the next refused question flips Home to signed out by itself', async () => {
         await showAsk(main); // already open when the server ends the session: nothing on screen knows yet
         server.endSession();
-        await main.getByTestId('ask-input').fill('Where do we claim jobs from the queue?');
-        await main.getByTestId('ask-submit').click();
+        // Whichever request reaches the server first is refused and flips the view; the question may already be greyed out by then.
+        await main
+          .getByTestId('ask-input')
+          .fill('Where do we claim jobs from the queue?', { timeout: 5_000 })
+          .catch(() => undefined);
+        await main
+          .getByTestId('ask-submit')
+          .click({ timeout: 5_000 })
+          .catch(() => undefined);
         await expect(main.getByTestId('ask-view').getByTestId('account-banner')).toContainText(
           "You're signed out of Howdunnit.",
           { timeout: 30_000 },
