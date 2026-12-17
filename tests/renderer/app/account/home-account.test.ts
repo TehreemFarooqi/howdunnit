@@ -70,6 +70,11 @@ describe('Home with the account as the answers provider', () => {
     );
   });
 
+  it('draws signed out, stopped and paused as plain notes, and only an unreachable service as an alert', () => {
+    for (const v of ['signed-out', 'stopped', 'paused'] as const) expect(home(v)).not.toContain('role="alert"');
+    expect(home('unreachable')).toContain('role="alert"');
+  });
+
   it('leaves Connect new project enabled in every other state', () => {
     for (const v of ['ok', 'stopped', 'paused', 'unreachable'] as const)
       expect(tagOf(home(v), 'connect-project')).not.toMatch(/disabled/);

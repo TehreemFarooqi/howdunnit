@@ -8,6 +8,7 @@ import {
   catchUpLine,
   catchUpTick,
   liveText,
+  isNeutralNeed,
   needsCardLine,
   stopButton,
   type CardView,
@@ -214,8 +215,12 @@ export function ProjectCardView({ project: p, notes, view, ui, on, refs }: Proje
       )}
       {view.keyMissing !== null && view.keyNeeds !== null && (
         // Short on purpose: Home's one banner names the provider and has the button. The disabled controls point at this line.
-        <p className="body-s hd-error project-card__error" id={keyLineId} data-testid="card-key-missing">
-          <Mark kind="cross" size={14} />
+        <p
+          className={`body-s project-card__error ${isNeutralNeed(view.keyNeeds) ? 'hd-muted' : 'hd-error'}`}
+          id={keyLineId}
+          data-testid="card-key-missing"
+        >
+          {!isNeutralNeed(view.keyNeeds) && <Mark kind="cross" size={14} />}
           <span>{needsCardLine(view.keyNeeds)}</span>
         </p>
       )}

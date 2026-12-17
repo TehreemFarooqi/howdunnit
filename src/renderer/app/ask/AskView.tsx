@@ -54,8 +54,12 @@ export function AskView({
     if (seenBlock.current === accountBlock) return;
     seenBlock.current = accountBlock;
     const a = document.activeElement;
+    // Lost focus goes to the banner's first button (Sign in when signed out), else the heading.
     if (visible && (a === null || a === document.body))
-      section.current?.querySelector<HTMLElement>('[data-view-heading]')?.focus();
+      (
+        section.current?.querySelector<HTMLElement>('[data-testid="account-banner"] button') ??
+        section.current?.querySelector<HTMLElement>('[data-view-heading]')
+      )?.focus();
   }, [accountBlock, visible]);
   return (
     <section className="app-ask" data-testid="ask-view" hidden={!visible} ref={section}>
@@ -133,6 +137,7 @@ export function AskView({
               key={askBoxKey(active?.id ?? null, accountBlock)}
               projectId={active?.id ?? null}
               disabled={needs !== null || accountBlock !== null}
+              visible={visible}
               describedBy={accountBlock !== null ? 'ask-account-block' : undefined}
               idleHint="Ask in your own words. The answer shows where it came from."
             />

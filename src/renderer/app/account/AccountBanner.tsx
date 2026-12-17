@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { cleanIpcError } from '../../common/format';
 import { Mark } from '../../common/design/Icon';
-import { ACCOUNT_BANNERS, type AccountBlock, type BannerAction } from './account-view';
+import { ACCOUNT_BANNERS, isAccountFailure, type AccountBlock, type BannerAction } from './account-view';
 import { SignInInPlace } from './SignInInPlace';
 
 const LABELS: Record<Exclude<BannerAction, 'sign-in'>, string> = {
@@ -28,6 +28,7 @@ export function AccountBanner({
   textId?: string;
 }): React.JSX.Element {
   const { text, actions } = ACCOUNT_BANNERS[block];
+  const failure = isAccountFailure(block);
   // A press that is still working says so and ignores a second press; a refusal (Sign out while a meeting runs) is said in a sentence.
   const [busy, setBusy] = useState<BannerAction | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -61,10 +62,16 @@ export function AccountBanner({
     ));
   return (
     <div className="home__key home__key--account" data-testid="account-banner" data-block={block}>
-      <p className="body-s hd-error home__key-text" role="alert" id={textId} data-testid="account-banner-text">
-        <Mark kind="cross" size={14} />
-        <span>{text}</span>
-      </p>
+      {failure ? (
+        <p className="body-s hd-error home__key-text" role="alert" id={textId} data-testid="account-banner-text">
+          <Mark kind="cross" size={14} />
+          <span>{text}</span>
+        </p>
+      ) : (
+        <p className="body-s hd-muted home__key-text" role="status" id={textId} data-testid="account-banner-text">
+          <span>{text}</span>
+        </p>
+      )}
       {failed !== null && (
         <p className="body-s hd-error" role="alert" data-testid="account-banner-failed">
           <Mark kind="cross" size={14} />

@@ -305,9 +305,9 @@ describe('errors are sanitised', () => {
     expect(classifyError(e('wrapped', { cause: new TypeError('fetch failed') }), 'howdunnit')).toEqual({
       category: 'network',
     });
-    expect(classifyError(new TypeError('terminated', { cause: e('x', { code: 'UND_ERR_SOCKET' }) }), 'howdunnit')).toEqual(
-      { category: 'network' },
-    );
+    expect(
+      classifyError(new TypeError('terminated', { cause: e('x', { code: 'UND_ERR_SOCKET' }) }), 'howdunnit'),
+    ).toEqual({ category: 'network' });
     expect(classifyError(e('x', { code: 'EPIPE', cause: e('x', { code: 'ECONNRESET' }) }), 'howdunnit')).toEqual({
       category: 'network',
     });

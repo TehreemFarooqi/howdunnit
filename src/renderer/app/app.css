@@ -1286,7 +1286,16 @@ div.app-key-banner__text {
 
 /* The account banner: the sentence, then its buttons (or the sign-in panel in their place) on one row that wraps. */
 .home__key--account {
+  align-items: center;
+}
+/* While the sign-in panel is open in place of the buttons, it hangs from the top of the sentence. */
+.home__key--account:has(.home__signin) {
   align-items: flex-start;
+}
+/* A heading focused by the app (on entering a view) is not a control: no ring. Controls keep theirs. */
+[data-view-heading]:focus,
+[data-view-heading]:focus-visible {
+  outline: none;
 }
 .home__key-actions {
   display: flex;

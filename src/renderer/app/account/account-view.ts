@@ -61,6 +61,12 @@ export const ACCOUNT_BANNERS: Record<AccountBlock, { text: string; actions: read
   unreachable: { text: "Howdunnit can't be reached. Check your connection.", actions: ['retry'] },
 };
 
+/**
+ * Whether a state is a failure (red, with the cross) or only where things stand (muted): being signed out, a stopped account or a pause is
+ * not something that went wrong on this PC; a service that cannot be reached is.
+ */
+export const isAccountFailure = (b: AccountBlock): boolean => b === 'unreachable';
+
 /** The short line on a card whose actions are greyed by the state, as "Needs an API key." is for a missing key. */
 export const ACCOUNT_CARD_LINES: Record<AccountBlock, string> = {
   'signed-out': 'Needs a sign-in.',

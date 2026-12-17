@@ -74,7 +74,8 @@ export function isNetworkFailure(err: unknown): boolean {
   return chain(err).some(
     (e) =>
       NETWORK_CODES.test(String(e.code)) ||
-      (typeof e.message === 'string' && /fetch failed|network|^terminated$|socket hang up|cannot connect to api|other side closed/i.test(e.message)),
+      (typeof e.message === 'string' &&
+        /fetch failed|network|^terminated$|socket hang up|cannot connect to api|other side closed/i.test(e.message)),
   );
 }
 

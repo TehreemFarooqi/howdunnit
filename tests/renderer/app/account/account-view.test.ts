@@ -4,6 +4,7 @@ import {
   ACCOUNT_BANNERS,
   accountView,
   homeBody,
+  isAccountFailure,
   latestOnly,
   type AccountBlock,
 } from '../../../../src/renderer/app/account/account-view';
@@ -43,6 +44,13 @@ describe('accountView', () => {
     expect(view({ signedIn: true, unavailable: 'hosted_paused' })).toBe('paused');
     expect(view({ signedIn: true, unavailable: 'unreadable' })).toBe('unreachable');
     expect(view({ signedIn: true, unavailable: 'rate_limited' })).toBe('unreachable');
+  });
+});
+
+describe('isAccountFailure', () => {
+  it('is red only for a service that cannot be reached; signed out, stopped and paused are where things stand', () => {
+    expect(isAccountFailure('unreachable')).toBe(true);
+    for (const b of ['signed-out', 'stopped', 'paused'] as const) expect(isAccountFailure(b)).toBe(false);
   });
 });
 

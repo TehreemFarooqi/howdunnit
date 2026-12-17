@@ -1,6 +1,11 @@
 import type { CatchUpResult, IndexProgress, NotesNeeds, NotesStatus, ProjectInfo } from '../../../shared/types';
 import { plural } from '../../common/format';
-import { ACCOUNT_CARD_LINES, ACCOUNT_PROVIDER_NAME, type AccountBlock } from '../account/account-view';
+import {
+  ACCOUNT_CARD_LINES,
+  ACCOUNT_PROVIDER_NAME,
+  isAccountFailure,
+  type AccountBlock,
+} from '../account/account-view';
 import { backgroundLine, progressView, type ProgressView } from './progress-rows';
 
 export type CardStatus =
@@ -209,6 +214,9 @@ const CARD_LINES: Record<NotesNeeds | AccountBlock, string> = {
   'sign-in': SIGN_IN_NEEDED_LINE,
   ...ACCOUNT_CARD_LINES,
 };
+/** The card lines that say where things stand (sign in, stopped, paused) rather than what failed: drawn muted, not as errors. */
+export const isNeutralNeed = (needs: NotesNeeds | AccountBlock): boolean =>
+  needs === 'sign-in' || (needs !== 'key' && needs !== 'model' && !isAccountFailure(needs));
 export const needsCardLine = (needs: NotesNeeds | AccountBlock): string => CARD_LINES[needs];
 
 /** The one sentence on Home (and on the Ask view) when no answers provider is usable. */

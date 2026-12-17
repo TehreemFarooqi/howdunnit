@@ -281,22 +281,20 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
         <p className="body-s" data-testid="account-stopped">
           {ACCOUNT_BANNERS.stopped.text}
         </p>
-        {field(
-          <div className="row">
-            {p.onOwnKeys && (
-              <button className="hd-btn hd-btn--primary hd-btn--sm" {...busyProps(p.busy, p.onOwnKeys)}>
-                Use your own API keys
-              </button>
-            )}
-            <button
-              ref={p.signOutRef}
-              className="hd-btn hd-btn--secondary hd-btn--sm"
-              {...busyProps(p.busy, p.onSignOut)}
-            >
-              Sign out
+        <div className="row">
+          {p.onOwnKeys && (
+            <button className="hd-btn hd-btn--primary hd-btn--sm" {...busyProps(p.busy, p.onOwnKeys)}>
+              Use your own API keys
             </button>
-          </div>,
-        )}
+          )}
+          <button
+            ref={p.signOutRef}
+            className="hd-btn hd-btn--secondary hd-btn--sm"
+            {...busyProps(p.busy, p.onSignOut)}
+          >
+            Sign out
+          </button>
+        </div>
         <ErrorLine text={p.actionError} />
       </>,
     );

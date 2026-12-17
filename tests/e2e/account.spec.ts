@@ -521,8 +521,13 @@ test.describe('Howdunnit account', () => {
           'signed-out',
           { timeout: 30_000 },
         );
-        // The refusal is the banner alone: no second, red line in the answer area.
-        await expect(main.getByTestId('ask-view').getByRole('alert')).toHaveCount(1);
+        // The refusal is the banner alone: no second, red line in the answer area; focus is on the banner's Sign in.
+        await expect(main.getByTestId('ask-view').getByRole('alert')).toHaveCount(0);
+        await expect(main.getByTestId('ask-view').getByRole('button', { name: 'Sign in' })).toBeFocused();
+        // Leaving Ask and coming back leaves no old refusal either.
+        await main.getByTestId('go-home').click();
+        await showAsk(main);
+        await expect(main.getByTestId('ask-view').getByRole('alert')).toHaveCount(0);
         await main.getByTestId('go-home').click();
         await expect(banner).toHaveAttribute('data-block', 'signed-out');
         await expect(start).toBeDisabled();
