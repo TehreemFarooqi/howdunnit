@@ -127,6 +127,43 @@ describe('the setup screen', () => {
   });
 });
 
+describe('the GitHub build opens like the Store build', () => {
+  const noModel = (initialStep: 1 | 2, accountListed: boolean): string =>
+    renderToStaticMarkup(
+      React.createElement(Setup, {
+        settings: { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm, provider: 'ollama', model: '' } },
+        update: async () => undefined,
+        onFinished: () => undefined,
+        initialStep,
+        accountListed,
+      }),
+    );
+
+  it('the first screen has the welcome heading and the answers key fields, and no account control or wording', () => {
+    const html = setup(1);
+    expect(html).toMatch(/<h1[^>]*>You dunnit\. Now for the how\.<\/h1>/);
+    expect(html).toContain('data-testid="setup-next"');
+    expect(html).toContain('data-testid="llm-provider"');
+    expect(html).toContain('hd-strip');
+    for (const id of ['welcome-create', 'welcome-sign-in', 'welcome-own-keys', 'setup-back-welcome']) {
+      expect(html).not.toContain(id);
+    }
+    expect(html).not.toMatch(/Howdunnit account|Create account|Sign in/);
+  });
+
+  it('with the account listed, own keys keep their own page', () => {
+    const html = noModel(1, true);
+    expect(html).toMatch(/<h1[^>]*>One key and you(&#x27;|')re in\.<\/h1>/);
+    expect(html).not.toContain('hd-strip');
+  });
+
+  it('says a missing model once, under Next, not also under the field', () => {
+    const html = noModel(1, false);
+    expect(html).toContain('data-testid="setup-next-hint"');
+    expect(html).not.toContain('data-testid="llm-model-needed"');
+  });
+});
+
 describe('KeyField', () => {
   const render = (hasKey: boolean): string =>
     renderToStaticMarkup(React.createElement(KeyField, { providerId: 'anthropic', hasKey, onSaved: () => undefined }));

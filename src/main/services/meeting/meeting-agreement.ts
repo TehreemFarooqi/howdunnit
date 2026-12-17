@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { MSG_AGREE_RUNNING, MSG_SETTINGS_CHANGED } from '../../../shared/constants';
-import { ACCOUNT_BILLER, ACCOUNT_SERVER, ACCOUNT_UPSTREAM } from '../project/consent-text';
+import { ACCOUNT_SERVER, ACCOUNT_UPSTREAM } from '../project/consent-text';
 import type { MeetingDisclosure } from '../../../shared/types';
 
 // The agreement to listen. The before-you-start screen shows words written here, from the settings as they are now, and sends back
@@ -47,7 +47,7 @@ export interface MeetingDisclosureInput {
   answersHost: string | null;
   /** The answers go to an address on this PC (`addressIsThisPc`): the sheet says the provider runs here. False for a hosted provider and for another machine. */
   answersHere: boolean;
-  /** The Howdunnit account is the answers provider, so Howdunnit is billed (`billedByOf`). Absent means false. */
+  /** The Howdunnit account is the answers provider, so the data goes through Howdunnit's server (`billedByOf`). Absent means false. */
   billedByHowdunnit?: boolean;
   /** The answers provider caches prompts and a model is set, so one request with the project notes goes out when listening starts (`warmAnswerCache`). */
   warmsCache: boolean;
@@ -105,9 +105,7 @@ export function meetingDisclosure(i: MeetingDisclosureInput): MeetingDisclosure 
         (i.warmsCache
           ? ' The project notes are also sent once when listening starts, before anyone speaks, to speed up the first answer.'
           : '') +
-        (account
-          ? ` ${ACCOUNT_SERVER} passes them on to ${ACCOUNT_UPSTREAM}, and ${ACCOUNT_BILLER} is billed for the answers, against your plan.`
-          : ''),
+        (account ? ` ${ACCOUNT_SERVER} passes them on to ${ACCOUNT_UPSTREAM}.` : ''),
     },
   ];
   // Automatic answers are a live switch, so their row is always there: what is sent now, or what switching them on sends. What is judged

@@ -8,6 +8,7 @@ import { SttSection } from '../fields/SttSection';
 import { useSttName } from '../fields/use-stt-name';
 import { focusViewHeading } from '../focus';
 import { Welcome } from '../account/Welcome';
+import { Strip } from '../home/EmptyHome';
 import {
   KEYS_INTRO,
   backFromStep1,
@@ -18,6 +19,7 @@ import {
   keysModePatch,
   nextHint,
   previousStep,
+  WELCOME,
   type SetupStep,
 } from './setup-steps';
 
@@ -100,6 +102,68 @@ export function Setup({
     );
   }
 
+  const stepList = (
+    <ol className="app-steps">
+      {(['Answers', 'Transcription'] as const).map((label, i) => (
+        <li key={label} className="app-steps__item" aria-current={i + 1 === step ? 'step' : undefined}>
+          <span className={`app-steps__num ${i + 1 === step ? 'app-steps__num--current' : ''}`}>{i + 1}</span>
+          <span className="label">{label}</span>
+        </li>
+      ))}
+    </ol>
+  );
+
+  const keysBody = (
+    <div className="app-setup__body">
+      <LlmSection
+        settings={settings}
+        update={update}
+        onVerify={setLlmVerify}
+        hideAccount={accountListed}
+        hideModelHint
+      />
+      {hint && (
+        <p id="setup-next-hint" className="hd-muted body-s" data-testid="setup-next-hint">
+          {hint}
+        </p>
+      )}
+      {saveAlert}
+      <div className="app-setup__buttons">
+        {back !== null && (
+          <button className="hd-btn hd-btn--link" data-testid="setup-back-welcome" onClick={backToWelcome}>
+            Back
+          </button>
+        )}
+        <button
+          className="hd-btn hd-btn--primary"
+          data-testid="setup-next"
+          disabled={!canAdvance(1, answers)}
+          aria-describedby={hint ? 'setup-next-hint' : undefined}
+          onClick={() => go(2)}
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  );
+
+  // Without the account the first screen is the welcome page too, with the answers key's fields where the account buttons would be.
+  if (step === 1 && !accountListed) {
+    return (
+      <div className="home-empty" data-testid="setup">
+        <div className="home-empty__text">
+          <h1 className="display-l" tabIndex={-1} data-view-heading>
+            {WELCOME.heading}
+          </h1>
+          <p className="body hd-muted">{WELCOME.lead}</p>
+          {stepList}
+          {keysBody}
+        </div>
+        <Strip />
+      </div>
+    );
+  }
+
   return (
     <section className="app-setup" data-testid="setup">
       <h1 className="display-m" tabIndex={-1} data-view-heading>
@@ -107,42 +171,9 @@ export function Setup({
       </h1>
       <p className="lead hd-muted">{KEYS_INTRO.lead}</p>
 
-      <ol className="app-steps">
-        {(['Answers', 'Transcription'] as const).map((label, i) => (
-          <li key={label} className="app-steps__item" aria-current={i + 1 === step ? 'step' : undefined}>
-            <span className={`app-steps__num ${i + 1 === step ? 'app-steps__num--current' : ''}`}>{i + 1}</span>
-            <span className="label">{label}</span>
-          </li>
-        ))}
-      </ol>
+      {stepList}
 
-      {step === 1 && (
-        <div className="app-setup__body">
-          <LlmSection settings={settings} update={update} onVerify={setLlmVerify} hideAccount={accountListed} />
-          {hint && (
-            <p id="setup-next-hint" className="hd-muted body-s" data-testid="setup-next-hint">
-              {hint}
-            </p>
-          )}
-          {saveAlert}
-          <div className="app-setup__buttons">
-            {back !== null && (
-              <button className="hd-btn hd-btn--link" data-testid="setup-back-welcome" onClick={backToWelcome}>
-                Back
-              </button>
-            )}
-            <button
-              className="hd-btn hd-btn--primary"
-              data-testid="setup-next"
-              disabled={!canAdvance(1, answers)}
-              aria-describedby={hint ? 'setup-next-hint' : undefined}
-              onClick={() => go(2)}
-            >
-              Next
-            </button>
-          </div>
-        </div>
-      )}
+      {step === 1 && keysBody}
 
       {step === 2 && (
         <div className="app-setup__body">

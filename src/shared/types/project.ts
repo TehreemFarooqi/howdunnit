@@ -98,7 +98,7 @@ export interface PrepareDisclosure {
   estimate: { lead: string; items: string[]; note: string };
   /** Hash of the provider, the model that writes the project notes and the endpoint, made in main. The sheet sends it back with the agreement. It holds no key. */
   fingerprint: string;
-  pricing: 'known' | 'free' | 'unknown';
+  pricing: 'known' | 'free' | 'unknown' | 'included';
   hasConsent: boolean;
   /** Why "Prepare project" cannot run now (no key, no model, indexing, meeting); null when it can. */
   blocked: string | null;

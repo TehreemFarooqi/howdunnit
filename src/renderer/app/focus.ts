@@ -32,9 +32,9 @@ export function afterStopChange(
   return hadFocus && previous !== null && next === null ? 'heading' : 'none';
 }
 
-/** A change of view moves focus to the new view's top heading; the first load does not, and a request that brings its own target keeps it. */
+/** The first load and a change of view move focus to the view's top heading; a request that brings its own target keeps it. */
 export function afterViewChange(previous: AppView | null, next: AppView, ownTarget: boolean): 'heading' | 'none' {
-  if (previous === null || previous === next || ownTarget) return 'none';
+  if (previous === next || ownTarget) return 'none';
   return 'heading';
 }
 

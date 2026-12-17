@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { answerDestination } from '../../../../src/main/services/llm/destination';
-import { ACCOUNT_BILLER, ACCOUNT_SERVER, ACCOUNT_UPSTREAM } from '../../../../src/main/services/project/consent-text';
+import { ACCOUNT_SERVER, ACCOUNT_UPSTREAM } from '../../../../src/main/services/project/consent-text';
 import { ollamaSpec } from '../../../../src/shared/provider-specs/ollama';
 import {
   AGREEMENT_TTL_MS,
@@ -267,11 +267,11 @@ describe('the agreement note', () => {
 
 describe('account mode on the meeting sheet', () => {
   const text = (rows: { label: string; text: string }[]): string => rows.map((r) => `${r.label}\n${r.text}`).join('\n');
-  it("names Howdunnit's server, Anthropic and who is billed only when the account is the answers provider", () => {
+  it("names Howdunnit's server and Anthropic, and no billing, only when the account is the answers provider", () => {
     const account = meetingDisclosure({ ...base, providerName: 'Howdunnit account', billedByHowdunnit: true }).map;
     expect(text(account)).toContain(ACCOUNT_SERVER);
     expect(text(account)).toContain(ACCOUNT_UPSTREAM);
-    expect(text(account)).toMatch(new RegExp(`${ACCOUNT_BILLER} is billed`));
+    expect(text(account)).not.toMatch(/plan|billed/i);
     expect(text(account)).not.toContain('Howdunnit account');
     for (const o of [base, { ...base, providerName: 'OpenAI' }, { ...base, answersHost: 'box.test:1234' }]) {
       const t = text(meetingDisclosure(o).map);

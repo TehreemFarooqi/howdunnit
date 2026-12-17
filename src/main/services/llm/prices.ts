@@ -5,7 +5,7 @@
 // Anthropic's published prompt-caching multipliers on the base input price: a 5-minute cache write 1.25x, a 1-hour cache write 2x, a cache
 // read 0.1x (platform documentation, prompt caching, "pricing").
 
-import { specOf } from '../../../shared/providers';
+import { isAccountProviderId, specOf } from '../../../shared/providers';
 import type { Usage } from '../../../shared/types';
 
 interface Price {
@@ -61,10 +61,12 @@ export function estimateCost(
   );
 }
 
-export type Pricing = 'known' | 'free' | 'unknown';
+/** `included`: the Howdunnit account, which the person does not pay per call, so no dollar figure is made or shown for it. */
+export type Pricing = 'known' | 'free' | 'unknown' | 'included';
 
 /** Whether a dollar estimate is meaningful: local Ollama is free, a custom endpoint is unknown. */
 export function pricingOf(provider: string, model: string): Pricing {
+  if (isAccountProviderId(provider)) return 'included';
   const spec = specOf(provider);
   if (spec?.kind === 'address') return spec.pricing;
   return Object.hasOwn(PRICES, model) ? 'known' : 'unknown';

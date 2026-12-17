@@ -25,6 +25,12 @@ export function keysModePatch(storedProvider: string): { llm: { provider: string
 /** What closing the welcome page's sign-in panel leaves: no panel, and nothing remembered of the account it read. */
 export const PANEL_CLOSED = { intent: undefined, account: 'signed-out' } as const;
 
+/** The first screen of both builds: the heading, and the one-sentence lead under it. */
+export const WELCOME = {
+  heading: 'You dunnit. Now for the how.',
+  lead: 'Answers about your project, in your meetings. Your code is read on this PC; only redacted parts are sent.',
+} as const;
+
 /** The heading and lead of the own-key steps. */
 export const KEYS_INTRO = {
   heading: "One key and you're in.",

@@ -50,7 +50,7 @@ export const ACCOUNT_BILLER = 'Howdunnit';
 export const ACCOUNT_UPSTREAM = 'Anthropic';
 export const ACCOUNT_SERVER = "Howdunnit's server";
 
-/** True when the Howdunnit account is the provider: the data goes through Howdunnit's server and Howdunnit is billed. Decided by the provider id, never by a sentence. */
+/** True when the Howdunnit account is the provider: the data goes through Howdunnit's server and no per-call cost is shown to the person. Decided by the provider id, never by a sentence. */
 export const billedByOf = (providerId: string): boolean => isAccountProviderId(providerId);
 
 /** A project name safe to show on one line: control characters become spaces, at most 80 characters. */
@@ -135,8 +135,7 @@ function apiName(providerName: string): string {
  * The card shows the spend as the build runs, from the tokens each call used (`prices.ts`).
  */
 function costItem(i: DisclosureInfo): string {
-  if (billedByOf(i.providerId))
-    return `Cost: billed by ${ACCOUNT_BILLER}, against your plan. It grows with the number of features in the project, and the card shows the spend as the build runs`;
+  if (billedByOf(i.providerId)) return `Cost: included in your ${ACCOUNT_BILLER} account.`;
   const other = otherMachine(i);
   if (other) return `Cost: none tracked, the model runs at ${other}, which is not this PC`;
   if (i.pricing === 'free') return 'Cost: none, the model runs on this PC';
@@ -159,7 +158,7 @@ function estimate(i: DisclosureInfo): Estimate {
     return {
       lead: 'What preparing takes:',
       items: [costItem(i), timeItem(i)],
-      note: `A build runs until it is done or you press Stop. ${ACCOUNT_BILLER} counts what it uses against your plan.`,
+      note: 'A build runs until it is done or you press Stop.',
     };
   return {
     lead: 'What preparing takes:',

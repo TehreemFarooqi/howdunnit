@@ -12,6 +12,7 @@ import { afterViewChange, focusViewHeading } from './focus';
 import { useSettings } from './useSettings';
 import { useProjects } from './home/useProjects';
 import { useAccountView } from './account/useAccountView';
+import { homeBody } from './account/account-view';
 import { keysModePatch } from './setup/setup-steps';
 import {
   askPresence,
@@ -113,6 +114,10 @@ export function App(): React.JSX.Element {
   }
   if (!settings || view === null) return <div className="shell" />;
 
+  // On the welcome page (first run, or Home signed out with nothing to list) the logo leads nowhere, so it is not a control.
+  const welcomeShown =
+    view === 'setup' ||
+    (view === 'home' && projects.loaded && homeBody(projects.projects.length, account) === 'welcome');
   const ask = askPresence(askShown, view);
   if (ask.shown && !askShown) setAskShown(true);
   return (
@@ -122,6 +127,7 @@ export function App(): React.JSX.Element {
         onHome={() => dispatch({ type: 'go', view: 'home' })}
         onToggleSettings={() => dispatch({ type: 'toggle-settings' })}
         inert={sheetOpen}
+        homeAction={!welcomeShown}
       />
       <div className="shell__view">
         {view === 'setup' && (

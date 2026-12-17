@@ -54,8 +54,9 @@ describe('where focus goes when the prepare sheet closes', () => {
 });
 
 describe('where focus goes on a change of view', () => {
-  it('moves to the new heading on a change, not on first load, not when nothing changed', () => {
-    expect(afterViewChange(null, 'home', false)).toBe('none');
+  it('moves to the heading on first load and on a change, not when nothing changed', () => {
+    expect(afterViewChange(null, 'home', false)).toBe('heading');
+    expect(afterViewChange(null, 'setup', false)).toBe('heading');
     expect(afterViewChange('home', 'home', false)).toBe('none');
     expect(afterViewChange('home', 'ask', false)).toBe('heading');
     expect(afterViewChange('ask', 'settings', false)).toBe('heading');
@@ -65,6 +66,7 @@ describe('where focus goes on a change of view', () => {
   });
   it('a request that carries its own target keeps it', () => {
     expect(afterViewChange('home', 'settings', true)).toBe('none');
+    expect(afterViewChange(null, 'settings', true)).toBe('none');
   });
 });
 

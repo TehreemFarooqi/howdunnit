@@ -70,6 +70,7 @@ export function LlmSection({
   grouped,
   providerNotice,
   hideAccount,
+  hideModelHint,
 }: SettingsProps & {
   /** Called with each test result, and with null when a change makes the last result stale. */
   onVerify?: (r: VerifyResult | null) => void;
@@ -79,6 +80,8 @@ export function LlmSection({
   providerNotice?: boolean;
   /** First-run setup with own keys: the account is not offered in the provider list and its panel is never drawn. */
   hideAccount?: boolean;
+  /** First-run setup says it once, under Next, so the line under the field is left out. */
+  hideModelHint?: boolean;
 }): React.JSX.Element {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [keyStatus, setKeyStatus] = useState<Record<string, boolean>>({});
@@ -265,7 +268,7 @@ export function LlmSection({
                 <Icon name="refresh" title="Reload models" />
               </button>
             </div>
-            {modelHint(settings.llm.model) && (
+            {!hideModelHint && modelHint(settings.llm.model) && (
               <div className="hint" data-testid="llm-model-needed">
                 {modelHint(settings.llm.model)}
               </div>

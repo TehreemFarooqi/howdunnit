@@ -23,6 +23,20 @@ describe('the app header', () => {
     expect(settingsButton(render('home'))).toContain('data-testid="open-settings"');
   });
 
+  it('is not a control on the welcome page: the logo shows, but nothing in the header goes home', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(Header, {
+        view: 'home',
+        onHome: () => undefined,
+        onToggleSettings: () => undefined,
+        homeAction: false,
+      }),
+    );
+    expect(html).not.toContain('data-testid="go-home"');
+    expect(html).not.toContain('<button class="app-header__home');
+    expect(html).toContain('data-testid="header-logo"');
+  });
+
   it('has no settings button during setup', () => {
     expect(render('setup')).not.toContain('open-settings');
   });

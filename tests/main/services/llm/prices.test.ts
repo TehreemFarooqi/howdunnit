@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { estimateCost } from '../../../../src/main/services/llm/prices';
+import { estimateCost, makeUsage, pricingOf } from '../../../../src/main/services/llm/prices';
 
 describe('estimateCost', () => {
   // Rows from docs/experiments.md (Haiku 5.5, 25K cached context), as billed.
@@ -50,5 +50,14 @@ describe('the price table (official pages read 2026-11-24)', () => {
     expect(estimateCost(model, M, 0, M), model).toBeCloseTo(cached, 6);
     expect(estimateCost(model, 0, M), model).toBeCloseTo(output, 6);
     if (write !== null) expect(estimateCost(model, M, 0, 0, M), model).toBeCloseTo(write, 6);
+  });
+});
+
+describe('the Howdunnit account', () => {
+  it('has no price and no dollar figure: the person does not pay per call', () => {
+    expect(pricingOf('howdunnit', 'claude-sonnet-5-5')).toBe('included');
+    expect(pricingOf('anthropic', 'claude-sonnet-5-5')).toBe('known');
+    const usage = makeUsage('howdunnit', 'claude-sonnet-5-5', { inputTokens: 1000, outputTokens: 100 });
+    expect(usage.estimatedCost).toBeNull();
   });
 });

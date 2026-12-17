@@ -4,7 +4,7 @@ import { afterSetupMove } from '../focus';
 import { Strip } from '../home/EmptyHome';
 import { AccountPanel } from '../settings/AccountPanel';
 import { setupAccountStatus, type SetupAccountStatus } from '../settings/account-flow';
-import { PANEL_CLOSED, finishesSetup } from '../setup/setup-steps';
+import { PANEL_CLOSED, WELCOME, finishesSetup } from '../setup/setup-steps';
 import { ACCOUNT_BANNERS } from './account-view';
 
 /** Focuses the first control inside `root` once it is drawn (the panel reads the account first), trying again for a short while. */
@@ -94,13 +94,9 @@ export function Welcome({
     <div className="home-empty" data-testid={testId}>
       <div className="home-empty__text">
         <h1 className="display-l" tabIndex={-1} data-view-heading>
-          You dunnit. Now for the how.
+          {WELCOME.heading}
         </h1>
-        <p className="body hd-muted">
-          Sign in and Howdunnit reads your project&apos;s code and its Claude Code and Cursor history, writes project
-          notes, and answers questions about the project in your meetings. Your code is read on this PC; redacted parts
-          go through Howdunnit&apos;s server to Anthropic.
-        </p>
+        <p className="body hd-muted">{WELCOME.lead}</p>
         {intent === undefined ? (
           <>
             <div className="app-setup__welcome">

@@ -111,9 +111,13 @@ input.hd-field:disabled {
   color: var(--ink);
   cursor: pointer;
 }
-.app-header__home:focus-visible {
+.app-header__home--static {
+  cursor: default;
+}
+/* Inside the control, so the ring is not cut by the window's top edge. */
+.app-header button:focus-visible {
   outline: var(--stroke-crop) solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .shell__view:has(> .app-setup) {

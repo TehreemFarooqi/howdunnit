@@ -9,18 +9,27 @@ export function Header({
   onHome,
   onToggleSettings,
   inert = false,
+  homeAction = true,
 }: {
   view: AppView;
   onHome: () => void;
   onToggleSettings: () => void;
   /** The prepare sheet is open: nothing in the header can be reached until it closes. */
   inert?: boolean;
+  /** False on the welcome page, where going home leads nowhere: the logo is then only the mark, not a control. */
+  homeAction?: boolean;
 }): React.JSX.Element {
   return (
     <header className="app-header" inert={inert}>
-      <button type="button" className="app-header__home" data-testid="go-home" onClick={onHome}>
-        <Logo wordmark />
-      </button>
+      {homeAction ? (
+        <button type="button" className="app-header__home" data-testid="go-home" onClick={onHome}>
+          <Logo wordmark />
+        </button>
+      ) : (
+        <span className="app-header__home app-header__home--static" data-testid="header-logo">
+          <Logo wordmark />
+        </span>
+      )}
       {view !== 'setup' && (
         <button
           type="button"

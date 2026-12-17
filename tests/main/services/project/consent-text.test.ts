@@ -299,9 +299,13 @@ describe('account mode: where the data goes and who is billed', () => {
     return [...d.summary, ...d.lines].join('\n');
   };
 
-  it('the cost line names Howdunnit as the biller, whatever the provider is called', () => {
-    expect(disclosure(account).estimate.items[0]).toContain(ACCOUNT_BILLER);
-    expect(disclosure({ ...account, providerName: 'Account' }).estimate.items[0]).toContain(ACCOUNT_BILLER);
+  it('the cost line says the cost is included in the account, with no plan or dollar wording, whatever the provider is called', () => {
+    for (const a of [account, { ...account, providerName: 'Account' }]) {
+      const d = disclosure(a);
+      expect(d.estimate.items[0]).toContain(ACCOUNT_BILLER);
+      expect(d.estimate.items[0]).toMatch(/included/i);
+      expect([d.estimate.items[0], d.estimate.note].join(' ')).not.toMatch(/plan|\$|bill/i);
+    }
     for (const o of others) expect(disclosure(o).estimate.items[0]).not.toContain(ACCOUNT_BILLER);
   });
   it("the summary, the lines and the estimate note name Howdunnit's server and Anthropic, and no provider bill", () => {
