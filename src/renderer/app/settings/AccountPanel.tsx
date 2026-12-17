@@ -398,7 +398,7 @@ export function AccountPanel({
   useEffect(() => {
     if (!available || !autoUse) return;
     const s = setupAccountStatus(status);
-    if (s !== 'active') {
+    if (s !== 'active' && s !== 'pending') {
       triedUse.current = false;
       return;
     }

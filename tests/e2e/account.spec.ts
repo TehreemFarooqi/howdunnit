@@ -213,6 +213,37 @@ test.describe('Howdunnit account', () => {
     }
   });
 
+  test('Store flavour: a pending account also lands home with answers on the account', async () => {
+    test.setTimeout(120_000);
+    const server: FakeAccountServer = await startFakeAccountServer('person@example.test', 'pending');
+    const base = tempDir('howdunnit-account-pending-');
+    let app: ElectronApplication | undefined;
+    try {
+      const userData = join(base, 'userData');
+      mkdirSync(userData, { recursive: true });
+      app = await launchApp(
+        userData,
+        { HOWDUNNIT_E2E: '1', HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture', HOWDUNNIT_SERVER_URL: server.url },
+        storeMain,
+      );
+      const main = await mainPage(app);
+      await main.getByTestId('welcome-create').click();
+      const [url] = await openedPages(app, 1);
+      await main.getByLabel('Paste code').fill(server.mintCode(url!.searchParams.get('challenge')!));
+      await main.getByRole('button', { name: 'Use code' }).click();
+      await expect(main.getByTestId('home-empty')).toBeVisible({ timeout: 30_000 });
+      await expect(main.getByTestId('connect-project')).toBeVisible();
+      await expect(main.getByRole('dialog')).toHaveCount(0);
+      await expect(main.getByText('not open yet')).toHaveCount(0);
+      const settings = await main.evaluate(() => window.howdunnit.settingsGet());
+      expect(settings.setupDone).toBe(true);
+      expect(settings.llm.provider).toBe('howdunnit');
+    } finally {
+      await Promise.allSettled([server.close(), app?.close()]);
+      removeTempDir(base);
+    }
+  });
+
   test('Store flavour: "Use your own API keys" leads to the provider list without the account and a key field', async () => {
     test.setTimeout(120_000);
     const server: FakeAccountServer = await startFakeAccountServer();

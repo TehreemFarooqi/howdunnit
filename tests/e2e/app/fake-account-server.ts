@@ -117,7 +117,10 @@ function firstDocumentTitle(body: string): string {
   return '';
 }
 
-export async function startFakeAccountServer(email = 'person@example.test'): Promise<FakeAccountServer> {
+export async function startFakeAccountServer(
+  email = 'person@example.test',
+  accountStatus: 'active' | 'pending' = 'active',
+): Promise<FakeAccountServer> {
   const token = `fake-session-${randomBytes(12).toString('hex')}`;
   const codes = new Map<string, string>(); // code -> challenge
   const requests: RecordedRequest[] = [];
@@ -165,7 +168,7 @@ export async function startFakeAccountServer(email = 'person@example.test'): Pro
       }
       if (req.method === 'GET' && url.pathname === '/app/account') {
         if (!authed) return send(res, 401, { error: 'unauthorized' });
-        send(res, 200, { email, status: 'active', allowanceUsedMicros: 0, allowanceMicros: 5_000_000 });
+        send(res, 200, { email, status: accountStatus, allowanceUsedMicros: 0, allowanceMicros: 5_000_000 });
         return;
       }
       if (req.method === 'POST' && url.pathname === '/app/sign-out') {

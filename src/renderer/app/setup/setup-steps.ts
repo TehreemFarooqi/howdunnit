@@ -28,18 +28,16 @@ export const KEYS_INTRO = {
   lead: 'Your code is read on this PC. Redacted parts go to the AI provider you choose, when you prepare a project and with each question.',
 } as const;
 
-/** Whether setup should use the account for answers now: active, not in use yet, and not tried since arriving at active. */
+/** Whether setup should use the account for answers now: active or pending (a new account), not in use yet, and not tried since arriving at that state. */
 export function autoUseNow(s: { status: SetupAccountStatus; inUse: boolean; tried: boolean }): boolean {
-  return s.status === 'active' && !s.inUse && !s.tried;
+  return (s.status === 'active' || s.status === 'pending') && !s.inUse && !s.tried;
 }
 
 /**
- * Whether the account on the welcome page ends setup: a pending account at once (it has no answers to switch yet), an active one once
- * answers use it. A stopped, unavailable, unreadable or signed-out account keeps the person on the page with the panel's own sentences.
+ * Whether the account on the welcome page ends setup: an active or pending account once answers use it. A stopped, unavailable, unreadable or signed-out account keeps the person on the page with the panel's own sentences.
  */
 export function finishesSetup(s: { status: SetupAccountStatus; inUse: boolean }): boolean {
-  if (s.status === 'pending') return true;
-  return s.status === 'active' && s.inUse;
+  return (s.status === 'active' || s.status === 'pending') && s.inUse;
 }
 
 interface AdvanceState {
