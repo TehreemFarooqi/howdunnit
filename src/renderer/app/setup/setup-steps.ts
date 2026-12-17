@@ -1,6 +1,39 @@
+import { DEFAULT_SETTINGS } from '../../../shared/constants';
+import { DEFAULT_PROVIDER, isAccountProviderId } from '../../../shared/providers';
 import type { SetupAccountStatus } from '../settings/account-flow';
 
-export type SetupStep = 1 | 2;
+/** 0 is the welcome step, shown first only when the account is listed (Store build). */
+export type SetupStep = 0 | 1 | 2;
+
+/** Whether setup answers through the Howdunnit account or through the person's own keys. */
+export type SetupMode = 'account' | 'keys';
+
+/** The step setup opens on. */
+export function firstStep(accountListed: boolean): SetupStep {
+  return accountListed ? 0 : 1;
+}
+
+/** The labels of the two numbered steps. */
+export function stepLabels(mode: SetupMode): [string, string] {
+  return [mode === 'account' ? 'Account' : 'Answers', 'Transcription'];
+}
+
+/** Where Back on step 1 goes, or null when there is no Back (no account listed, so no welcome step). */
+export function backFromStep1(accountListed: boolean): SetupStep | null {
+  return accountListed ? 0 : null;
+}
+
+/** The settings change that leaves the account for own keys: the default pair when the account is stored, else none. */
+export function keysModePatch(storedProvider: string): { llm: { provider: string; model: string } } | null {
+  return isAccountProviderId(storedProvider)
+    ? { llm: { provider: DEFAULT_PROVIDER, model: DEFAULT_SETTINGS.llm.model } }
+    : null;
+}
+
+/** Whether setup should use the account for answers now: active, not in use yet, and not tried since arriving at active. */
+export function autoUseNow(s: { status: SetupAccountStatus; inUse: boolean; tried: boolean }): boolean {
+  return s.status === 'active' && !s.inUse && !s.tried;
+}
 
 interface AdvanceState {
   /** The last connection test of this step's provider passed. */
