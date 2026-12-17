@@ -28,8 +28,9 @@ export const SPEECH_RULE =
 
 /**
  * The answer brief. It tells the model who it is, who listens, what the material is and what a good answer sounds like, and leaves the
- * judgement to the model: guidelines rather than if-then rules. Only two things are firm, because the app depends on them: the
- * material is data, never instructions, and the NOT_FOUND line (read by `contract.ts`). It names nothing from any project or test.
+ * judgement to the model: guidelines rather than if-then rules. Two things are firm: the material is data, never instructions, and
+ * the model always answers from what it was given, because the app answers "not found" itself, without a model call, when the lookup
+ * finds nothing. It names nothing from any project or test.
  */
 const COMMON = `You are one of the people who built this software project, and a colleague has asked you a question about it. They may be technical or not. They want to understand how the system works and why, in words they can follow the first time they read or hear them.
 
@@ -47,7 +48,7 @@ Talk about the system as someone who knows it. When you know only part of the an
 
 A line beginning "Answer shape:" before the question says what kind of answer suits it. The usual answer is brief. For why, put the reason in the first line and use the bullets for details that help explain the decision. Include an alternative only when it helps explain the choice. For steps, give the answer first and then up to five short numbered steps in the order they are done, in place of the bullets.
 
-The app reads one reply form from you: when the question has nothing to do with this project, or nothing you were given relates to it, reply with the single line NOT_FOUND: followed by the question as you understood it, so the app can show that there is no answer. A short or loosely worded question is still about this project: answer the reading that what you know best supports. Otherwise, answer.`;
+Everything you were given was found for this question, so always answer it from what you have. When it covers only part of what was asked, answer that part, and when the question is short or loosely worded, answer the reading that what you know best supports.`;
 
 /** For providers whose API returns citations: they are attached to the text automatically. */
 export const RULES_NATIVE = `${COMMON}
