@@ -116,6 +116,10 @@ describe('the account channels: who may call and with what', () => {
     const bad: [string, unknown[]][] = [
       [IPC.accountStatus, ['x']],
       [IPC.accountSignIn, ['x']],
+      [IPC.accountSignIn, [{ intent: 'x' }]],
+      [IPC.accountSignIn, [{ intent: 'sign-up', extra: 1 }]],
+      [IPC.accountSignIn, [{}]],
+      [IPC.accountSignIn, [{ intent: 'sign-up' }, 'x']],
       [IPC.accountSignOut, [1]],
       [IPC.accountHostedProjects, ['x']],
       [IPC.accountPasteCode, []],
@@ -143,7 +147,11 @@ describe('the account channels: who may call and with what', () => {
     await registerReal([]);
     expect(await invoke(IPC.accountStatus, event(MAIN))).toEqual({ signedIn: false });
     await invoke(IPC.accountSignIn, event(MAIN));
-    expect(svc.startSignIn).toHaveBeenCalledOnce();
+    expect(svc.startSignIn).toHaveBeenLastCalledWith(undefined);
+    await invoke(IPC.accountSignIn, event(MAIN), { intent: 'sign-up' });
+    expect(svc.startSignIn).toHaveBeenLastCalledWith('sign-up');
+    await invoke(IPC.accountSignIn, event(MAIN), { intent: 'sign-in' });
+    expect(svc.startSignIn).toHaveBeenLastCalledWith('sign-in');
     expect(await invoke(IPC.accountPasteCode, event(MAIN), 'abc')).toEqual({ ok: true });
     expect(svc.acceptPastedCode).toHaveBeenCalledWith('abc');
     await invoke(IPC.accountSignOut, event(MAIN));

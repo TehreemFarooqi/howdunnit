@@ -50,6 +50,17 @@ describe('account sign-in', () => {
     expect(u.searchParams.get('state')).toMatch(/^[A-Za-z0-9_-]{22}$/);
   });
 
+  it('asks the page to read as sign-up only when told to', async () => {
+    const t = setup();
+    await t.svc.startSignIn('sign-up');
+    await t.svc.startSignIn('sign-in');
+    await t.svc.startSignIn();
+    expect(new URL(t.opened[0]).searchParams.get('mode')).toBe('sign-up');
+    expect(new URL(t.opened[1]).searchParams.has('mode')).toBe(false);
+    expect(new URL(t.opened[2]).searchParams.has('mode')).toBe(false);
+    expect(new URL(t.opened[0]).searchParams.get('challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
   it('redeems a matching link once, with the verifier, and stores the token', async () => {
     const t = setup();
     await t.svc.startSignIn();

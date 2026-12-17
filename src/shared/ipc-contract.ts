@@ -118,7 +118,8 @@ export const INVOKE_ARGS = {
   [IPC.audioTestReport]: z.tuple([audioTestReportSchema]),
   // The Howdunnit account. Registered only in the Store build. Main window only; the four that change state are refused while a meeting runs (T26).
   [IPC.accountStatus]: z.tuple([]),
-  [IPC.accountSignIn]: z.tuple([]),
+  // An optional intent: 'sign-up' asks the server's sign-in page to open on its create-account side.
+  [IPC.accountSignIn]: z.union([z.tuple([]), z.tuple([z.object({ intent: z.enum(['sign-up', 'sign-in']) }).strict()])]),
   [IPC.accountPasteCode]: z.tuple([z.string().max(200)]),
   [IPC.accountSignOut]: z.tuple([]),
   // The project ids the confirmation listed, never anything else. Main compares them with the prepared projects as they are now.

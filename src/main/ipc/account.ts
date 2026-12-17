@@ -36,9 +36,9 @@ export function registerAccountIpc(d: AccountIpcDeps): void {
     if (d.meetingActive()) throw new UserFacingError(MEETING_RUNNING);
   };
   handle(IPC.accountStatus, INVOKE_ARGS[IPC.accountStatus], () => d.service.status());
-  handle(IPC.accountSignIn, INVOKE_ARGS[IPC.accountSignIn], async () => {
+  handle(IPC.accountSignIn, INVOKE_ARGS[IPC.accountSignIn], async (_e, ...args) => {
     notDuringMeeting();
-    await d.service.startSignIn();
+    await d.service.startSignIn(args[0]?.intent);
   });
   handle(IPC.accountPasteCode, INVOKE_ARGS[IPC.accountPasteCode], (_e, text) => {
     notDuringMeeting();

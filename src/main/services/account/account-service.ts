@@ -63,7 +63,7 @@ export class AccountService {
     return this.deps.readToken() !== null;
   }
 
-  async startSignIn(): Promise<void> {
+  async startSignIn(intent?: 'sign-up' | 'sign-in'): Promise<void> {
     const p = await this.serial(async () => {
       this.generation += 1;
       this.pending = newSignIn(this.deps.now());
@@ -72,6 +72,7 @@ export class AccountService {
     const url = new URL('/app/sign-in', this.deps.host());
     url.searchParams.set('challenge', p.challenge);
     url.searchParams.set('state', p.state);
+    if (intent === 'sign-up') url.searchParams.set('mode', 'sign-up');
     await this.deps.openExternal(url.toString());
   }
 
