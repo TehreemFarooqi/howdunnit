@@ -38,6 +38,14 @@ export function afterViewChange(previous: AppView | null, next: AppView, ownTarg
   return 'heading';
 }
 
+/** First-run setup moves between its own screens (welcome, account or keys step 1, step 2): each move, but not the first draw, focuses the heading. */
+export function afterSetupMove(
+  previous: { step: number; mode: string } | null,
+  next: { step: number; mode: string },
+): 'heading' | 'none' {
+  return previous !== null && (previous.step !== next.step || previous.mode !== next.mode) ? 'heading' : 'none';
+}
+
 /** Focus the first view heading that is on screen. A view that is still loading has none yet, so this tries again for a short while. */
 export function focusViewHeading(): void {
   let tries = 0;

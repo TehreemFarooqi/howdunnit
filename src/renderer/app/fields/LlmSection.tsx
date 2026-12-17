@@ -56,6 +56,10 @@ function Group({
   return grouped ? <SettingsGroup title={title}>{children}</SettingsGroup> : <>{children}</>;
 }
 
+/** The providers offered in the list: without the account when first-run setup is on own keys. */
+export const listedProviders = (providers: readonly ProviderInfo[], hideAccount?: boolean): ProviderInfo[] =>
+  providers.filter((p) => !hideAccount || !isAccountProviderId(p.id));
+
 /** Whether the provider's own key and address fields are drawn: not while the account is the provider shown in the list, which needs neither. */
 export const keyFieldsShown = (shownId: string): boolean => !isAccountProviderId(shownId);
 
@@ -184,13 +188,11 @@ export function LlmSection({
               if (id !== llmId) onProvider(e);
             }}
           >
-            {providers
-              .filter((p) => !hideAccount || !isAccountProviderId(p.id))
-              .map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.displayName}
-                </option>
-              ))}
+            {listedProviders(providers, hideAccount).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.displayName}
+              </option>
+            ))}
           </select>
         </div>
 

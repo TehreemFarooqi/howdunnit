@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { ProviderInfo, VerifyResult } from '../../../shared/types';
 import { isAccountProviderId } from '../../../shared/providers';
 import type { SettingsProps } from '../useSettings';
 import { LlmSection } from '../fields/LlmSection';
 import { SttSection } from '../fields/SttSection';
 import { useSttName } from '../fields/use-stt-name';
+import { cleanIpcError } from '../../common/format';
+import { afterSetupMove, focusViewHeading } from '../focus';
 import { AccountPanel, hasAccountProvider } from '../settings/AccountPanel';
 import { setupAccountStatus, type SetupAccountStatus } from '../settings/account-flow';
 import {
@@ -49,18 +51,21 @@ export function Setup({
 }): React.JSX.Element {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [listed, setListed] = useState<boolean | null>(listedProp ?? null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [listTry, setListTry] = useState(0);
   useEffect(() => {
     // The account panel needs the list even when the caller already said whether the account is in it.
+    setListError(null);
     void window.howdunnit.providersList().then(
       (p) => {
         setProviders(p.llm);
         if (listedProp === undefined) setListed(hasAccountProvider(p.llm));
       },
-      () => {
-        if (listedProp === undefined) setListed(false);
+      (err: unknown) => {
+        if (listedProp === undefined) setListError(cleanIpcError(err));
       },
     );
-  }, [listedProp]);
+  }, [listedProp, listTry]);
   const [stepState, setStepState] = useState<SetupStep | undefined>(initialStep);
   const [mode, setMode] = useState<SetupMode>(initialMode);
   const [intent, setIntent] = useState<'sign-up' | 'sign-in' | undefined>(undefined);
@@ -116,7 +121,7 @@ export function Setup({
   const transcription = { verifyOk: !!sttVerify?.ok, modelStored: true };
   const viaAccount =
     step === 1
-      ? inAccountMode || setupViaAccount(account, settings.llm.provider)
+      ? inAccountMode || (!accountListed && setupViaAccount(account, settings.llm.provider))
       : isAccountProviderId(settings.llm.provider);
   const hint = nextHint(answers);
   const doneHint = finishHint(transcription);
@@ -126,7 +131,36 @@ export function Setup({
     </p>
   ) : null;
 
-  if (step === null) return <section className="app-setup" data-testid="setup" />;
+  const moved = useRef<{ step: number; mode: string } | null>(null);
+  useEffect(() => {
+    if (step === null) return;
+    const here = { step, mode };
+    if (afterSetupMove(moved.current, here) === 'heading') focusViewHeading();
+    moved.current = here;
+  }, [step, mode]);
+
+  if (step === null) {
+    return (
+      <section className="app-setup" data-testid="setup">
+        {listError && (
+          <>
+            <p className="hd-error body-s" role="alert" data-testid="setup-list-error">
+              {listError}
+            </p>
+            <div>
+              <button
+                className="hd-btn hd-btn--secondary"
+                data-testid="setup-list-retry"
+                onClick={() => setListTry((n) => n + 1)}
+              >
+                Try again
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+    );
+  }
 
   if (step === 0) {
     return (

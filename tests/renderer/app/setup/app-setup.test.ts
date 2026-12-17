@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { SetupAccountStatus } from '../../../../src/renderer/app/settings/account-flow';
 import { KeyField } from '../../../../src/renderer/app/fields/KeyField';
 import { Setup, setupViaAccount } from '../../../../src/renderer/app/setup/Setup';
-import { LlmSection, VerifyResultView } from '../../../../src/renderer/app/fields/LlmSection';
+import { LlmSection, listedProviders, VerifyResultView } from '../../../../src/renderer/app/fields/LlmSection';
 import { SttSection } from '../../../../src/renderer/app/fields/SttSection';
 import {
   canAdvance,
@@ -284,6 +284,15 @@ describe('the welcome screen (Store build)', () => {
     expect(html).toContain('data-testid="setup-back-welcome"');
   });
 
+  it('keys mode step 1 reads as own keys even while the stored provider is still the account', () => {
+    const html = storeSetup({
+      initialStep: 1,
+      initialMode: 'keys',
+      settings: { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm, provider: 'howdunnit' } },
+    });
+    expect(heading(html)).toBe(heading(storeSetup({ initialStep: 1, initialMode: 'keys' })));
+  });
+
   it('account step 1 has no provider select, offers own keys instead and Back, and waits on the account', () => {
     const html = storeSetup({ initialStep: 1, initialMode: 'account' });
     expect(html).not.toContain('data-testid="llm-provider"');
@@ -291,6 +300,18 @@ describe('the welcome screen (Store build)', () => {
     expect(html).toContain('data-testid="setup-back-welcome"');
     expect(buttonTag(html, 'setup-next')).toMatch(/disabled/);
     expect(html).toContain('id="setup-next-hint"');
+  });
+});
+
+describe('the own-keys provider list', () => {
+  const list = [
+    { id: 'anthropic', displayName: 'Anthropic', needsApiKey: true },
+    { id: 'howdunnit', displayName: 'Howdunnit account', needsApiKey: false },
+  ] as unknown as Parameters<typeof listedProviders>[0];
+  it('leaves the account out when hidden and keeps it otherwise', () => {
+    expect(listedProviders(list, true).map((p) => p.id)).toEqual(['anthropic']);
+    expect(listedProviders(list, false).map((p) => p.id)).toEqual(['anthropic', 'howdunnit']);
+    expect(listedProviders(list, undefined)).toHaveLength(2);
   });
 });
 

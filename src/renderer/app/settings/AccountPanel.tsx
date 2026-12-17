@@ -462,7 +462,7 @@ export function AccountPanel({
         busy={busy}
         actionError={actionError}
         signInStarted={progress === 'waiting'}
-        onSignIn={() => void signIn()}
+        onSignIn={() => void signIn(startIntent)}
         layout={layout}
         onUseCode={() => void useCode()}
         onSignOut={() =>
