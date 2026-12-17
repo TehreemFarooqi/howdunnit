@@ -30,7 +30,13 @@ const home = (account: AccountView, projects = [p]): string =>
   );
 
 const buttonNames = (html: string): string[] =>
-  [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1].replace(/<[^>]*>/g, '').trim());
+  [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) =>
+    // The text nodes inside the button, joined: what a person reads as its name.
+    [...`>${m[1]}<`.matchAll(/>([^<]*)</g)]
+      .map((t) => t[1])
+      .join('')
+      .trim(),
+  );
 const tagOf = (html: string, testId: string): string =>
   new RegExp(`<button\\b[^>]*data-testid="${testId}"[^>]*>`).exec(html)?.[0] ?? '';
 const blockOf = (html: string): string | undefined => /data-block="([^"]*)"/.exec(html)?.[1];
