@@ -87,7 +87,9 @@ test.describe('Howdunnit account', () => {
         await expect(main.getByTestId('settings-view')).toBeVisible();
         await main.getByTestId('llm-provider').selectOption({ label: 'Howdunnit account' });
         await expect(main.getByRole('button', { name: 'Sign in' })).toBeVisible();
+        await expect(main.getByLabel('Paste code')).toHaveCount(0); // the field is for a sign-in that waits
         await main.getByRole('button', { name: 'Sign in' }).click();
+        await expect(main.getByRole('button', { name: 'Open the sign-in page again' })).toBeFocused();
         const url = await openedSignIn(running);
         expect(`${url.origin}${url.pathname}`).toBe(`${server.url}/app/sign-in`);
         expect([...url.searchParams.keys()].sort()).toEqual(['challenge', 'state']);
@@ -98,6 +100,7 @@ test.describe('Howdunnit account', () => {
         await main.getByLabel('Paste code').fill(server.mintCode(challenge));
         await main.getByRole('button', { name: 'Use code' }).click();
         await expect(main.getByText(server.email)).toBeVisible({ timeout: 30_000 });
+        await expect(main.getByRole('button', { name: 'Sign out' })).toBeFocused();
         await expect
           .poll(() => main.evaluate(() => window.howdunnit.accountStatus()))
           .toMatchObject({ signedIn: true, status: 'active', email: server.email });
@@ -255,6 +258,104 @@ test.describe('Howdunnit account', () => {
     }
   });
 
+  test('Store flavour: a refused code ends the sign-in in plain view and Create account starts a new one', async () => {
+    test.setTimeout(180_000);
+    const server: FakeAccountServer = await startFakeAccountServer();
+    const base = tempDir('howdunnit-account-refused-');
+    let app: ElectronApplication | undefined;
+    try {
+      const userData = join(base, 'userData');
+      mkdirSync(userData, { recursive: true });
+      app = await launchApp(
+        userData,
+        { HOWDUNNIT_E2E: '1', HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture', HOWDUNNIT_SERVER_URL: server.url },
+        storeMain,
+      );
+      const running: ElectronApplication = app;
+      const main = await mainPage(running);
+      await main.getByTestId('welcome-create').click();
+      await openedPages(running, 1);
+      await expect(main.getByRole('button', { name: 'Open the sign-in page again' })).toBeFocused();
+      await expect(main.getByText('Finish signing in in your browser.')).toBeVisible();
+
+      await test.step('a refused code: no waiting line, no Paste code, Create account is back and has focus', async () => {
+        await main.getByLabel('Paste code').fill('0123456789abcdef0123456789abcdef');
+        await main.getByRole('button', { name: 'Use code' }).click();
+        const create = main.getByRole('button', { name: 'Create account' });
+        await expect(create).toBeVisible({ timeout: 30_000 });
+        await expect(create).toBeFocused();
+        await expect(main.getByRole('alert')).toContainText('Create account again');
+        await expect(main.getByText('Finish signing in in your browser.')).toHaveCount(0);
+        await expect(main.getByLabel('Paste code')).toHaveCount(0);
+        await expect(main.getByRole('button', { name: 'Use code' })).toHaveCount(0);
+        await expect(main.getByTestId('welcome-back')).toBeVisible();
+      });
+
+      await test.step('Create account starts a new sign-in, and its code lands on the empty home', async () => {
+        await main.getByRole('button', { name: 'Create account' }).click();
+        await pasteCodeForPage(running, main, server, 2);
+        await expect(main.getByTestId('home-empty')).toBeVisible({ timeout: 30_000 });
+      });
+    } finally {
+      await Promise.allSettled([server.close(), app?.close()]);
+      removeTempDir(base);
+    }
+  });
+
+  test('Store flavour: first run with a stopped account offers own keys or Sign out; a paused service lands home', async () => {
+    test.setTimeout(180_000);
+    const stoppedServer: FakeAccountServer = await startFakeAccountServer('person@example.test', 'stopped');
+    const base = tempDir('howdunnit-account-stopped-');
+    let app: ElectronApplication | undefined;
+    try {
+      const userData = join(base, 'userData');
+      mkdirSync(userData, { recursive: true });
+      app = await launchApp(
+        userData,
+        { HOWDUNNIT_E2E: '1', HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture', HOWDUNNIT_SERVER_URL: stoppedServer.url },
+        storeMain,
+      );
+      const running: ElectronApplication = app;
+      const main = await mainPage(running);
+      await main.getByTestId('welcome-sign-in').click();
+      await pasteCodeForPage(running, main, stoppedServer, 1);
+      const stopped = main.getByTestId('welcome-stopped');
+      await expect(stopped).toContainText('Your Howdunnit account is stopped.', { timeout: 30_000 });
+      await expect(stopped.getByRole('button', { name: 'Use your own API keys' })).toBeFocused();
+      await expect(main.getByRole('button', { name: 'Use Howdunnit account for answers' })).toHaveCount(0);
+      await stopped.getByRole('button', { name: 'Sign out' }).click();
+      await expect(main.getByTestId('welcome-sign-in')).toBeVisible();
+      expect((await main.evaluate(() => window.howdunnit.accountStatus())).signedIn).toBe(false);
+    } finally {
+      await Promise.allSettled([stoppedServer.close(), app?.close()]);
+      removeTempDir(base);
+    }
+
+    const pausedServer: FakeAccountServer = await startFakeAccountServer();
+    pausedServer.setPaused(true);
+    const base2 = tempDir('howdunnit-account-paused-');
+    let app2: ElectronApplication | undefined;
+    try {
+      const userData = join(base2, 'userData');
+      mkdirSync(userData, { recursive: true });
+      app2 = await launchApp(
+        userData,
+        { HOWDUNNIT_E2E: '1', HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture', HOWDUNNIT_SERVER_URL: pausedServer.url },
+        storeMain,
+      );
+      const running: ElectronApplication = app2;
+      const main = await mainPage(running);
+      await main.getByTestId('welcome-sign-in').click();
+      await pasteCodeForPage(running, main, pausedServer, 1);
+      await expect(main.getByTestId('home-empty')).toBeVisible({ timeout: 30_000 });
+      await expect(main.getByTestId('home-empty').getByTestId('account-banner')).toContainText('paused for now');
+      expect((await main.evaluate(() => window.howdunnit.settingsGet())).setupDone).toBe(true);
+    } finally {
+      await Promise.allSettled([pausedServer.close(), app2?.close()]);
+      removeTempDir(base2);
+    }
+  });
+
   /** Pastes the code for the sign-in page the app opened last, once `count` pages have been opened. */
   async function pasteCodeForPage(
     app: ElectronApplication,
@@ -273,7 +374,7 @@ test.describe('Howdunnit account', () => {
     await main.getByTestId('open-settings').click();
     await expect(main.getByTestId('settings-view')).toBeVisible();
     await main.getByRole('button', { name: 'Sign out' }).click();
-    await expect(main.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Sign in' })).toBeFocused();
     await main.getByTestId('go-home').click();
   }
 
