@@ -341,7 +341,7 @@ test.describe('Howdunnit account', () => {
       const running: ElectronApplication = app;
       const main = await mainPage(running);
       await indexFixture(main);
-      const banner = main.getByTestId('account-banner');
+      const banner = main.getByTestId('home').getByTestId('account-banner');
       const start = main.getByTestId('start-meeting').first();
 
       await test.step('sign in through Settings and switch answers to the account', async () => {
