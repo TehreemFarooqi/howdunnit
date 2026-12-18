@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { answerDestination } from '../../../../src/main/services/llm/destination';
-import { ACCOUNT_SERVER, ACCOUNT_UPSTREAM } from '../../../../src/main/services/project/consent-text';
+import { servicesNamedIn } from '../../../helpers/account-wording';
 import { ollamaSpec } from '../../../../src/shared/provider-specs/ollama';
 import {
   AGREEMENT_TTL_MS,
@@ -267,15 +267,14 @@ describe('the agreement note', () => {
 
 describe('account mode on the meeting sheet', () => {
   const text = (rows: { label: string; text: string }[]): string => rows.map((r) => `${r.label}\n${r.text}`).join('\n');
-  it("names Howdunnit's server and Anthropic, and no billing, only when the account is the answers provider", () => {
+  it('says Howdunnit account, and names no service underneath or billing, only when the account is the answers provider', () => {
     const account = meetingDisclosure({ ...base, providerName: 'Howdunnit account', billedByHowdunnit: true }).map;
-    expect(text(account)).toContain(ACCOUNT_SERVER);
-    expect(text(account)).toContain(ACCOUNT_UPSTREAM);
+    expect(text(account)).toContain('Howdunnit account');
+    expect(servicesNamedIn(text(account))).toEqual([]);
     expect(text(account)).not.toMatch(/plan|billed/i);
-    expect(text(account)).not.toContain('Howdunnit account');
     for (const o of [base, { ...base, providerName: 'OpenAI' }, { ...base, answersHost: 'box.test:1234' }]) {
       const t = text(meetingDisclosure(o).map);
-      expect(t).not.toContain(ACCOUNT_SERVER);
+      expect(t).not.toContain('Howdunnit account');
       expect(t).not.toMatch(/billed/i);
     }
   });
@@ -291,11 +290,15 @@ describe('account mode on the meeting sheet', () => {
 });
 
 describe('the speech row through the account', () => {
-  it('says the account server hands out the passes; with own keys it does not', () => {
-    const row = (billedByHowdunnit: boolean) =>
-      meetingDisclosure({ ...base, sttName: 'Deepgram', billedByHowdunnit }).map.find((r) => r.label === 'To Deepgram')!
-        .text;
-    expect(row(true)).toContain(ACCOUNT_SERVER);
-    expect(row(false)).not.toContain(ACCOUNT_SERVER);
+  const rows = (billedByHowdunnit: boolean) =>
+    meetingDisclosure({ ...base, sttName: 'Deepgram', billedByHowdunnit }).map;
+  it('is labelled with the account, names no speech service and has only the audio sentence', () => {
+    const r = rows(true)[0]!;
+    expect(r.label).toContain('Howdunnit account');
+    expect(servicesNamedIn(`${r.label} ${r.text}`)).toEqual([]);
+    expect(r.text).not.toMatch(/pass|minute/i);
+  });
+  it('with own keys the row is labelled with the speech service', () => {
+    expect(rows(false)[0]!.label).toBe('To Deepgram');
   });
 });

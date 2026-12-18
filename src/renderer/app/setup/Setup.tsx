@@ -152,11 +152,11 @@ export function Setup({
       <p className="body hd-muted">Turns what is said in a meeting into text.</p>
       <SttSection settings={settings} update={update} onVerify={setSttVerify} />
       <p className="body-s hd-muted">
-        In a meeting, everything your PC plays, including other apps and notifications, goes to {sttName} only while the
-        meeting is on and only after you agree. When you ask about what was said, the recent heard turns go with the
-        question to{' '}
-        {isAccountProviderId(settings.llm.provider) ? "Anthropic, through Howdunnit's server" : 'your AI provider'}.
-        Nothing heard is saved.
+        In a meeting, everything your PC plays, including other apps and notifications, goes to{' '}
+        {isAccountProviderId(settings.llm.provider) ? 'your Howdunnit account' : sttName} only while the meeting is on
+        and only after you agree. When you ask about what was said, the recent heard turns go with the question to{' '}
+        {isAccountProviderId(settings.llm.provider) ? 'your Howdunnit account' : 'your AI provider'}. Nothing heard is
+        saved.
       </p>
       {doneHint && (
         <p id="setup-finish-hint" className="hd-muted body-s" data-testid="setup-finish-hint">

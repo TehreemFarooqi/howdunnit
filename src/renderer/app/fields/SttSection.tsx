@@ -1,18 +1,17 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import type { ProviderInfo, VerifyResult } from '../../../shared/types';
 import { listensThroughAccount } from '../../../shared/account-listening';
-import { DEEPGRAM } from '../../../shared/stt-providers';
 import { requestGate } from '../../common/request-gate';
 import type { SettingsProps } from '../useSettings';
 import { KeyField } from './KeyField';
 import { sttNeedsKeyField } from './stt-key-field';
 import { verifyCall, VerifyResultView } from './LlmSection';
 
-/** While answers use the account, meetings listen through it: one speech service, no key, nothing to choose or test. */
+/** While answers use the account, meetings listen through it: no key, nothing to choose or test. */
 function AccountListeningNote(): React.JSX.Element {
   return (
     <p className="body-s hd-muted" data-testid="stt-account-note">
-      Meetings use {DEEPGRAM.name} through your Howdunnit account. There is no key to add.
+      Meetings use your Howdunnit account. There is no key to add.
     </p>
   );
 }

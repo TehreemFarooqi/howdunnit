@@ -1,6 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { servicesNamedIn } from '../../../helpers/account-wording';
 import { EmptyHome } from '../../../../src/renderer/app/home/EmptyHome';
 import { HomeLoadError, HomeView, MeetingEndedNotice } from '../../../../src/renderer/app/home/Home';
 import { ProgressRows } from '../../../../src/renderer/app/home/ProgressRows';
@@ -176,6 +177,17 @@ describe('the empty home', () => {
     const { min, max, featuresMin, featuresMax } = TYPICAL_PREPARE_MINUTES;
     expect(html).toContain(`${min} to ${max} minutes`);
     expect(html).toContain(`${featuresMin} to ${featuresMax} features`);
+  });
+});
+
+describe('the empty home estimate', () => {
+  const estimate = (account: boolean): string =>
+    renderToStaticMarkup(React.createElement(EmptyHome, { onConnect: noop, connecting: false, account }));
+  it('names the model it was measured on with own keys, and no service with the account', () => {
+    expect(estimate(false)).toContain('Claude');
+    const html = estimate(true);
+    expect(servicesNamedIn(html)).toEqual([]);
+    expect(html).toContain(`${TYPICAL_PREPARE_MINUTES.n} builds`);
   });
 });
 

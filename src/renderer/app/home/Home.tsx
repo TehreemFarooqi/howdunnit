@@ -1,5 +1,6 @@
 import React, { useEffect, useReducer, useRef, useState } from 'react';
 import type { IndexProgress, NotesStatus, ProjectInfo } from '../../../shared/types';
+import { isAccountProviderId } from '../../../shared/providers';
 import { cleanIpcError } from '../../common/format';
 import { Mark } from '../../common/design/Icon';
 import { ConnectError } from './ConnectError';
@@ -108,6 +109,7 @@ export function HomeView({
           connectError={connectError}
           inert={sheet !== null}
           notice={accountBanner}
+          account={isAccountProviderId(provider)}
         />
         {sheet}
       </>

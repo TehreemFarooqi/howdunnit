@@ -30,7 +30,7 @@ import {
   type SignInProgress,
 } from '../../../../src/renderer/app/settings/account-flow';
 import { ACCOUNT_SENTENCES } from '../../../../src/shared/account-reasons';
-import { DEEPGRAM } from '../../../../src/shared/stt-providers';
+import { servicesNamedIn } from '../../../helpers/account-wording';
 import type { AccountStatus, ProviderInfo } from '../../../../src/shared/types';
 
 // There is no DOM in this suite, so a screen is drawn to markup and read back by role and accessible name: a button by its text, a field by
@@ -367,16 +367,17 @@ describe('the confirmation dialog', () => {
     expect(d).toContain('aria-modal="true"');
     const labelledBy = /aria-labelledby="([^"]*)"/.exec(d)?.[1];
     expect(textOfId(m, labelledBy)).toBeTruthy();
-    expect(textOfId(m, /aria-describedby="([^"]*)"/.exec(d)?.[1])).toMatch(/server/i);
+    expect(textOfId(m, /aria-describedby="([^"]*)"/.exec(d)?.[1])).toMatch(/Howdunnit account/);
   });
 
-  it("its description says meetings go to the speech service on Howdunnit's account", () => {
+  it('its description says everything goes to the Howdunnit account and names no service underneath', () => {
     const m = dialog();
     const d = /<section\b([^>]*role="dialog"[^>]*)>/.exec(m)?.[1] ?? '';
     const id = /aria-describedby="([^"]*)"/.exec(d)?.[1];
     // The description is a block of paragraphs: read up to the end of its block.
-    const block = new RegExp(`id="${id}"[^>]*>([\\s\\S]*?)</div>`).exec(m)?.[1] ?? '';
-    expect(strip(block)).toContain(DEEPGRAM.name);
+    const block = strip(new RegExp(`id="${id}"[^>]*>([\\s\\S]*?)</div>`).exec(m)?.[1] ?? '');
+    expect(block).toContain('Howdunnit account');
+    expect(servicesNamedIn(block)).toEqual([]);
   });
   it('lists the projects it was given by name, and nothing else as a list item', () => {
     const items = all(dialog(), 'li').map((i) => i.text);

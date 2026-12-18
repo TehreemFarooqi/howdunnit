@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { servicesNamedIn } from '../../../helpers/account-wording';
 import {
   cleanProjectName,
   disclosure,
@@ -8,8 +9,6 @@ import {
   addressIsThisPc,
   remoteHost,
   ACCOUNT_BILLER,
-  ACCOUNT_SERVER,
-  ACCOUNT_UPSTREAM,
   PREPARE_FIRST,
   type DisclosureInfo,
 } from '../../../../src/main/services/project/consent-text';
@@ -308,20 +307,21 @@ describe('account mode: where the data goes and who is billed', () => {
     }
     for (const o of others) expect(disclosure(o).estimate.items[0]).not.toContain(ACCOUNT_BILLER);
   });
-  it("the summary, the lines and the estimate note name Howdunnit's server and Anthropic, and no provider bill", () => {
-    const text = summaryAndLines(account);
-    expect(text).toContain(ACCOUNT_SERVER);
-    expect(text).toContain(ACCOUNT_UPSTREAM);
+  it('the summary, the lines and the estimate say the data goes to the Howdunnit account, name no service underneath and no provider bill', () => {
+    const d = disclosure(account);
+    const text = [summaryAndLines(account), d.estimate.lead, ...d.estimate.items, d.estimate.note].join('\n');
+    expect(text).toContain('Howdunnit account');
+    expect(servicesNamedIn(text)).toEqual([]);
     expect(text).not.toMatch(/your (AI )?provider/i);
-    expect(disclosure(account).estimate.note).not.toMatch(/provider/i);
+    expect(d.estimate.note).not.toMatch(/provider/i);
     for (const o of others) {
-      expect(summaryAndLines(o)).not.toContain(ACCOUNT_SERVER);
+      expect(summaryAndLines(o)).not.toContain('Howdunnit account');
       expect(disclosure(o).estimate.note).toMatch(/provider/i);
     }
   });
-  it('the constants are the words the sheets insert', () => {
-    expect(ACCOUNT_SERVER).toContain('Howdunnit');
-    expect(ACCOUNT_UPSTREAM).toBe('Anthropic');
+  it('own keys still name the provider where they did', () => {
+    expect(summaryAndLines(known)).toContain('Anthropic');
+    expect(disclosure(ollama()).estimate.items.join(' ')).toContain('Claude');
   });
   it('the destination of the account is never this PC and never an address the user typed', () => {
     expect(remoteHost('howdunnit', '')).toBeNull();

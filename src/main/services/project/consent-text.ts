@@ -45,10 +45,9 @@ export function providerFingerprint(i: { providerId: string; model: string; base
     .slice(0, 16);
 }
 
-/** The words the sheets insert for the Howdunnit account: who is billed, the server the data goes through, and who receives it from there. */
+/** The words the sheets insert for the Howdunnit account: who is billed, and the one name the data goes to. No service underneath is named. */
 export const ACCOUNT_BILLER = 'Howdunnit';
-export const ACCOUNT_UPSTREAM = 'Anthropic';
-export const ACCOUNT_SERVER = "Howdunnit's server";
+export const ACCOUNT_NAME = 'your Howdunnit account';
 
 /** True when the Howdunnit account is the provider: the data goes through Howdunnit's server and no per-call cost is shown to the person. Decided by the provider id, never by a sentence. */
 export const billedByOf = (providerId: string): boolean => isAccountProviderId(providerId);
@@ -147,7 +146,7 @@ function costItem(i: DisclosureInfo): string {
 function timeItem(i: DisclosureInfo): string {
   const { min, max, featuresMin, featuresMax } = TYPICAL_PREPARE_MINUTES;
   const base = `Time to be ready for answering: ${min} to ${max} minutes for the projects we measured, which had ${featuresMin} to ${featuresMax} features; more features take longer, and the card shows the time left once they are known`;
-  if (i.providerId === MEASURED_ON_PROVIDER && i.pricing === 'known') return base;
+  if (billedByOf(i.providerId) || (i.providerId === MEASURED_ON_PROVIDER && i.pricing === 'known')) return base;
   return i.pricing === 'free'
     ? `${base} (measured on Claude); a local model can take longer`
     : `${base} (measured on Claude)`;
@@ -182,21 +181,21 @@ function changeOfProviderLine(): string {
 /** What the person agrees to when they press "Prepare project". */
 export function disclosure(i: DisclosureInfo): Disclosure {
   const account = billedByOf(i.providerId);
-  // The account has no provider name to show: the data goes through Howdunnit's server to Anthropic.
-  const provider = account ? `${ACCOUNT_SERVER}, which passes it on to ${ACCOUNT_UPSTREAM}` : i.providerName;
+  // The account has no provider name to show: the data goes to the person's Howdunnit account.
+  const provider = account ? ACCOUNT_NAME : i.providerName;
   const local = runsHere(i);
   const other = otherMachine(i);
   return {
     summary: [
       'Read on this PC: the code, the git history and the Claude Code and Cursor history of this folder.',
       account
-        ? `Sent through ${ACCOUNT_SERVER} to ${ACCOUNT_UPSTREAM}: redacted code and that history, to write the project notes.`
+        ? `Sent to ${ACCOUNT_NAME}: redacted code and that history, to write the project notes.`
         : other
           ? `Sent to your AI provider, now ${provider} at ${other}: redacted code and that history, to write the project notes.`
           : local
             ? `Used by your AI provider, now ${provider}, on this PC: redacted code and that history, to write the project notes.`
             : `Sent to your AI provider, now ${provider}: redacted code and that history, to write the project notes.`,
-      `Kept on this PC: the project notes and the index. Questions you ask later ${account ? `send redacted excerpts the same way, through ${ACCOUNT_SERVER} to ${ACCOUNT_UPSTREAM}` : other ? 'send redacted excerpts to that address' : local ? 'use the same local model' : 'send redacted excerpts to your provider'}.`,
+      `Kept on this PC: the project notes and the index. Questions you ask later ${account ? `send redacted excerpts the same way, to ${ACCOUNT_NAME}` : other ? 'send redacted excerpts to that address' : local ? 'use the same local model' : 'send redacted excerpts to your provider'}.`,
       'Secrets are removed in common key and password formats.',
     ],
     lines: [

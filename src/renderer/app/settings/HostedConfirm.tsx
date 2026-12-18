@@ -1,12 +1,11 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { Mark } from '../../common/design/Icon';
-import { DEEPGRAM } from '../../../shared/stt-providers';
 import { modalKey, type HostedProject } from './account-flow';
 
 const FOCUSABLE = 'button:not(:disabled), [tabindex="0"]';
 
 export interface HostedConfirmProps {
-  /** The prepared projects whose notes and questions would go through Howdunnit's server, as main listed them. */
+  /** The prepared projects whose notes and questions would go to the account, as main listed them. */
   projects: HostedProject[];
   /** A line shown above the list, such as the list having changed. */
   notice: string | null;
@@ -79,18 +78,13 @@ export function HostedConfirm({
         <div className="prepare-sheet__body" tabIndex={0} role="region" aria-label="Prepared projects">
           <div id={descId}>
             <p className="body-s">
-              The notes of these projects, and the questions you ask about them, will go through Howdunnit&apos;s server
-              to Anthropic.
+              The notes of these projects, and the questions you ask about them, will go to your Howdunnit account.
             </p>
             <p className="body-s">
               When project notes are built or caught up, redacted code and your Claude Code and Cursor history go the
               same way. When you ask a question, it goes with the project notes.
             </p>
-            <p className="body-s">
-              Meeting audio goes to {DEEPGRAM.name} on Howdunnit&apos;s account: Howdunnit&apos;s server hands each
-              audio stream a short-lived pass and counts the minutes, and the audio goes from this PC straight to{' '}
-              {DEEPGRAM.name}.
-            </p>
+            <p className="body-s">Meeting audio goes to your Howdunnit account to be turned into text.</p>
           </div>
           {notice && (
             <p className="body-s hd-muted" role="status">

@@ -55,6 +55,7 @@ export function EmptyHome({
   connectError = null,
   inert = false,
   notice = null,
+  account = false,
 }: {
   onConnect: () => void;
   connecting: boolean;
@@ -62,6 +63,8 @@ export function EmptyHome({
   inert?: boolean;
   /** The account banner, when the account cannot be used: above the button that would start a project. */
   notice?: React.ReactNode;
+  /** Answers use the Howdunnit account: the time estimate then names no model. */
+  account?: boolean;
 }): React.JSX.Element {
   return (
     <div className="home-empty" data-testid="home-empty" tabIndex={-1} inert={inert}>
@@ -87,7 +90,7 @@ export function EmptyHome({
         {connectError && <ConnectError message={connectError} />}
         {/* An estimate from the builds measured so far, not a promise. */}
         <p className="hd-label">
-          {`Takes about ${TYPICAL_PREPARE_MINUTES.min} to ${TYPICAL_PREPARE_MINUTES.max} minutes for a project of ${TYPICAL_PREPARE_MINUTES.featuresMin} to ${TYPICAL_PREPARE_MINUTES.featuresMax} features (an estimate from ${TYPICAL_PREPARE_MINUTES.n} builds on Claude).`}
+          {`Takes about ${TYPICAL_PREPARE_MINUTES.min} to ${TYPICAL_PREPARE_MINUTES.max} minutes for a project of ${TYPICAL_PREPARE_MINUTES.featuresMin} to ${TYPICAL_PREPARE_MINUTES.featuresMax} features (an estimate from ${TYPICAL_PREPARE_MINUTES.n} builds${account ? '' : ' on Claude'}).`}
         </p>
       </div>
       <Strip />

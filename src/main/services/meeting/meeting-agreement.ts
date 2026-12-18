@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { MSG_AGREE_RUNNING, MSG_SETTINGS_CHANGED } from '../../../shared/constants';
-import { ACCOUNT_SERVER, ACCOUNT_UPSTREAM } from '../project/consent-text';
+import { ACCOUNT_NAME } from '../project/consent-text';
 import type { MeetingDisclosure } from '../../../shared/types';
 
 // The agreement to listen. The before-you-start screen shows words written here, from the settings as they are now, and sends back
@@ -85,7 +85,7 @@ export function meetingDisclosure(i: MeetingDisclosureInput): MeetingDisclosure 
   // The host is named when the answers leave this PC for an address the user typed, so the sentence never reads as local when it is not.
   const account = i.billedByHowdunnit === true;
   const name = account
-    ? ACCOUNT_SERVER
+    ? ACCOUNT_NAME
     : i.answersHost
       ? `${i.providerName} at ${i.answersHost}`
       : i.answersHere
@@ -93,14 +93,10 @@ export function meetingDisclosure(i: MeetingDisclosureInput): MeetingDisclosure 
         : i.providerName;
   const map: MeetingDisclosure['map'] = [
     {
-      label: `To ${i.sttName}`,
-      text:
-        (i.microphone
-          ? 'Your PC audio and your microphone, to transcribe them.'
-          : 'Your PC audio, to transcribe it. Your microphone too, if you switch it on during the meeting.') +
-        (account
-          ? ` ${ACCOUNT_SERVER} gives each audio stream a short-lived pass and counts the minutes; the audio goes from this PC straight to ${i.sttName}.`
-          : ''),
+      label: `To ${account ? ACCOUNT_NAME : i.sttName}`,
+      text: i.microphone
+        ? 'Your PC audio and your microphone, to transcribe them.'
+        : 'Your PC audio, to transcribe it. Your microphone too, if you switch it on during the meeting.',
     },
     {
       label: `To ${name}`,
@@ -108,8 +104,7 @@ export function meetingDisclosure(i: MeetingDisclosureInput): MeetingDisclosure 
         'Each question you ask, or that is answered for you, with the project notes and the last part of the meeting.' +
         (i.warmsCache
           ? ' The project notes are also sent once when listening starts, before anyone speaks, to speed up the first answer.'
-          : '') +
-        (account ? ` ${ACCOUNT_SERVER} passes them on to ${ACCOUNT_UPSTREAM}.` : ''),
+          : ''),
     },
   ];
   // Automatic answers are a live switch, so their row is always there: what is sent now, or what switching them on sends. What is judged
