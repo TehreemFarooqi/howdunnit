@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { newSignIn, type PendingSignIn } from './pkce';
 import { accountReasonOfResponse } from '../../../shared/account-reasons';
-import type { AccountResult, AccountStatus } from '../../../shared/types';
+import type { AccountResult, ServerAccountStatus } from '../../../shared/types';
 import { normalisePastedCode, parseHandBack } from './hand-back';
 
 export const SIGN_IN_WINDOW_MS = 5 * 60_000;
@@ -26,15 +26,22 @@ export interface AccountDeps {
   statusTimeoutMs?: number;
 }
 
-const accountBody = z.object({
-  email: z.string().min(1).max(320),
-  status: z.enum(['pending', 'active', 'stopped']),
-  allowanceUsedMicros: z.number().int().nonnegative(),
-  allowanceMicros: z.number().int().nonnegative(),
-});
+const count = z.number().int().nonnegative();
+const accountBody = z
+  .object({
+    email: z.string().min(1).max(320),
+    status: z.enum(['pending', 'active', 'stopped']),
+    plan: z.object({ id: z.string().min(1).max(64), name: z.string().min(1).max(64) }).nullable(),
+    limits: z
+      .object({ meetingMinutes: count, typedQuestions: count, newPages: count, pageUpdates: count, projects: count })
+      .nullable(),
+    used: z.object({ meetingMinutes: count, typedQuestions: count, newPages: count, pageUpdates: count }),
+    resetsAt: z.iso.datetime(),
+  })
+  .refine((b) => b.status !== 'active' || (b.plan !== null && b.limits !== null));
 const tokenBody = z.object({ token: z.string().min(1).max(TOKEN_MAX) });
 
-export type { AccountResult, AccountStatus };
+export type { AccountResult, ServerAccountStatus };
 
 type Refused = Extract<AccountResult, { ok: false }>['reason'];
 
@@ -137,7 +144,7 @@ export class AccountService {
    * caller can keep Sign out in reach. A reply for a token that is no longer the stored one (sign-out or a new sign-in landed meanwhile)
    * is not reported: the current state is asked for once more.
    */
-  async status(): Promise<AccountStatus> {
+  async status(): Promise<ServerAccountStatus> {
     return this.statusFor(true);
   }
 
@@ -168,7 +175,7 @@ export class AccountService {
     return this.rechecking;
   }
 
-  private async statusFor(mayRetry: boolean): Promise<AccountStatus> {
+  private async statusFor(mayRetry: boolean): Promise<ServerAccountStatus> {
     const token = this.deps.readToken();
     if (!token) return { signedIn: false };
     let res: Response | null;

@@ -91,6 +91,15 @@ const ARGS_OK: Record<string, unknown[]> = {
   [IPC.accountHostedProjects]: [],
 };
 
+const summaryBody = (status: 'pending' | 'active' | 'stopped') => ({
+  email: 'a@b.test',
+  status,
+  plan: null,
+  limits: null,
+  used: { meetingMinutes: 0, typedQuestions: 0, newPages: 0, pageUpdates: 0 },
+  resetsAt: '2027-01-01T00:00:00.000Z',
+});
+
 describe('the account channels: who may call and with what', () => {
   it('are for the main window only', () => {
     for (const c of ACCOUNT_CHANNELS) expect(CHANNEL_AUDIENCE[c], c).toBe('main');
@@ -259,5 +268,30 @@ describe('a page cannot choose the account provider through settings', () => {
       /invalid arguments/,
     );
     expect(settings().get().llm.provider).toBe(before);
+  });
+});
+
+describe('the status carries the connected-project count', () => {
+  it('adds the number to a readable status, and leaves other results alone', () => {
+    const readable = { signedIn: true as const, ...summaryBody('active') };
+    expect(mod.withProjects(readable, 2)).toEqual({ ...readable, projectsConnected: 2 });
+    expect(mod.withProjects({ signedIn: false }, 2)).toEqual({ signedIn: false });
+    expect(mod.withProjects({ signedIn: true, unavailable: 'unreadable' }, 2)).toEqual({
+      signedIn: true,
+      unavailable: 'unreadable',
+    });
+  });
+
+  it('the status channel counts only projects whose notes agreement is on', async () => {
+    svc.status.mockResolvedValue({ signedIn: true as const, ...summaryBody('active') } as never);
+    await registerReal([
+      { id: 'a', name: 'a' },
+      { id: 'b', name: 'b' },
+      { id: 'c', name: 'c' },
+    ]);
+    h.agreed.add('a');
+    h.agreed.add('c');
+    const res = await invoke(IPC.accountStatus, event(MAIN));
+    expect((res as { projectsConnected: number }).projectsConnected).toBe(2);
   });
 });

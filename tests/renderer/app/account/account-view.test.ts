@@ -9,13 +9,20 @@ import {
   type AccountBlock,
 } from '../../../../src/renderer/app/account/account-view';
 
-const active: AccountStatus = {
+const readable = (status: 'pending' | 'active' | 'stopped'): AccountStatus => ({
   signedIn: true,
   email: 'a@b.c',
-  status: 'active',
-  allowanceUsedMicros: 0,
-  allowanceMicros: 1,
-};
+  status,
+  plan: status === 'active' ? { id: 'starter', name: 'Starter' } : null,
+  limits:
+    status === 'active'
+      ? { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 }
+      : null,
+  used: { meetingMinutes: 0, typedQuestions: 0, newPages: 0, pageUpdates: 0 },
+  resetsAt: '2027-01-01T00:00:00.000Z',
+  projectsConnected: 1,
+});
+const active: AccountStatus = readable('active');
 const view = (status: AccountStatus | null, over: Partial<{ available: boolean; provider: string }> = {}) =>
   accountView({ available: true, provider: 'howdunnit', status, ...over });
 
@@ -33,11 +40,11 @@ describe('accountView', () => {
   });
   it('is ok for an active or pending account', () => {
     expect(view(active)).toBe('ok');
-    expect(view({ ...active, status: 'pending' })).toBe('ok');
+    expect(view(readable('pending'))).toBe('ok');
     expect(view({ signedIn: true, unavailable: 'account_pending' })).toBe('ok');
   });
   it('is stopped when the account is, whether the state or the refusal says so', () => {
-    expect(view({ ...active, status: 'stopped' })).toBe('stopped');
+    expect(view(readable('stopped'))).toBe('stopped');
     expect(view({ signedIn: true, unavailable: 'account_stopped' })).toBe('stopped');
   });
   it('is paused for a service pause and unreachable for anything else it could not read', () => {

@@ -7,6 +7,16 @@ import {
 
 const CODE = 'B'.repeat(32);
 
+const summary = (over: Record<string, unknown> = {}) => ({
+  email: 'a@b.test',
+  status: 'active',
+  plan: { id: 'starter', name: 'Starter' },
+  limits: { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 },
+  used: { meetingMinutes: 80, typedQuestions: 3, newPages: 4, pageUpdates: 1 },
+  resetsAt: '2027-01-01T00:00:00.000Z',
+  ...over,
+});
+
 const revokedWith = (calls: Request[], tok: string) =>
   calls.some(
     (c) => c.method === 'POST' && new URL(c.url).pathname === '/app/sign-out' && c.headers.get('x-api-key') === tok,
@@ -24,7 +34,7 @@ function setup(over: Partial<ConstructorParameters<typeof AccountService>[0]> = 
       calls.push(r);
       if (new URL(r.url).pathname === '/app/token') return Response.json({ token: 'session-tok', email: 'a@b.test' });
       if (new URL(r.url).pathname === '/app/sign-out') return new Response(null, { status: 204 });
-      return Response.json({ email: 'a@b.test', status: 'pending', allowanceUsedMicros: 0, allowanceMicros: 0 });
+      return Response.json(summary({ status: 'pending', plan: null, limits: null }));
     }) as unknown as typeof fetch,
     now: () => now,
     host: () => 'https://api.howdunnit.com',
@@ -146,7 +156,7 @@ describe('account sign-in', () => {
 });
 
 describe('account status', () => {
-  const body = { email: 'a@b.test', status: 'active', allowanceUsedMicros: 5, allowanceMicros: 100 };
+  const body = summary();
   it('sends the token to the account host and returns the validated body', async () => {
     const t = setup({ readToken: () => 'tok', fetch: (async () => Response.json(body)) as unknown as typeof fetch });
     expect(await t.svc.status()).toEqual({ signedIn: true, ...body });
@@ -272,8 +282,6 @@ describe('sign-in races', () => {
           token: 'tok',
           email: 'a@b.test',
           status: 'pending',
-          allowanceUsedMicros: 0,
-          allowanceMicros: 0,
         });
       }) as unknown as typeof fetch,
     });
@@ -357,7 +365,7 @@ describe('a second sign-in while signed in', () => {
 });
 
 describe('status races', () => {
-  const body = { email: 'a@b.test', status: 'active', allowanceUsedMicros: 1, allowanceMicros: 9 };
+  const body = summary();
   function gated(replies: (tok: string) => Response) {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
@@ -411,15 +419,23 @@ describe('an account read the server never answers', () => {
 });
 
 describe('what the server may send back', () => {
-  const good = { email: 'a@b.test', status: 'active', allowanceUsedMicros: 1, allowanceMicros: 9 };
   it.each([
-    { ...good, allowanceUsedMicros: -1 },
-    { ...good, allowanceMicros: 1.5 },
-    { ...good, email: '' },
-    { ...good, email: 'a'.repeat(321) },
+    summary({ used: { meetingMinutes: -1, typedQuestions: 0, newPages: 0, pageUpdates: 0 } }),
+    summary({ limits: { meetingMinutes: 1.5, typedQuestions: 1, newPages: 1, pageUpdates: 1, projects: 1 } }),
+    summary({ resetsAt: '2027-01-01' }),
+    summary({ status: 'active', plan: null, limits: null }),
+    summary({ email: '' }),
+    summary({ email: 'a'.repeat(321) }),
+    { email: 'a@b.test', status: 'active', allowanceUsedMicros: 1, allowanceMicros: 9 },
   ])('status refuses %j', async (bad) => {
     const t = setup({ readToken: () => 'tok', fetch: (async () => Response.json(bad)) as unknown as typeof fetch });
     expect(await t.svc.status()).toEqual({ signedIn: true, unavailable: 'unreadable' });
+  });
+
+  it('a pending account with no plan is readable', async () => {
+    const pending = summary({ status: 'pending', plan: null, limits: null });
+    const t = setup({ readToken: () => 'tok', fetch: (async () => Response.json(pending)) as unknown as typeof fetch });
+    expect(await t.svc.status()).toEqual({ signedIn: true, ...pending });
   });
 
   it('redeem refuses a token the server would itself refuse as too long (over 256), and stores nothing', async () => {

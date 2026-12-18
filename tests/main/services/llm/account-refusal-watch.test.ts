@@ -10,6 +10,15 @@ afterEach(() => {
 
 const body = (type: string): string => JSON.stringify({ type: 'error', error: { type, message: 'x' } });
 
+const acct = (status: string) => ({
+  email: 'a@b.c',
+  status,
+  plan: null,
+  limits: null,
+  used: { meetingMinutes: 0, typedQuestions: 0, newPages: 0, pageUpdates: 0 },
+  resetsAt: '2027-01-01T00:00:00.000Z',
+});
+
 describe('a request through the account that the server refuses as signed out', () => {
   it('tells the watcher on a 401', async () => {
     const seen = vi.fn();
@@ -89,10 +98,7 @@ describe('AccountService.recheckAfterRefusal', () => {
   });
 
   it('tells the pages when the reread finds the account stopped or paused, and keeps the session', async () => {
-    const stopped = service(
-      async () =>
-        new Response(JSON.stringify({ email: 'a@b.c', status: 'stopped', allowanceUsedMicros: 0, allowanceMicros: 1 })),
-    );
+    const stopped = service(async () => new Response(JSON.stringify(acct('stopped'))));
     await stopped.s.recheckAfterRefusal();
     expect(stopped.onChange).toHaveBeenCalledOnce();
     expect(stopped.token()).toBe('tok');
@@ -105,10 +111,7 @@ describe('AccountService.recheckAfterRefusal', () => {
   });
 
   it('keeps a session the server still accepts, and tells nobody', async () => {
-    const t = service(
-      async () =>
-        new Response(JSON.stringify({ email: 'a@b.c', status: 'active', allowanceUsedMicros: 0, allowanceMicros: 1 })),
-    );
+    const t = service(async () => new Response(JSON.stringify(acct('active'))));
     await t.s.recheckAfterRefusal();
     expect(t.token()).toBe('tok');
     expect(t.onChange).not.toHaveBeenCalled();

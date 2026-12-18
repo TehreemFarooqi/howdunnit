@@ -4,8 +4,8 @@ import { howdunnitSpec } from '../../shared/provider-specs/howdunnit';
 import { applySettingsPatch } from '../services/config/settings-patch';
 import { settings } from '../services/config/settings';
 import { getNotes } from '../services/registry';
-import type { AccountSignInStarted, AccountUseResult } from '../../shared/types';
-import type { AccountService } from '../services/account/account-service';
+import type { AccountSignInStarted, AccountStatus, AccountUseResult } from '../../shared/types';
+import type { AccountService, ServerAccountStatus } from '../services/account/account-service';
 import { MEETING_RUNNING } from '../services/project/consent-text';
 import { mainWindowId } from '../windows/main-window';
 import { handle } from './handle';
@@ -19,6 +19,11 @@ export interface AccountIpcDeps {
   preparedProjects(): { id: string; name: string }[];
   /** Main's own write of the answers provider; the renderer's settings schema refuses the account provider. */
   useAccountProvider(): Promise<unknown>;
+}
+
+/** A readable status also says how many projects are connected; every other result is passed on as it is. */
+export function withProjects(s: ServerAccountStatus, connected: number): AccountStatus {
+  return 'status' in s ? { ...s, projectsConnected: connected } : s;
 }
 
 /** Exactly the same ids, once each: a repeated id never stands in for a missing one. */
@@ -35,7 +40,9 @@ export function registerAccountIpc(d: AccountIpcDeps): void {
   const notDuringMeeting = (): void => {
     if (d.meetingActive()) throw new UserFacingError(MEETING_RUNNING);
   };
-  handle(IPC.accountStatus, INVOKE_ARGS[IPC.accountStatus], () => d.service.status());
+  handle(IPC.accountStatus, INVOKE_ARGS[IPC.accountStatus], async () =>
+    withProjects(await d.service.status(), d.preparedProjects().length),
+  );
   handle(IPC.accountSignIn, INVOKE_ARGS[IPC.accountSignIn], async (_e, ...args): Promise<AccountSignInStarted> => {
     notDuringMeeting();
     return d.service.startSignIn(args[0]?.intent);

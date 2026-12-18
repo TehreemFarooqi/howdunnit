@@ -183,7 +183,17 @@ export async function startFakeAccountServer(
       if (req.method === 'GET' && url.pathname === '/app/account') {
         if (!authed) return send(res, 401, { error: 'unauthorized' });
         if (paused) return send(res, 403, { type: 'error', error: { type: 'hosted_paused', message: 'paused' } });
-        send(res, 200, { email, status: accountStatus, allowanceUsedMicros: 0, allowanceMicros: 5_000_000 });
+        const funded = accountStatus === 'active';
+        send(res, 200, {
+          email,
+          status: accountStatus,
+          plan: funded ? { id: 'starter', name: 'Starter' } : null,
+          limits: funded
+            ? { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 }
+            : null,
+          used: { meetingMinutes: 0, typedQuestions: 0, newPages: 0, pageUpdates: 0 },
+          resetsAt: '2027-01-01T00:00:00.000Z',
+        });
         return;
       }
       if (req.method === 'POST' && url.pathname === '/app/sign-out') {

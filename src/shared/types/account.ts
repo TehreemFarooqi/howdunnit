@@ -8,17 +8,45 @@ import type { AccountReason } from '../account-reasons';
  */
 export type AccountUnavailable = AccountReason | 'unreadable';
 
+export interface AccountPlan {
+  id: string;
+  name: string;
+}
+export interface AccountLimits {
+  meetingMinutes: number;
+  typedQuestions: number;
+  newPages: number;
+  pageUpdates: number;
+  projects: number;
+}
+export interface AccountUsed {
+  meetingMinutes: number;
+  typedQuestions: number;
+  newPages: number;
+  pageUpdates: number;
+}
+/** The account as the server describes it. `plan` and `limits` are null until the account is funded. */
+export interface AccountSummary {
+  email: string;
+  status: 'pending' | 'active' | 'stopped';
+  plan: AccountPlan | null;
+  limits: AccountLimits | null;
+  used: AccountUsed;
+  /** When the counts start again, ISO 8601. */
+  resetsAt: string;
+}
+
+/** What the account service returns. */
+export type ServerAccountStatus =
+  | { signedIn: false }
+  | { signedIn: true; unavailable: AccountUnavailable }
+  | ({ signedIn: true; unavailable?: undefined } & AccountSummary);
+
+/** What the pages receive: a readable status also says how many projects are connected to the account. */
 export type AccountStatus =
   | { signedIn: false }
   | { signedIn: true; unavailable: AccountUnavailable }
-  | {
-      signedIn: true;
-      unavailable?: undefined;
-      email: string;
-      status: 'pending' | 'active' | 'stopped';
-      allowanceUsedMicros: number;
-      allowanceMicros: number;
-    };
+  | ({ signedIn: true; unavailable?: undefined; projectsConnected: number } & AccountSummary);
 
 export type AccountResult =
   | { ok: true }
