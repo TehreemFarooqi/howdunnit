@@ -33,6 +33,21 @@ export interface FakeAccountServer {
   passes: string[];
   /** While set, both /listen routes refuse with this code. */
   setListenRefusal(code: string | null): void;
+  /** What /app/account reports as used and as limits; each call changes only the fields given. */
+  setUsage(
+    partial: Partial<{ meetingMinutes: number; typedQuestions: number; newPages: number; pageUpdates: number }>,
+  ): void;
+  setLimits(
+    partial: Partial<{
+      meetingMinutes: number;
+      typedQuestions: number;
+      newPages: number;
+      pageUpdates: number;
+      projects: number;
+    }>,
+  ): void;
+  /** While set, /v1/messages refuses with this code (a plan refusal, status 402). */
+  setMessagesRefusal(code: string | null): void;
   /** Requests for one path. */
   to(path: string): RecordedRequest[];
   close(): Promise<void>;
@@ -139,6 +154,9 @@ export async function startFakeAccountServer(
   let revoked = false;
   const passes: string[] = [];
   let listenRefusal: string | null = null;
+  let messagesRefusal: string | null = null;
+  const limits = { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 };
+  const used = { meetingMinutes: 0, typedQuestions: 0, newPages: 0, pageUpdates: 0 };
 
   const server: Server = createServer((req, res) => {
     void (async () => {
@@ -188,10 +206,8 @@ export async function startFakeAccountServer(
           email,
           status: accountStatus,
           plan: funded ? { id: 'starter', name: 'Starter' } : null,
-          limits: funded
-            ? { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 }
-            : null,
-          used: { meetingMinutes: 0, typedQuestions: 0, newPages: 0, pageUpdates: 0 },
+          limits: funded ? limits : null,
+          used,
           resetsAt: '2027-01-01T00:00:00.000Z',
         });
         return;
@@ -229,6 +245,7 @@ export async function startFakeAccountServer(
       }
       if (req.method === 'POST' && url.pathname === '/v1/messages') {
         if (!authed) return send(res, 401, { type: 'error', error: { type: 'authentication_error', message: 'no' } });
+        if (messagesRefusal !== null) return send(res, 402, { type: 'error', error: { type: messagesRefusal } });
         streamAnswer(res, firstDocumentTitle(body));
         return;
       }
@@ -250,6 +267,15 @@ export async function startFakeAccountServer(
     passes,
     setListenRefusal(code) {
       listenRefusal = code;
+    },
+    setUsage(partial) {
+      Object.assign(used, partial);
+    },
+    setLimits(partial) {
+      Object.assign(limits, partial);
+    },
+    setMessagesRefusal(code) {
+      messagesRefusal = code;
     },
     setAccountStatus(status) {
       accountStatus = status;

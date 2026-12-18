@@ -38,4 +38,31 @@ describe('the fake account server', () => {
       'POST /v1/messages',
     ]);
   });
+
+  it('describes the plan, limits and usage, and lets a test change them', async () => {
+    server = await startFakeAccountServer();
+    const get = async () =>
+      (await fetch(`${server!.url}/app/account`, { headers: { 'x-api-key': server!.token } })).json();
+    expect(await get()).toMatchObject({
+      status: 'active',
+      plan: { id: 'starter', name: 'Starter' },
+      limits: { projects: 2 },
+      used: { typedQuestions: 0 },
+    });
+    server.setUsage({ typedQuestions: 7 });
+    server.setLimits({ projects: 3 });
+    expect(await get()).toMatchObject({ limits: { projects: 3 }, used: { typedQuestions: 7 } });
+  });
+
+  it('answers a message request with a plan refusal when told to', async () => {
+    server = await startFakeAccountServer();
+    server.setMessagesRefusal('typed_questions_used');
+    const r = await fetch(`${server.url}/v1/messages`, {
+      method: 'POST',
+      headers: { 'x-api-key': server.token },
+      body: '{}',
+    });
+    expect(r.status).toBe(402);
+    expect(await r.json()).toEqual({ type: 'error', error: { type: 'typed_questions_used' } });
+  });
 });

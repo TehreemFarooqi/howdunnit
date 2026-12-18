@@ -23,7 +23,7 @@ import {
   storeMain,
   storeDummyKey,
 } from './helpers';
-import { LISTEN_SENTENCES } from '../../src/shared/account-reasons';
+import { ACCOUNT_SENTENCES, LISTEN_SENTENCES } from '../../src/shared/account-reasons';
 
 test.describe('Howdunnit account', () => {
   test.skip(!built && !process.env.CI, 'run `npm run build` first');
@@ -144,6 +144,21 @@ test.describe('Howdunnit account', () => {
         expect((await main.evaluate(() => window.howdunnit.settingsGet())).llm.provider).toBe('howdunnit');
       });
 
+      await test.step('Settings draws the plan meters for an active account, by role and name', async () => {
+        const meters = main.getByRole('meter');
+        await expect(meters).toHaveCount(5);
+        for (const name of ['Meeting time', 'Typed questions', 'New pages', 'Page updates', 'Projects'])
+          await expect(main.getByRole('meter', { name })).toBeVisible();
+        await expect(main.getByRole('meter', { name: 'Projects' })).toHaveAttribute('aria-valuemax', '2');
+        server.setUsage({ typedQuestions: 500 });
+        await main.reload(); // the panel reads the status from the server on load
+        await main.getByTestId('open-settings').click();
+        await expect(main.getByTestId('settings-view')).toBeVisible();
+        await expect(main.getByRole('meter', { name: 'Typed questions' })).toHaveAttribute('aria-valuenow', '500');
+        await expect(main.getByTestId('plan-meters').getByRole('alert')).toHaveCount(0); // a full meter is not an alarm
+        server.setUsage({ typedQuestions: 0 });
+      });
+
       await test.step('one typed question is answered through the server, with a source', async () => {
         await main.getByTestId('go-home').click();
         await showAsk(main);
@@ -153,6 +168,18 @@ test.describe('Howdunnit account', () => {
           timeout: 30_000,
         });
         await expect(main.getByTestId('source-file').first()).toHaveText(/^src\//);
+      });
+
+      await test.step('a typed question the account refuses for its plan shows that sentence', async () => {
+        server.setMessagesRefusal('typed_questions_used');
+        await main.getByTestId('go-home').click();
+        await showAsk(main);
+        await main.getByTestId('ask-input').fill('Where do we claim jobs from the queue?');
+        await main.getByTestId('ask-submit').click();
+        await expect(main.getByTestId('ask-error')).toContainText(ACCOUNT_SENTENCES.typed_questions_used, {
+          timeout: 30_000,
+        });
+        server.setMessagesRefusal(null);
       });
 
       await test.step('a meeting listens through the account: a pass for the PC audio, and the speech service opened with that pass', async () => {
