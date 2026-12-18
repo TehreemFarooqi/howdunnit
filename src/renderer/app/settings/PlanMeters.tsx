@@ -26,7 +26,7 @@ export function PlanMeters({ status }: { status: Readable }) {
                 aria-labelledby={id}
                 aria-valuemin={0}
                 aria-valuemax={m.max}
-                aria-valuenow={m.now}
+                aria-valuenow={Math.min(m.now, m.max)}
                 aria-valuetext={m.text}
               >
                 <div className="plan-meter__fill" style={{ '--fill': `${m.fill}%` } as CSSProperties} />

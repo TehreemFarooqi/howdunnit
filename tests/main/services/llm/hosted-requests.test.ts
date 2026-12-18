@@ -392,6 +392,15 @@ describe('the requests the account provider sends', () => {
       return runs;
     }
 
+    it("the settings writer's trace run sends no page key", async () => {
+      const o = (await collectRuns())['settings-trace'];
+      expect(o.headers?.['x-howdunnit-page']).toBeUndefined();
+      const seen = stubFetch(() => message([{ type: 'text', text: 'done' }], 'end_turn'));
+      await runAgent({ ...o, maxRetries: 0, signal: undefined });
+      expect(seen.length).toBeGreaterThan(0);
+      for (const r of seen) expect(carriesPageKey(r)).toBe(false);
+    });
+
     it('records every kind of notes request', async () => {
       const runs = await collectRuns();
       expect(Object.keys(runs).sort()).toEqual([...NOTES_KINDS, 'settings-trace'].sort());

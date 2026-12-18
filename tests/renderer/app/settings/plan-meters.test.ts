@@ -88,10 +88,12 @@ describe('the plan meters', () => {
     expect(draw(z)).not.toMatch(/NaN|Infinity/);
   });
 
-  it('use above the limit is capped in the fill and kept in the value', () => {
+  it('use above the limit stays inside the meter bounds, with the real figures in the value text', () => {
     const over = readable({ used: { meetingMinutes: 999, typedQuestions: 0, newPages: 0, pageUpdates: 0 } });
     expect(metersOf(over)[0]!.fill).toBe(100);
-    expect(metersIn(draw(over))[0]!.now).toBe('999');
+    const first = metersIn(draw(over))[0]!;
+    expect(first.now).toBe(first.max);
+    expect(first.text).toContain(minutesText(999));
   });
 
   it('says when the counts start again, with a machine-readable date', () => {

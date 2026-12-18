@@ -693,3 +693,12 @@ describe('the account panel, plain layout (first-run setup)', () => {
     expect(buttonNamed(m, 'Use Howdunnit account for answers')).toBeDefined();
   });
 });
+
+describe('the plan meters in the account panel', () => {
+  const meterCount = (m: string): number => (m.match(/role="meter"/g) ?? []).length;
+  it('shows the five meters for an active funded account, and none for a pending or stopped one', () => {
+    expect(meterCount(panel({ status: signedIn('active') }))).toBe(5);
+    expect(meterCount(panel({ status: signedIn('pending') }))).toBe(0);
+    expect(meterCount(panel({ status: signedIn('stopped') }))).toBe(0);
+  });
+});
