@@ -157,62 +157,65 @@ describe('Cursor chats through syncProject', () => {
     expect({ threw: Boolean(thrown), docsLeft: left > 0 }).toEqual({ threw: false, docsLeft: true });
   });
 
-  it('holds stored history and indexes healthy chats without failing sync when composerData or bubble rows are missing or incomplete', async () => {
-    const cases: Array<{ name: string; corrupt: (db: DatabaseSync) => void }> = [
-      {
-        name: 'missing-data',
-        corrupt: (db) => {
-          db.prepare("DELETE FROM cursorDiskKV WHERE key = 'composerData:chat-1'").run();
-        },
+  const brokenChats: Array<{ name: string; corrupt: (db: DatabaseSync) => void }> = [
+    {
+      name: 'missing-data',
+      corrupt: (db) => {
+        db.prepare("DELETE FROM cursorDiskKV WHERE key = 'composerData:chat-1'").run();
       },
-      {
-        name: 'missing-all-bubbles',
-        corrupt: (db) => {
-          db.prepare("DELETE FROM cursorDiskKV WHERE key LIKE 'bubbleId:chat-1:%'").run();
-        },
+    },
+    {
+      name: 'missing-all-bubbles',
+      corrupt: (db) => {
+        db.prepare("DELETE FROM cursorDiskKV WHERE key LIKE 'bubbleId:chat-1:%'").run();
       },
-      {
-        name: 'missing-some-bubbles',
-        corrupt: (db) => {
-          db.prepare("DELETE FROM cursorDiskKV WHERE key = 'bubbleId:chat-1:a1'").run();
-        },
+    },
+    {
+      name: 'missing-some-bubbles',
+      corrupt: (db) => {
+        db.prepare("DELETE FROM cursorDiskKV WHERE key = 'bubbleId:chat-1:a1'").run();
       },
-      {
-        name: 'invalid-composer-json',
-        corrupt: (db) => {
-          db.prepare("UPDATE cursorDiskKV SET value = ? WHERE key = 'composerData:chat-1'").run(Buffer.from('{bad'));
-        },
+    },
+    {
+      name: 'invalid-composer-json',
+      corrupt: (db) => {
+        db.prepare("UPDATE cursorDiskKV SET value = ? WHERE key = 'composerData:chat-1'").run(Buffer.from('{bad'));
       },
-      {
-        name: 'wrong-headers-type',
-        corrupt: (db) => {
-          db.prepare("UPDATE cursorDiskKV SET value = ? WHERE key = 'composerData:chat-1'").run(
-            Buffer.from(
-              JSON.stringify({
-                name: 'Queue design',
-                workspaceIdentifier: { id: 'w' },
-                fullConversationHeadersOnly: 'bad',
-              }),
-            ),
-          );
-        },
+    },
+    {
+      name: 'wrong-headers-type',
+      corrupt: (db) => {
+        db.prepare("UPDATE cursorDiskKV SET value = ? WHERE key = 'composerData:chat-1'").run(
+          Buffer.from(
+            JSON.stringify({
+              name: 'Queue design',
+              workspaceIdentifier: { id: 'w' },
+              fullConversationHeadersOnly: 'bad',
+            }),
+          ),
+        );
       },
-      {
-        name: 'unusable-header-bubble-id',
-        corrupt: (db) => {
-          db.prepare("UPDATE cursorDiskKV SET value = ? WHERE key = 'composerData:chat-1'").run(
-            Buffer.from(
-              JSON.stringify({
-                name: 'Queue design',
-                workspaceIdentifier: { id: 'w' },
-                fullConversationHeadersOnly: [{ type: 1 }, { bubbleId: 'a1', type: 2 }],
-              }),
-            ),
-          );
-        },
+    },
+    {
+      name: 'unusable-header-bubble-id',
+      corrupt: (db) => {
+        db.prepare("UPDATE cursorDiskKV SET value = ? WHERE key = 'composerData:chat-1'").run(
+          Buffer.from(
+            JSON.stringify({
+              name: 'Queue design',
+              workspaceIdentifier: { id: 'w' },
+              fullConversationHeadersOnly: [{ type: 1 }, { bubbleId: 'a1', type: 2 }],
+            }),
+          ),
+        );
       },
-    ];
-    for (const c of cases) {
+    },
+  ];
+
+  // One test per broken chat: each case runs two syncs, so the cases must not share one test's time budget.
+  it.each(brokenChats)(
+    'holds stored history and indexes healthy chats without failing sync when a chat is broken: $name',
+    async (c) => {
       const project = cursorProject(`cursor-sync-${c.name}-`);
       const built = home(project.userDir, project.folderUri, { last: 100 });
       const src = open(project);
@@ -256,8 +259,8 @@ describe('Cursor chats through syncProject', () => {
         exchangesLeft: true,
       });
       expect(state.healthyTexts.join('\n')).toContain('Other healthy chat stays indexed.');
-    }
-  });
+    },
+  );
 
   it('does not parse an unchanged chat again on the next sync', async () => {
     const project = cursorProject('cursor-sync-stamp-');
