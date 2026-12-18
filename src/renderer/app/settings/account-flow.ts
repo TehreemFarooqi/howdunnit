@@ -211,6 +211,18 @@ export function focusRequest(
 }
 
 /**
+ * The request to hold after a draw has dealt with `seen`, the request that draw saw. A draw that settles after a newer request was made
+ * (the settings change arrives between the request and its own draw) saw none, and must leave the newer one for the draw that sees it.
+ */
+export function settleFocusRequest(
+  current: FocusRequest | null,
+  seen: FocusRequest | null,
+  keep: boolean,
+): FocusRequest | null {
+  return keep || current !== seen ? current : null;
+}
+
+/**
  * Counts the times the dialog's heading should take focus: when it opens, and when it comes back from a request (its buttons were
  * disabled, so focus was lost) or shows a new notice. The dialog's effect is keyed on this count.
  */

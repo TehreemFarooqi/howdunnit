@@ -14,6 +14,7 @@ import {
   codeErrorSentence,
   afterConfirmClose,
   focusRequest,
+  settleFocusRequest,
   codeToSend,
   confirmOpenCount,
   confirmUse,
@@ -570,6 +571,23 @@ describe('focus after the confirmation closes', () => {
     expect(focusRequest({ target: 'sign-out', since: 2 }, none, 2)).toEqual({ focus: null, keep: true });
     expect(focusRequest({ target: 'sign-out', since: 2 }, none, 3)).toEqual({ focus: null, keep: false });
     expect(focusRequest({ target: 'sign-in', since: 0 }, both, 1)).toEqual({ focus: 'sign-in', keep: false });
+  });
+});
+
+describe('a focus request made while an earlier draw is still being settled', () => {
+  const made = { target: 'sign-out', since: 3 } as const;
+  it('survives: only the request that draw saw is cleared', () => {
+    // The draw before the request was made settles after it: it saw no request, and must not clear the one just made.
+    expect(settleFocusRequest(made, null, false)).toBe(made);
+  });
+  it('clears the request that was seen and handed over', () => {
+    expect(settleFocusRequest(made, made, false)).toBeNull();
+  });
+  it('keeps the request that is still waiting for its control', () => {
+    expect(settleFocusRequest(made, made, true)).toBe(made);
+  });
+  it('leaves no request alone', () => {
+    expect(settleFocusRequest(null, null, false)).toBeNull();
   });
 });
 

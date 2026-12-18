@@ -19,6 +19,7 @@ import {
   CODE_MAX_LENGTH,
   afterConfirmClose,
   focusRequest,
+  settleFocusRequest,
   type FocusRequest,
   codeToSend,
   confirmOpenCount,
@@ -482,7 +483,8 @@ export function AccountPanel({
       settled,
     );
     if (r.focus) (r.focus === 'sign-out' ? signOutButton : signInButton).current?.focus();
-    if (!r.keep) setPendingFocus(null);
+    // Clear what this draw saw, not what is held by now: a request made after this draw began is for the next one.
+    setPendingFocus((now) => settleFocusRequest(now, pendingFocus, r.keep));
   }, [pendingFocus, status, inUse, settled]);
 
   // The control that was pressed is gone when the panel changes state (Sign in becomes the waiting row, Use code leaves with the field):
@@ -501,7 +503,7 @@ export function AccountPanel({
   // Focus that moves anywhere else (the person's own move) cancels the request.
   useEffect(() => {
     if (!pendingFocus) return;
-    const drop = (): void => setPendingFocus(null);
+    const drop = (): void => setPendingFocus((now) => settleFocusRequest(now, pendingFocus, false));
     document.addEventListener('focusin', drop);
     return () => document.removeEventListener('focusin', drop);
   }, [pendingFocus]);
