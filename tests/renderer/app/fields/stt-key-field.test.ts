@@ -1,10 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SttSection } from '../../../../src/renderer/app/fields/SttSection';
-import { sttNameFor } from '../../../../src/renderer/app/fields/use-stt-name';
+import { Setup } from '../../../../src/renderer/app/setup/Setup';
+import { DEEPGRAM } from '../../../../src/shared/stt-providers';
 import { DEFAULT_SETTINGS } from '../../../../src/shared/constants';
 import { sttNeedsKeyField } from '../../../../src/renderer/app/fields/stt-key-field';
+
+const h = vi.hoisted(() => ({ store: true }));
+vi.mock('../../../../src/shared/flavour', () => ({
+  get FLAVOUR() {
+    return h.store ? 'store' : 'github';
+  },
+  accountAvailable: () => h.store,
+}));
 
 describe('sttNeedsKeyField', () => {
   it('is true for a shipped provider that needs a key, from the shared spec and so on the first render', () => {
@@ -17,18 +26,56 @@ describe('sttNeedsKeyField', () => {
 });
 
 describe('the transcription section with the account', () => {
+  const settingsFor = (llmProvider: string): typeof DEFAULT_SETTINGS => ({
+    ...DEFAULT_SETTINGS,
+    llm: { ...DEFAULT_SETTINGS.llm, provider: llmProvider },
+  });
   const render = (llmProvider: string): string =>
     renderToStaticMarkup(
-      React.createElement(SttSection, {
-        settings: { ...DEFAULT_SETTINGS, llm: { ...DEFAULT_SETTINGS.llm, provider: llmProvider } },
+      React.createElement(SttSection, { settings: settingsFor(llmProvider), update: async () => undefined }),
+    );
+  // Controls by element: a provider list (combobox), a key field (textbox) and the Test button.
+  const controls = (html: string): { combobox: boolean; textbox: boolean; testButton: boolean } => ({
+    combobox: /<select\b/.test(html),
+    textbox: /<input\b/.test(html),
+    testButton: />Test connection<\/button>/.test(html),
+  });
+  beforeEach(() => {
+    h.store = true;
+  });
+
+  it('answers on the account: one note naming the speech service, and nothing to choose, type or test', () => {
+    const html = render('howdunnit');
+    expect(html).toContain(DEEPGRAM.name);
+    expect(controls(html)).toEqual({ combobox: false, textbox: false, testButton: false });
+    expect(html).not.toContain('<label');
+  });
+
+  it('own keys: the provider list, the key field and Test, and no account note', () => {
+    const html = render('anthropic');
+    expect(html).not.toContain('Howdunnit account');
+    expect(controls(html)).toEqual({ combobox: true, textbox: true, testButton: true });
+    expect(html).toContain('>Provider</label>');
+  });
+
+  it('the GitHub build, even with a saved account provider: the own-key fields', () => {
+    h.store = false;
+    const html = render('howdunnit');
+    expect(controls(html)).toEqual({ combobox: true, textbox: true, testButton: true });
+  });
+
+  it('first-run setup with the account does not show the transcription key section', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(Setup, {
+        settings: settingsFor('howdunnit'),
         update: async () => undefined,
+        onFinished: () => undefined,
+        initialStep: 2,
+        accountListed: true,
       }),
     );
-  it('names the speech provider in a note while answers use the account, and has no note otherwise', () => {
-    const name = sttNameFor(DEFAULT_SETTINGS.stt.provider, {});
-    const note = (html: string): string | undefined =>
-      /<p[^>]*data-testid="stt-account-note"[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1];
-    expect(note(render('howdunnit'))).toContain(name);
-    expect(note(render('anthropic'))).toBeUndefined();
+    expect(controls(html).combobox).toBe(false);
+    expect(controls(html).textbox).toBe(false);
+    expect(controls(html).testButton).toBe(false);
   });
 });

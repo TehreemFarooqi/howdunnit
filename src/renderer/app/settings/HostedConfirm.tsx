@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { Mark } from '../../common/design/Icon';
+import { DEEPGRAM } from '../../../shared/stt-providers';
 import { modalKey, type HostedProject } from './account-flow';
 
 const FOCUSABLE = 'button:not(:disabled), [tabindex="0"]';
@@ -84,6 +85,11 @@ export function HostedConfirm({
             <p className="body-s">
               When project notes are built or caught up, redacted code and your Claude Code and Cursor history go the
               same way. When you ask a question, it goes with the project notes.
+            </p>
+            <p className="body-s">
+              Meeting audio goes to {DEEPGRAM.name} on Howdunnit&apos;s account: Howdunnit&apos;s server hands each
+              audio stream a short-lived pass and counts the minutes, and the audio goes from this PC straight to{' '}
+              {DEEPGRAM.name}.
             </p>
           </div>
           {notice && (

@@ -30,6 +30,7 @@ import {
   type SignInProgress,
 } from '../../../../src/renderer/app/settings/account-flow';
 import { ACCOUNT_SENTENCES } from '../../../../src/shared/account-reasons';
+import { DEEPGRAM } from '../../../../src/shared/stt-providers';
 import type { AccountStatus, ProviderInfo } from '../../../../src/shared/types';
 
 // There is no DOM in this suite, so a screen is drawn to markup and read back by role and accessible name: a button by its text, a field by
@@ -369,6 +370,14 @@ describe('the confirmation dialog', () => {
     expect(textOfId(m, /aria-describedby="([^"]*)"/.exec(d)?.[1])).toMatch(/server/i);
   });
 
+  it("its description says meetings go to the speech service on Howdunnit's account", () => {
+    const m = dialog();
+    const d = /<section\b([^>]*role="dialog"[^>]*)>/.exec(m)?.[1] ?? '';
+    const id = /aria-describedby="([^"]*)"/.exec(d)?.[1];
+    // The description is a block of paragraphs: read up to the end of its block.
+    const block = new RegExp(`id="${id}"[^>]*>([\\s\\S]*?)</div>`).exec(m)?.[1] ?? '';
+    expect(strip(block)).toContain(DEEPGRAM.name);
+  });
   it('lists the projects it was given by name, and nothing else as a list item', () => {
     const items = all(dialog(), 'li').map((i) => i.text);
     expect(items).toEqual(['payments-api', 'web & admin']);

@@ -1,23 +1,21 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import type { ProviderInfo, VerifyResult } from '../../../shared/types';
-import { isAccountProviderId } from '../../../shared/providers';
+import { listensThroughAccount } from '../../../shared/account-listening';
+import { DEEPGRAM } from '../../../shared/stt-providers';
 import { requestGate } from '../../common/request-gate';
 import type { SettingsProps } from '../useSettings';
 import { KeyField } from './KeyField';
 import { sttNeedsKeyField } from './stt-key-field';
-import { useSttName } from './use-stt-name';
 import { verifyCall, VerifyResultView } from './LlmSection';
 
-/** Said while answers use the account: it does not cover meetings. A component of its own, so the name is read only when the note is drawn. */
-function AccountNote({ sttProviderId }: { sttProviderId: string }): React.JSX.Element {
-  const sttName = useSttName(sttProviderId);
+/** While answers use the account, meetings listen through it: one speech service, no key, nothing to choose or test. */
+function AccountListeningNote(): React.JSX.Element {
   return (
     <p className="body-s hd-muted" data-testid="stt-account-note">
-      Your Howdunnit account covers answers. Meetings still need a key of your own for {sttName}.
+      Meetings use {DEEPGRAM.name} through your Howdunnit account. There is no key to add.
     </p>
   );
 }
-
 /** The transcription fields: provider, key and a Test button. */
 export function SttSection({
   settings,
@@ -68,9 +66,9 @@ export function SttSection({
     const show = verifyGate.guard(setVerify);
     show(await verifyCall(() => window.howdunnit.providerVerify('stt', id)));
   };
+  if (listensThroughAccount(settings.llm.provider)) return <AccountListeningNote />;
   return (
     <>
-      {isAccountProviderId(settings.llm.provider) && <AccountNote sttProviderId={settings.stt.provider} />}
       <div className="field">
         <label className="hd-label" htmlFor={providerId}>
           Provider
