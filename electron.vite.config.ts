@@ -4,6 +4,7 @@ import type { Plugin } from 'vite';
 import { resolve } from 'path';
 import { PROD_CSP, devCsp } from './src/shared/csp';
 import { copyGrammarsPlugin } from './scripts/copy-grammars.mjs';
+import { serverOriginFor } from './src/shared/server-origin';
 
 // Dev server only: relax the page policy just enough for Vite (inline refresh
 // preamble, HMR websocket). Built pages keep the strict policy untouched.
@@ -20,6 +21,13 @@ const devServerCsp = (): Plugin => ({
 const flavour = process.env.HOWDUNNIT_FLAVOUR === 'store' ? 'store' : 'github';
 const define = { __HOWDUNNIT_FLAVOUR__: JSON.stringify(flavour) };
 
+// The account server's address, fixed at build time: the Store build's default, or the one a staging build names in HOWDUNNIT_SERVER_URL.
+// The GitHub build has none. Only the main process uses it.
+const mainDefine = {
+  ...define,
+  __HOWDUNNIT_SERVER_ORIGIN__: JSON.stringify(serverOriginFor(flavour, process.env.HOWDUNNIT_SERVER_URL) ?? ''),
+};
+
 // Where the build is written. Always out/ (the folder the installer packs) except for the Store build the end-to-end tests launch,
 // which tests/e2e/global-setup.ts makes into its own folder so a Store flavour can never be left where the installer reads.
 const outRoot = process.env.HOWDUNNIT_OUT_DIR;
@@ -29,7 +37,7 @@ const outDirOf = (part: string): { outDir?: string } => (outRoot ? { outDir: res
 
 export default defineConfig({
   main: {
-    define,
+    define: mainDefine,
     plugins: [
       externalizeDepsPlugin(),
       copyGrammarsPlugin(outRoot ? resolve(__dirname, outRoot, 'main', 'grammars') : undefined),
