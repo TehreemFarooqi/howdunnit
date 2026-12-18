@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { HeardTurn, MeetingStatus, Settings } from '../../../../src/shared/types';
-import { initialAsk, STATUS_WORKING, type AskState } from '../../../../src/renderer/common/ask-state';
+import { initialAsk, STATUS_DONE, STATUS_WORKING, type AskState } from '../../../../src/renderer/common/ask-state';
 import { FONT_MAX, FONT_MIN, OPACITY_MAX, OPACITY_MIN } from '../../../../src/renderer/common/meeting-bar';
 import { MIC_UNAVAILABLE_NOTICE, PC_UNAVAILABLE_NOTICE } from '../../../../src/shared/audio';
 import { barView, cardQuestion, type BarInput } from '../../../../src/renderer/overlay/bar-view';
@@ -311,18 +311,19 @@ describe('the answer card', () => {
     status: 'done',
     projectId: 'p1',
     text: 'It reads the retry-after header.',
-    cost: null,
   };
   const card = (state: AskState, question: string | undefined): string =>
-    renderToStaticMarkup(React.createElement(AnswerCard, { state, question, elapsedMs: 1400, onClose: noop }));
+    renderToStaticMarkup(React.createElement(AnswerCard, { state, question, onClose: noop }));
 
   it('is closed when there is no answer', () => {
     expect(card(initialAsk, undefined)).toBe('');
   });
-  it('shows the time, the question and the answer, with a close button and a copy button that are named', () => {
+  it('shows the plain done status with no time, the question and the answer, with a close button and a copy button that are named', () => {
     const html = card(done, 'How does the retry know when to back off?');
     expect(has(html, 'answer-card')).toBe(true);
-    expect(html).toContain('1.4');
+    expect(textOf(html, 'ask-status')).toBe(STATUS_DONE);
+    expect(html).not.toMatch(/\d+(\.\d+)?s\b/);
+    expect(html).not.toContain('$');
     expect(html).toContain('How does the retry know when to back off?');
     expect(html).toContain('It reads the retry-after header.');
     expect(tag(html, 'answer-close')).toContain('aria-label="Close answer"');

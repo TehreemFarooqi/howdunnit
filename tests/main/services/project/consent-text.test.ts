@@ -140,6 +140,13 @@ describe('what the disclosure says a build costs', () => {
   it('gives no dollar figure in advance: the cost follows the features, which are not known until the map is made', () => {
     for (const info of PROVIDERS) expect(JSON.stringify(disclosure(info).estimate)).not.toContain('$');
   });
+  it('does not say the card shows the spend: no such control exists', () => {
+    for (const info of PROVIDERS) {
+      const cost = disclosure(info).estimate.items[0];
+      expect(cost).not.toMatch(/\bcard\b/i);
+      expect(cost).not.toMatch(/shows? the spend|no spend/i);
+    }
+  });
   it('names the one who bills for a priced provider, without the bracketed part of its name', () => {
     expect(disclosure(known).estimate.items[0]).toContain('Anthropic');
     expect(disclosure({ ...known, providerName: 'Anthropic (Claude)' }).estimate.items[0]).not.toContain('(Claude)');

@@ -241,17 +241,15 @@ function Sources({
     />
   );
 }
-/** The visible status line ("Thinking…", "Dunnit in 1.4s"): the first line inside the answer card. It has no live-region role; see StatusLive. */
+/** The visible status line ("Thinking…", "Dunnit"): the first line inside the answer card. It has no live-region role; see StatusLive. */
 export function StatusLine({
   status,
   notFound,
-  elapsedMs,
 }: {
   status: AskStatus;
   notFound: string | null;
-  elapsedMs: number | null;
 }): React.JSX.Element | null {
-  const text = statusLine(status, notFound, elapsedMs);
+  const text = statusLine(status, notFound);
   if (!text) return null;
   return (
     <div className={`hd-label${status === 'done' ? ' hd-label--edge' : ''}`} data-testid="ask-status">
@@ -267,35 +265,25 @@ export function StatusLine({
 export function StatusLive({
   status,
   notFound,
-  elapsedMs,
   cutShort = false,
 }: {
   status: AskStatus;
   notFound: string | null;
-  elapsedMs: number | null;
   cutShort?: boolean;
 }): React.JSX.Element {
   return (
     <div className="hd-visually-hidden" role="status" aria-live="polite" data-testid="ask-status-live">
-      {liveStatus(status, notFound, elapsedMs, cutShort)}
+      {liveStatus(status, notFound, cutShort)}
     </div>
   );
 }
 
-export function AnswerView({
-  state,
-  question,
-  elapsedMs = null,
-}: {
-  state: AskState;
-  question?: string;
-  elapsedMs?: number | null;
-}): React.JSX.Element | null {
+export function AnswerView({ state, question }: { state: AskState; question?: string }): React.JSX.Element | null {
   if (state.status === 'idle') return null;
   const waiting = state.status === 'working' && holdBack(state.text);
   return (
     <div className="hd-answer" role="region" aria-label="Answer" data-testid="ask-answer">
-      <StatusLine status={state.status} notFound={state.notFound} elapsedMs={elapsedMs} />
+      <StatusLine status={state.status} notFound={state.notFound} />
       {question && <p className="hd-answer__q">{question}</p>}
       {state.notFound !== null && (
         <div className="ask-notfound" data-testid="not-found">
@@ -330,9 +318,6 @@ export function AnswerView({
           )}
           {state.feedbackId !== null && <AnswerFeedback key={state.feedbackId} feedbackId={state.feedbackId} />}
         </div>
-      )}
-      {state.status === 'done' && state.cost !== null && (
-        <div className="hd-label">~${state.cost.toFixed(4)} (estimate)</div>
       )}
     </div>
   );

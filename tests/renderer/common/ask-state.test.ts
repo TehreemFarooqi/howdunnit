@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AskTimer,
   askReducer,
   holdBack,
   initialAsk,
@@ -53,12 +52,8 @@ describe('askReducer', () => {
     expect(s.references).toEqual([code]);
   });
   it('takes the final text and references from done, and the cost', () => {
-    const s = run(
-      { type: 'start' },
-      { type: 'delta', text: 'raw [S77]' },
-      { type: 'done', done: done({ usage: { inputTokens: 1, outputTokens: 1, estimatedCost: 0.01 } }) },
-    );
-    expect(s).toMatchObject({ status: 'done', text: 'Final.', references: [code], notFound: null, cost: 0.01 });
+    const s = run({ type: 'start' }, { type: 'delta', text: 'raw [S77]' }, { type: 'done', done: done() });
+    expect(s).toMatchObject({ status: 'done', text: 'Final.', references: [code], notFound: null });
   });
   it('replaces streamed references with the authoritative ones from done', () => {
     const other: Reference = { ...code, blockId: 'S2', path: 'src/other.ts' };
@@ -260,38 +255,6 @@ describe('event and reply in either order', () => {
   });
 });
 
-describe('AskTimer', () => {
-  it('times from begin to the first done of the same request', () => {
-    const t = new AskTimer();
-    t.begin(7, 1000);
-    expect(t.finish(7, 2400)).toBe(1400);
-  });
-  it('fixes the time at the first finish: a later finish or settle does not move it', () => {
-    const t = new AskTimer();
-    t.begin(7, 1000);
-    expect(t.finish(7, 2000)).toBe(1000);
-    expect(t.finish(7, 9000)).toBeNull();
-  });
-  it('is cleared on cancel', () => {
-    const t = new AskTimer();
-    t.begin(7, 1000);
-    t.cancel();
-    expect(t.finish(7, 2000)).toBeNull();
-  });
-  it('ignores a done for an older request', () => {
-    const t = new AskTimer();
-    t.begin(7, 1000);
-    t.begin(8, 1500);
-    expect(t.finish(7, 2000)).toBeNull();
-    expect(t.finish(8, 2500)).toBe(1000);
-  });
-  it('is never negative', () => {
-    const t = new AskTimer();
-    t.begin(7, 5000);
-    expect(t.finish(7, 4000)).toBe(0);
-  });
-});
-
 describe('the request id useAsk shows', () => {
   it('is the id of the request whose events are being shown, and none while nothing is shown', () => {
     expect(shownRequestId('idle', 7)).toBeNull();
@@ -403,9 +366,9 @@ describe('an answer the provider stopped early', () => {
   });
 
   it('is announced: the live status carries the notice for a cut-short answer only', () => {
-    expect(liveStatus('done', null, 1400, true)).toContain(STATUS_CUT_SHORT);
-    expect(liveStatus('done', null, 1400, false)).not.toContain(STATUS_CUT_SHORT);
-    expect(liveStatus('working', null, null, true)).not.toContain(STATUS_CUT_SHORT);
+    expect(liveStatus('done', null, true)).toContain(STATUS_CUT_SHORT);
+    expect(liveStatus('done', null, false)).not.toContain(STATUS_CUT_SHORT);
+    expect(liveStatus('working', null, true)).not.toContain(STATUS_CUT_SHORT);
   });
 });
 

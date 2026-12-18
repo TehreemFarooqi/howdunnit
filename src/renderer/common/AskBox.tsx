@@ -21,7 +21,7 @@ export function AskBox({
   /** Whether the view holding this box is on screen. Coming back to it, a refusal left over from before is gone. */
   visible?: boolean;
 }): React.JSX.Element {
-  const { state, ask, blocked, cancel, dismiss, elapsedMs, asked } = useAsk();
+  const { state, ask, blocked, cancel, dismiss, asked } = useAsk();
   const wasVisible = useRef(visible);
   useEffect(() => {
     if (visible && !wasVisible.current && state.status === 'error') dismiss();
@@ -78,8 +78,8 @@ export function AskBox({
           {idleHint}
         </p>
       )}
-      <StatusLive status={state.status} notFound={state.notFound} elapsedMs={elapsedMs} cutShort={state.cutShort} />
-      <AnswerView state={state} question={asked ?? undefined} elapsedMs={elapsedMs} />
+      <StatusLive status={state.status} notFound={state.notFound} cutShort={state.cutShort} />
+      <AnswerView state={state} question={asked ?? undefined} />
       <AiNotice />
     </div>
   );

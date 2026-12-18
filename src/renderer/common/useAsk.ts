@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { AskOutcome } from '../../shared/types';
 import {
-  AskTimer,
   AutoDeferral,
   askReducer,
   autoAnswerAction,
@@ -28,9 +27,8 @@ import {
 interface Meta {
   requestId: number | null;
   asked: string | null;
-  elapsedMs: number | null;
 }
-const NO_META: Meta = { requestId: null, asked: null, elapsedMs: null };
+const NO_META: Meta = { requestId: null, asked: null };
 
 export function useAsk(): {
   state: AskState;
@@ -45,17 +43,12 @@ export function useAsk(): {
   dismiss(): void;
   /** The id of the request whose answer is on screen; null when none is. Lets a page match what main sent about that request. */
   requestId: number | null;
-  /** Milliseconds from sending the question to the first `done` event of that request; null while working and when idle. */
-  elapsedMs: number | null;
   /** The typed question of the current answer, trimmed as sent; null for a heard question (main supplies that one). */
   asked: string | null;
 } {
   const [state, dispatch] = useReducer(askReducer, initialAsk);
-  const [elapsedMs, setElapsedMs] = useState<number | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
   const [requestId, setRequestId] = useState<number | null>(null);
-  /** Times the current request from sending to its first `done`. */
-  const timer = useRef(new AskTimer());
   const current = useRef<number | null>(null);
   const working = useRef(false);
   working.current = state.status === 'working';
@@ -69,7 +62,7 @@ export function useAsk(): {
 
   /** What the card shows next to its answer, kept for the card an automatic answer is pending in front of. */
   const shownMeta = useRef<Meta>(NO_META);
-  shownMeta.current = { requestId, asked, elapsedMs };
+  shownMeta.current = { requestId, asked };
   const behindMeta = useRef<Meta>(NO_META);
 
   /** Every action goes through here, so the state read between renders is the one the reducer holds. */
@@ -80,13 +73,11 @@ export function useAsk(): {
 
   /**
    * A pending automatic answer ended without showing anything (NOT_FOUND, an error, or main dropped it): the request is over and the card is given
-   * back as it was, with its question and timing. Nothing is shown or announced, and a bar that is collapsed stays collapsed.
+   * back as it was, with its question. Nothing is shown or announced, and a bar that is collapsed stays collapsed.
    */
   const endPending = useCallback(() => {
     current.current = null;
     working.current = false;
-    timer.current.cancel();
-    setElapsedMs(behindMeta.current.elapsedMs);
     setAsked(behindMeta.current.asked);
     setRequestId(behindMeta.current.requestId);
     apply({ type: 'restore' });
@@ -103,10 +94,6 @@ export function useAsk(): {
       api.onAnswerReference((e) => send(routeAnswerEvent(current.current, 'reference', e))),
       api.onAnswerDone((e) => {
         const a = routeAnswerEvent(current.current, 'done', e);
-        if (a) {
-          const ms = timer.current.finish(e.requestId, performance.now());
-          if (ms !== null) setElapsedMs(ms);
-        }
         if (endsQuietly(stateRef.current, a)) return endPending();
         send(a);
       }),
@@ -132,8 +119,6 @@ export function useAsk(): {
       // An automatic answer starts pending: the card keeps what it shows now, and gets it back if the answer ends without text.
       if (by === 'auto' && !hiddenPending(stateRef.current))
         behindMeta.current = stateRef.current.status === 'idle' ? NO_META : shownMeta.current;
-      timer.current.begin(requestId, performance.now());
-      setElapsedMs(null);
       setAsked(null);
       setRequestId(requestId);
       deferred.current.clear(); // a new Ask of any kind makes a held question stale
@@ -142,10 +127,6 @@ export function useAsk(): {
       call(requestId).then(
         (result) => {
           const a = settleStart(current.current, requestId, { ok: true, result });
-          if (a && a.type === 'done') {
-            const ms = timer.current.finish(requestId, performance.now());
-            if (ms !== null) setElapsedMs(ms);
-          }
           if (endsQuietly(stateRef.current, a)) return endPending();
           if (a) apply(a);
           // An automatic answer that main dropped (a manual Ask took the question, or the meeting ended) leaves nothing to show.
@@ -203,8 +184,6 @@ export function useAsk(): {
     const requestId = current.current;
     current.current = null;
     working.current = false;
-    timer.current.cancel();
-    setElapsedMs(null);
     if (requestId !== null) void window.howdunnit.askCancel(requestId);
     apply({ type: 'cancel' });
   }, [apply]);
@@ -212,17 +191,16 @@ export function useAsk(): {
   const dismiss = useCallback(() => {
     if (working.current) cancel(); // only a request still being written is cancelled in main
     deferred.current.clear();
-    timer.current.cancel();
     current.current = null;
     setAsked(null);
     setRequestId(null);
     apply({ type: 'dismiss' });
   }, [apply, cancel]);
 
-  // While an automatic answer is pending the card shows what it showed before, with that card's own question and timing.
+  // While an automatic answer is pending the card shows what it showed before, with that card's own question.
   const hidden = hiddenPending(state);
   const shown = visibleState(state);
-  const meta = hidden ? behindMeta.current : { requestId, asked, elapsedMs };
+  const meta = hidden ? behindMeta.current : { requestId, asked };
   return {
     state: shown,
     ask,
@@ -233,6 +211,5 @@ export function useAsk(): {
     dismiss,
     requestId: shownRequestId(shown.status, meta.requestId),
     asked: shown.status === 'idle' ? null : meta.asked,
-    elapsedMs: shown.status === 'done' ? meta.elapsedMs : null,
   };
 }

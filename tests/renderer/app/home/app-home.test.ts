@@ -631,12 +631,13 @@ describe('the project card', () => {
       expect(row(html, 'map')).toContain('2 min 5 s');
     });
 
-    it('shows the time left as an estimate, a note, the spend so far and the Stop of the build', () => {
+    it('shows the time left as an estimate, a note and the Stop of the build, with no dollar figure', () => {
       const left = cardView(project(), preparing, null, false, NOW).progress?.left;
       expect(left).toBeTruthy();
       expect(html).toMatch(new RegExp(`data-testid="progress-left">[^<]*${left}`));
       expect(html).toContain('data-testid="progress-note"');
-      expect(html).toMatch(/data-testid="progress-cost">[^<]*1\.20/);
+      expect(html).not.toContain('data-testid="progress-cost"');
+      expect(html).not.toContain('$');
       expect(html.match(/data-testid="stop-build"/g)).toHaveLength(1);
       expect(html).not.toContain('data-testid="cancel-index"');
     });
@@ -714,7 +715,7 @@ describe('the project card', () => {
     });
 
     it('draws no list element when there are no rows', () => {
-      const view = { rows: [], left: null, cost: null, note: false };
+      const view = { rows: [], left: null, note: false };
       expect(renderToStaticMarkup(React.createElement(ProgressRows, { view }))).not.toContain('<ol');
     });
   });

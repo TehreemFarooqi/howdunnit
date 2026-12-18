@@ -100,7 +100,7 @@ test.describe('typed flow', () => {
           timeout: 30_000,
         });
         await expect(main.getByTestId('source-file').first()).toHaveText(/^src\//);
-        await expect(main.getByTestId('ask-status')).toHaveText(/^Dunnit in \d+\.\ds$/);
+        await expect(main.getByTestId('ask-status')).toHaveText('Dunnit');
         await expect(main.getByTestId('source-history')).toHaveCount(0);
       });
 
@@ -127,7 +127,7 @@ test.describe('typed flow', () => {
       await test.step('5. an unanswerable question: NOT_FOUND', async () => {
         await ask(main, 'What colour is the office kettle in Lisbon?');
         await expect(main.getByTestId('not-found')).toContainText('office kettle', { timeout: 30_000 });
-        await expect(main.getByTestId('ask-status')).toHaveText(/^Not found, \d+\.\ds$/);
+        await expect(main.getByTestId('ask-status')).toHaveText('Not found');
         await expect(main.getByTestId('source-file')).toHaveCount(0);
         await expect(main.getByTestId('source-history')).toHaveCount(0);
       });

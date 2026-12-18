@@ -7,19 +7,15 @@ import type { CoverageSummary } from '../../../src/shared/types';
 import { REINCLUDE_HINT } from '../../../src/shared/skip-labels';
 
 describe('statusLine', () => {
-  const cases: Array<[AskStatus, string | null, number | null, string | null]> = [
-    ['working', null, null, 'Thinking…'],
-    ['done', null, 1400, 'Dunnit in 1.4s'],
-    ['done', null, 1450, 'Dunnit in 1.5s'],
-    ['done', null, 20, 'Dunnit in 0.1s'],
-    ['done', 'the kettle', 3800, 'Not found, 3.8s'],
-    ['done', null, null, 'Dunnit'],
-    ['done', 'x', null, 'Not found'],
-    ['error', null, null, null],
-    ['idle', null, null, null],
+  const cases: Array<[AskStatus, string | null, string | null]> = [
+    ['working', null, 'Thinking…'],
+    ['done', null, 'Dunnit'],
+    ['done', 'the kettle', 'Not found'],
+    ['error', null, null],
+    ['idle', null, null],
   ];
-  it.each(cases)('%s / %s / %s gives %s', (status, notFound, ms, want) => {
-    expect(statusLine(status, notFound, ms)).toBe(want);
+  it.each(cases)('%s / %s gives %s', (status, notFound, want) => {
+    expect(statusLine(status, notFound)).toBe(want);
   });
 });
 

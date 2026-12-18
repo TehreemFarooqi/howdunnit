@@ -11,13 +11,11 @@ import { Icon } from '../../common/design/Icon';
 export function AnswerCard({
   state,
   question,
-  elapsedMs,
   maxHeight,
   onClose,
 }: {
   state: AskState;
   question: string | undefined;
-  elapsedMs: number | null;
   /** Set when main limits the window: the card then scrolls inside itself. */
   maxHeight?: number;
   onClose: () => void;
@@ -29,7 +27,7 @@ export function AnswerCard({
       data-testid="answer-card"
       style={maxHeight === undefined ? undefined : { maxHeight }}
     >
-      <StatusLive status={state.status} notFound={state.notFound} elapsedMs={elapsedMs} cutShort={state.cutShort} />
+      <StatusLive status={state.status} notFound={state.notFound} cutShort={state.cutShort} />
       <button
         type="button"
         className="hd-iconbtn bar-card__close"
@@ -39,7 +37,7 @@ export function AnswerCard({
       >
         <Icon name="close" size={16} />
       </button>
-      <AnswerView state={state} question={question} elapsedMs={elapsedMs} />
+      <AnswerView state={state} question={question} />
       {state.status === 'done' && <AiNotice />}
     </div>
   );

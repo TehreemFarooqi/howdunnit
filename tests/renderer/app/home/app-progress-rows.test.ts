@@ -75,13 +75,12 @@ const running = (
 const reading: IndexProgress = { projectId: 'p1', phase: 'code', done: 12, total: 40 };
 
 describe('progressView: reading the folder', () => {
-  it('a code-only read shows one running row, no estimate, no note and no cost line', () => {
+  it('a code-only read shows one running row, no estimate and no note', () => {
     const v = progressView(project({ indexing: true, summary: null }), null, reading, NOW)!;
     expect(v.rows).toHaveLength(1);
     expect(v.rows[0]).toMatchObject({ key: 'index', state: 'running', time: '', estimate: '' });
     expect(v.rows[0].detail).toMatch(/\b12\b.*\b40\b/);
     expect(v.left).toBeNull();
-    expect(v.cost).toBeNull();
     expect(v.note).toBe(false);
   });
 
@@ -376,32 +375,18 @@ describe('progressView: estimates from what is known', () => {
   });
 });
 
-describe('progressView: the cost line', () => {
-  it('a priced build shows the spend so far as an estimate', () => {
-    expect(progressView(project(), status(), null, NOW)!.cost).toContain('$1.20');
-    expect(progressView(project(), status({ progress: progress({ spentUsd: 1.236 }) }), null, NOW)!.cost).toContain(
-      '$1.24',
-    );
-    expect(progressView(project(), status(), null, NOW)!.cost).not.toContain('NaN');
-  });
-
-  it('an unpriced build shows no cost line, and the view holds no dollar sign anywhere', () => {
-    const rows: BuildStageRow[] = [
-      done('map', 1),
-      running('decisions', NOW - 1000, { done: 1, total: 4 }),
-      waiting('pages'),
-      waiting('system'),
-    ];
-    const v = progressView(project(), status({ progress: progress({ priced: false, spentUsd: 0, rows }) }), null, NOW)!;
-    expect(v.cost).toBeNull();
+describe('progressView: no dollar figure', () => {
+  it('a priced build shows no cost and the view holds no dollar sign anywhere', () => {
+    const v = progressView(project(), status(), null, NOW)!;
+    expect(v).not.toHaveProperty('cost');
     expect(JSON.stringify(v)).not.toContain('$');
-  });
-
-  it('shows no figure while it is not known whether the provider is priced', () => {
-    expect(progressView(project(), status({ progress: null }), null, NOW)!.cost).toBeNull();
-    expect(
-      progressView(project({ indexing: true, summary: null }), null, { ...reading, thenBuild: true }, NOW)!.cost,
-    ).toBeNull();
+    const readView = progressView(
+      project({ indexing: true, summary: null }),
+      null,
+      { ...reading, thenBuild: true },
+      NOW,
+    )!;
+    expect(JSON.stringify(readView)).not.toContain('$');
   });
 });
 
@@ -475,10 +460,5 @@ describe('progressView: display guards', () => {
     const v = progressView(project(), status({ progress: progress({ rows }) }), null, NOW)!;
     expect(v.rows[1].detail).toContain('150 of 150');
     expect(v.rows[2].detail).toContain('8 of 8');
-  });
-  it('a spend that is not a finite number gives no cost line and does not throw', () => {
-    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, undefined as unknown as number]) {
-      expect(progressView(project(), status({ progress: progress({ spentUsd: bad }) }), null, NOW)!.cost).toBeNull();
-    }
   });
 });

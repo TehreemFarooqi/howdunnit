@@ -21,7 +21,7 @@ export interface ProgressRowsProps {
   view: ProgressView;
 }
 
-/** What a read or a build before ready looks like: the time left, one row per stage and the note. It decides nothing: `view` holds every word. The cost line and Stop are the card's foot. */
+/** What a read or a build before ready looks like: the time left, one row per stage and the note. It decides nothing: `view` holds every word. Stop is the card's foot. */
 export function ProgressRows({ view }: ProgressRowsProps): React.JSX.Element {
   return (
     <div className="progress-rows" data-testid="connect-progress">

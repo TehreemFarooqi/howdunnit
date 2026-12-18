@@ -108,11 +108,7 @@ export function ProjectCardView({ project: p, notes, view, ui, on, refs }: Proje
 
   // Stop is quiet: the page has one primary button and it is Start meeting. It is drawn in one place, the card's foot, so it stays mounted from reading to ready.
   const stopView = view.stop ? stopButton(view.stop, p.name, ui.stopping === view.stop) : null;
-  const footText = view.progress?.cost ? (
-    <p className="body-s hd-muted project-card__foot-text" data-testid="progress-cost">
-      {view.progress.cost}
-    </p>
-  ) : view.background ? (
+  const footText = view.background ? (
     <p className="body-s hd-muted project-card__foot-text" data-testid="progress-background">
       {view.background}
     </p>

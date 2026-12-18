@@ -10,7 +10,13 @@ import {
   StatusLive,
 } from '../../../src/renderer/common/AnswerView';
 import { AskBox } from '../../../src/renderer/common/AskBox';
-import { initialAsk, STATUS_CUT_SHORT, STATUS_WORKING, type AskState } from '../../../src/renderer/common/ask-state';
+import {
+  initialAsk,
+  STATUS_CUT_SHORT,
+  STATUS_DONE,
+  STATUS_WORKING,
+  type AskState,
+} from '../../../src/renderer/common/ask-state';
 import type * as UseAsk from '../../../src/renderer/common/useAsk';
 import { DEFAULT_SETTINGS } from '../../../src/shared/constants';
 import { sourceLines } from '../../../src/renderer/common/sources';
@@ -35,7 +41,6 @@ vi.mock('../../../src/renderer/common/useAsk', async (importOriginal) => {
             cancel: noop,
             dismiss: noop,
             requestId: 1,
-            elapsedMs: null,
             asked: 'How are jobs claimed?',
           }
         : actual.useAsk(),
@@ -97,23 +102,20 @@ describe('AnswerView', () => {
   it('shows the working status while working with no text, and no answer text', () => {
     const html = view({ ...initialAsk, status: 'working', projectId: 'p1' });
     expect(html).not.toContain('answer-text');
-    const status = renderToStaticMarkup(
-      React.createElement(StatusLine, { status: 'working', notFound: null, elapsedMs: null }),
-    );
+    const status = renderToStaticMarkup(React.createElement(StatusLine, { status: 'working', notFound: null }));
     expect(status).toContain('data-testid="ask-status"');
     expect(status).toContain(STATUS_WORKING);
   });
 
-  it('shows a finished answer with its time, a plain file link, the cost as an estimate, and the copy answer action', () => {
-    const html = view(done({ references: [code], cost: 0.01 }), { elapsedMs: 1400 });
-    const status = renderToStaticMarkup(
-      React.createElement(StatusLine, { status: 'done', notFound: null, elapsedMs: 1400 }),
-    );
-    expect(status).toContain('1.4');
+  it('shows a finished answer with a plain file link and the copy answer action, and no time and no dollar figure', () => {
+    const html = view(done({ references: [code] }));
+    const status = renderToStaticMarkup(React.createElement(StatusLine, { status: 'done', notFound: null }));
+    expect(textOf(status, 'ask-status')).toBe(STATUS_DONE);
+    expect(html).not.toMatch(/\d+(\.\d+)?s\b/);
+    expect(html).not.toContain('$');
     expect(html).toMatch(/<button[^>]*data-testid="reveal-reference"[^>]*>src\/queue\.ts<\/button>/);
     for (const id of ['answer-sources', 'source-file', 'reveal-reference', 'copy-answer', 'answer-text'])
       expect(html).toContain(`data-testid="${id}"`);
-    expect(html).toContain('~$0.0100 (estimate)');
   });
 
   it('draws the sources list only when there are sources', () => {
@@ -133,14 +135,10 @@ describe('AnswerView', () => {
   });
 
   it('marks a question the project could not answer as not found, with how the question was understood', () => {
-    const html = view(done({ text: '', notFound: 'what colour the kettle is' }), { elapsedMs: 3800 });
-    const found = renderToStaticMarkup(
-      React.createElement(StatusLine, { status: 'done', notFound: null, elapsedMs: 3800 }),
-    );
-    const notFound = renderToStaticMarkup(
-      React.createElement(StatusLine, { status: 'done', notFound: 'x', elapsedMs: 3800 }),
-    );
-    expect(notFound).toContain('3.8');
+    const html = view(done({ text: '', notFound: 'what colour the kettle is' }));
+    const found = renderToStaticMarkup(React.createElement(StatusLine, { status: 'done', notFound: null }));
+    const notFound = renderToStaticMarkup(React.createElement(StatusLine, { status: 'done', notFound: 'x' }));
+    expect(notFound).not.toMatch(/\d+(\.\d+)?s\b/);
     expect(notFound).not.toBe(found);
     expect(html).toContain('data-testid="not-found"');
     expect(html).toContain('what colour the kettle is');
@@ -164,9 +162,9 @@ describe('AnswerView', () => {
 });
 
 describe('the status line sits inside the card', () => {
-  it('shows the time and has no live-region role of its own (the live region mirrors it)', () => {
-    const html = view(done(), { elapsedMs: 1400 });
-    expect(textOf(html, 'ask-status')).toContain('1.4');
+  it('has no live-region role of its own (the live region mirrors it)', () => {
+    const html = view(done());
+    expect(textOf(html, 'ask-status')).toBe(STATUS_DONE);
     expect(/data-testid="ask-status"[^>]*role=|role="status"[^>]*data-testid="ask-status"/.test(html)).toBe(false);
   });
   it('appears exactly once in an answer', () => {
@@ -175,7 +173,7 @@ describe('the status line sits inside the card', () => {
       { ...initialAsk, status: 'working' as const, projectId: 'p1' },
       done({ text: '', notFound: 'x' }),
     ]) {
-      expect(view(st, { elapsedMs: 1000, question: 'q' }).match(/data-testid="ask-status"/g)).toHaveLength(1);
+      expect(view(st, { question: 'q' }).match(/data-testid="ask-status"/g)).toHaveLength(1);
     }
   });
   it('while working, the card shows the status and the question, with no answer text yet', () => {
@@ -185,13 +183,13 @@ describe('the status line sits inside the card', () => {
     expect(html).not.toContain('answer-text');
   });
   it('the live region mirrors each of the three status texts and never holds the answer', () => {
-    const live = (status: 'idle' | 'working' | 'done', notFound: string | null, elapsedMs: number | null): string =>
-      renderToStaticMarkup(React.createElement(StatusLive, { status, notFound, elapsedMs }));
-    expect(live('working', null, null)).toContain(STATUS_WORKING);
-    expect(live('done', null, 1400)).toContain('1.4');
-    expect(live('done', 'x', 3800)).toContain('3.8');
-    expect(live('done', 'x', 3800)).not.toBe(live('done', null, 3800));
-    expect(live('idle', null, null)).toMatch(/role="status"[^>]*><\/div>/);
+    const live = (status: 'idle' | 'working' | 'done', notFound: string | null): string =>
+      renderToStaticMarkup(React.createElement(StatusLive, { status, notFound }));
+    expect(live('working', null)).toContain(STATUS_WORKING);
+    expect(live('done', null)).not.toMatch(/\d+(\.\d+)?s\b/);
+    expect(live('done', 'x')).not.toMatch(/\d+(\.\d+)?s\b/);
+    expect(live('done', 'x')).not.toBe(live('done', null));
+    expect(live('idle', null)).toMatch(/role="status"[^>]*><\/div>/);
   });
 });
 
@@ -314,7 +312,7 @@ describe('an answer cut short', () => {
   });
   it('is announced through the polite status region, not by colour', () => {
     const live = renderToStaticMarkup(
-      React.createElement(StatusLive, { status: 'done', notFound: null, elapsedMs: 1400, cutShort: true }),
+      React.createElement(StatusLive, { status: 'done', notFound: null, cutShort: true }),
     );
     expect(live).toMatch(/role="status" aria-live="polite"/);
     expect(live).toContain(STATUS_CUT_SHORT);

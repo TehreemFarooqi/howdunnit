@@ -13,8 +13,6 @@ export interface AskState {
   /** The answer is real text that the provider stopped before it was finished. Set only once the answer is done. */
   cutShort: boolean;
   error: string | null;
-  /** Estimated USD of the call, null when unknown. */
-  cost: number | null;
   /** The project the question was asked of: its references resolve against this one, not the project selected later. */
   projectId: string | null;
   /** An automatic answer: until it has real text it is pending and the card shows what was there before it (see `visibleState`). */
@@ -32,7 +30,6 @@ export const initialAsk: AskState = {
   notFound: null,
   cutShort: false,
   error: null,
-  cost: null,
   projectId: null,
   auto: false,
   feedbackId: null,
@@ -93,7 +90,6 @@ export function askReducer(s: AskState, a: AskAction): AskState {
             notFound: a.done.notFound,
             cutShort: a.done.cutShort,
             error: null,
-            cost: a.done.usage?.estimatedCost ?? null,
             projectId: s.projectId,
             auto: s.auto,
             feedbackId: a.done.feedbackId ?? null,
@@ -246,30 +242,6 @@ export function settleStart(
 }
 
 /**
- * Times one request from sending to the first of its `done` event or its settled call. `finish` answers once per request:
- * a later finish, a finish for another request, or a finish after `cancel` gives null. The result is never negative.
- */
-export class AskTimer {
-  private id: number | null = null;
-  private startedAt = 0;
-
-  begin(requestId: number, now: number): void {
-    this.id = requestId;
-    this.startedAt = now;
-  }
-
-  finish(requestId: number, now: number): number | null {
-    if (this.id === null || this.id !== requestId) return null;
-    this.id = null;
-    return Math.max(0, now - this.startedAt);
-  }
-
-  cancel(): void {
-    this.id = null;
-  }
-}
-
-/**
  * An automatic answer is asked of questions nobody pressed a key for, so it answers only what the project notes cover. A pending one that
  * comes back NOT_FOUND (nothing in the notes for it, or the question was not about this project), fails, or is superseded before it has
  * shown any text leaves no trace: the card is given back as it was. The question call never judges relevance, the answer does, quietly.
@@ -288,25 +260,15 @@ export const STATUS_NOT_FOUND = 'Not found';
 export const STATUS_CUT_SHORT =
   'This answer was cut short. The model stopped before it finished, so it may be incomplete.';
 
-/**
- * The answer's status line, in the design system's words. `elapsedMs` is the time from sending the question to the
- * end of the answer; when it is not known the time is left out. Errors and the idle state have no status line.
- */
-export function statusLine(status: AskStatus, notFound: string | null, elapsedMs: number | null): string | null {
+/** The answer's status line, in the design system's words. Errors and the idle state have no status line. */
+export function statusLine(status: AskStatus, notFound: string | null): string | null {
   if (status === 'working') return STATUS_WORKING;
   if (status !== 'done') return null;
-  const seconds = elapsedMs === null ? null : Math.max(0.1, Math.round(elapsedMs / 100) / 10).toFixed(1);
-  if (notFound !== null) return seconds === null ? STATUS_NOT_FOUND : `${STATUS_NOT_FOUND}, ${seconds}s`;
-  return seconds === null ? STATUS_DONE : `${STATUS_DONE} in ${seconds}s`;
+  return notFound !== null ? STATUS_NOT_FOUND : STATUS_DONE;
 }
 
 /** What assistive technology hears when an answer ends: the status line, and for an answer cut short its notice too, so it is not heard as a whole one. */
-export function liveStatus(
-  status: AskStatus,
-  notFound: string | null,
-  elapsedMs: number | null,
-  cutShort: boolean,
-): string | null {
-  const line = statusLine(status, notFound, elapsedMs);
+export function liveStatus(status: AskStatus, notFound: string | null, cutShort: boolean): string | null {
+  const line = statusLine(status, notFound);
   return line !== null && status === 'done' && cutShort ? `${line}. ${STATUS_CUT_SHORT}` : line;
 }

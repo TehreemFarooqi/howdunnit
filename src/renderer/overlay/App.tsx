@@ -189,7 +189,6 @@ export function App(): React.JSX.Element {
       <AnswerCard
         state={ask.state}
         question={cardQuestion(ask.asked, heardQuestions, ask.requestId)}
-        elapsedMs={ask.elapsedMs}
         maxHeight={cardMaxHeight(windowCap(), aboveCard, BAR_CARD_GAP)}
         onClose={ask.dismiss}
       />

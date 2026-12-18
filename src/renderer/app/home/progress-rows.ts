@@ -42,8 +42,6 @@ export interface ProgressView {
   rows: RowView[];
   /** 'About 12 min left', or null. Shown with '(an estimate)' beside it. */
   left: string | null;
-  /** The cost line, or null while only the folder is being read with no build to follow, or while it is not known whether the provider is priced. */
-  cost: string | null;
   /** True while the first four stages are not all done: shows the two sentences about asking. */
   note: boolean;
 }
@@ -127,13 +125,6 @@ function leftFor(
   return leftText(totalRemaining(rows, now, estimateStages({ topics: features })));
 }
 
-function costLine(n: NotesStatus | null): string | null {
-  const p = n?.progress;
-  if (!p || p.priced === undefined) return null;
-  if (!p.priced || !Number.isFinite(p.spentUsd)) return null;
-  return `About $${p.spentUsd.toFixed(2)} so far (an estimate)`;
-}
-
 /**
  * The rows of a project that is being read or prepared, or null when nothing is running. Rows are drawn only while the folder is read or
  * a build runs before the project is ready: a build that stopped in the middle of a stage leaves a running row in its last report, and the
@@ -158,11 +149,11 @@ export function progressView(
         estimate: '',
       },
     ];
-    if (!build) return { rows, left: null, cost: null, note: false };
+    if (!build) return { rows, left: null, note: false };
     // The folder is still being read: whatever an earlier read said is out of date, so the typical figures apply.
     const typical = estimateStages({});
     rows.push(...WAITING_ROWS.map((r) => buildRowView(r, now, true, typical)));
-    return { rows, left: leftFor(WAITING_ROWS, now, undefined), cost: costLine(n), note: true };
+    return { rows, left: leftFor(WAITING_ROWS, now, undefined), note: true };
   }
   // Ready with no notes stored yet is still the preparing card; the rows after ready are the quiet line.
   if (n === null || !n.running || (n.progress?.ready === true && n.notes.length > 0)) return null;
@@ -187,7 +178,6 @@ export function progressView(
   return {
     rows,
     left: estimated ? leftFor(build, now, features) : null,
-    cost: costLine(n),
     note: build.some((r) => r.state !== 'done'),
   };
 }

@@ -131,15 +131,14 @@ function apiName(providerName: string): string {
 /**
  * No dollar figure is given before a build. What a build costs follows the number of features the map finds (about $0.15 to $0.45 a feature on
  * the five measured Claude builds, and about $0.44 a feature on one OpenAI build of 41 features), and that number is not known until the map is made.
- * The card shows the spend as the build runs, from the tokens each call used (`prices.ts`).
  */
 function costItem(i: DisclosureInfo): string {
   if (billedByOf(i.providerId)) return `Cost: included in your ${ACCOUNT_BILLER} account.`;
   const other = otherMachine(i);
   if (other) return `Cost: none tracked, the model runs at ${other}, which is not this PC`;
   if (i.pricing === 'free') return 'Cost: none, the model runs on this PC';
-  if (i.pricing === 'unknown') return "Cost: this endpoint's prices are unknown, so no spend is shown";
-  return `Cost: billed by ${apiName(i.providerName)} for what the build uses. It grows with the number of features in the project, and the card shows the spend as the build runs`;
+  if (i.pricing === 'unknown') return "Cost: this endpoint's prices are unknown, so what a build costs is not known";
+  return `Cost: billed by ${apiName(i.providerName)} for what the build uses. It grows with the number of features in the project`;
 }
 
 /** The measured time, with the feature counts it was measured on; the card's time left follows the features once the map has them (`estimate.ts`). */
