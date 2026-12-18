@@ -21,12 +21,21 @@ export type IconName =
   | 'moon'
   | 'stop'
   | 'external'
-  | 'info';
+  | 'info'
+  | 'thumb-up'
+  | 'thumb-down';
 
 const MIC = (
   <>
     <rect x="9" y="3" width="6" height="11" />
     <path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v2" />
+  </>
+);
+
+const THUMB = (
+  <>
+    <path d="M3 11h4v9H3z" />
+    <path d="M7 12l4-8h1.5a1.5 1.5 0 0 1 1.5 1.5V10h6l-1.5 9H7" />
   </>
 );
 
@@ -103,6 +112,8 @@ const SHAPES: Record<IconName, React.ReactNode> = {
       <path d="M12 11v6M12 7v1" />
     </>
   ),
+  'thumb-up': THUMB,
+  'thumb-down': <g transform="translate(0 24) scale(1 -1)">{THUMB}</g>,
 };
 
 export function Icon({ name, size = 20, title }: { name: IconName; size?: number; title?: string }): React.JSX.Element {

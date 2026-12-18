@@ -19,6 +19,8 @@ export interface AskState {
   projectId: string | null;
   /** An automatic answer: until it has real text it is pending and the card shows what was there before it (see `visibleState`). */
   auto: boolean;
+  /** The id main gave this answer so it can be rated (Store build with the account only); null otherwise. Set only once the answer is done. */
+  feedbackId: string | null;
   /** What the card showed when an automatic answer started; given back when that answer ends without ever showing text. Null for a manual answer, once text shows, or when the card was empty. */
   behind: AskState | null;
 }
@@ -33,6 +35,7 @@ export const initialAsk: AskState = {
   cost: null,
   projectId: null,
   auto: false,
+  feedbackId: null,
   behind: null,
 };
 
@@ -93,6 +96,7 @@ export function askReducer(s: AskState, a: AskAction): AskState {
             cost: a.done.usage?.estimatedCost ?? null,
             projectId: s.projectId,
             auto: s.auto,
+            feedbackId: a.done.feedbackId ?? null,
             behind: null,
           }
         : s;

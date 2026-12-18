@@ -126,3 +126,25 @@
   min-width: 40px;
   justify-content: center;
 }
+/* The thumbs under a finished answer: the pressed one is the green accent, never red. */
+.ask-feedback {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-top: var(--space-1);
+}
+.ask-feedback__btn[aria-pressed='true'] {
+  background: var(--safelight);
+  border-color: var(--safelight);
+  color: var(--on-safelight);
+}
+.ask-feedback__btn[disabled] {
+  cursor: default;
+}
+.ask-feedback__sent {
+  display: inline-flex;
+  align-items: center;
+}
+.ask-ai-notice {
+  margin: var(--space-1) 0 0;
+}

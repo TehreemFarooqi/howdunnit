@@ -1,8 +1,10 @@
-import React, { useId, useState } from 'react';
-import type { Reference } from '../../shared/types';
+import React, { useId, useReducer, useState } from 'react';
+import type { FeedbackRating, Reference } from '../../shared/types';
+import { accountAvailable } from '../../shared/flavour';
 import { Icon, Mark } from './design/Icon';
 import { holdBack, liveStatus, statusLine, STATUS_CUT_SHORT, type AskState, type AskStatus } from './ask-state';
 import { answerCopyText, cleanIpcError } from './format';
+import { feedbackReducer, NO_FEEDBACK, type FeedbackState } from './feedback-state';
 import { renderMarkdown } from './markdown';
 import { useCopyTick } from './copy-tick';
 import { shownError, sourceLines, sourcesKey, type SourceLine } from './sources';
@@ -53,6 +55,84 @@ export function CopyActionsView({
         </span>
       )}
     </div>
+  );
+}
+
+/** The words of the notice, in the Store build whatever the provider. */
+export const AI_NOTICE = 'Answers are written by AI and can be wrong.';
+
+/** One short muted line, in the Store build only. */
+export function AiNotice(): React.JSX.Element | null {
+  if (!accountAvailable()) return null;
+  return (
+    <p className="hd-label ask-ai-notice" data-testid="ai-notice">
+      {AI_NOTICE}
+    </p>
+  );
+}
+
+const THUMBS: { rating: FeedbackRating; name: string; icon: 'thumb-up' | 'thumb-down' }[] = [
+  { rating: 'up', name: 'Good answer', icon: 'thumb-up' },
+  { rating: 'down', name: 'Bad answer', icon: 'thumb-down' },
+];
+
+/**
+ * The two thumbs under a finished answer. The chosen one shows pressed from the click on (`aria-pressed`); both are disabled while the
+ * rating travels; the tick and its accessible text appear once the server has it. The status region stays mounted so its text is announced.
+ */
+export function FeedbackView({
+  state,
+  onRate,
+}: {
+  state: FeedbackState;
+  onRate: (rating: FeedbackRating) => void;
+}): React.JSX.Element {
+  const shown = state.sending ?? state.confirmed;
+  const sent = state.sending === null && state.confirmed !== null;
+  return (
+    <div className="ask-feedback" data-testid="answer-feedback">
+      {THUMBS.map((t) => (
+        <button
+          key={t.rating}
+          type="button"
+          className="hd-iconbtn ask-feedback__btn"
+          data-testid={`feedback-${t.rating}`}
+          aria-label={t.name}
+          title={t.name}
+          aria-pressed={shown === t.rating}
+          disabled={state.sending !== null}
+          onClick={() => onRate(t.rating)}
+        >
+          <Icon name={t.icon} size={18} />
+        </button>
+      ))}
+      <span role="status" className="ask-feedback__sent" data-testid="feedback-sent">
+        {sent && (
+          <>
+            <Mark kind="tick" size={14} />
+            <span className="hd-visually-hidden">Thanks, sent</span>
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/** Sends the rating through main, which looks the answer up by this id. A failure shows nothing new: the buttons are enabled again. */
+function AnswerFeedback({ feedbackId }: { feedbackId: string }): React.JSX.Element {
+  const [state, dispatch] = useReducer(feedbackReducer, NO_FEEDBACK);
+  return (
+    <FeedbackView
+      state={state}
+      onRate={(rating) => {
+        if (state.sending !== null || state.confirmed === rating) return;
+        dispatch({ type: 'send', rating });
+        window.howdunnit.answerFeedback(feedbackId, rating).then(
+          () => dispatch({ type: 'sent', rating }),
+          () => dispatch({ type: 'failed' }),
+        );
+      }}
+    />
   );
 }
 
@@ -242,6 +322,9 @@ export function AnswerView({
       <Sources references={state.references} projectId={state.projectId} />
       {state.status === 'done' && state.notFound === null && state.text && (
         <CopyAnswer key={state.text} text={state.text} cutShort={state.cutShort} />
+      )}
+      {state.status === 'done' && state.feedbackId !== null && (
+        <AnswerFeedback key={state.feedbackId} feedbackId={state.feedbackId} />
       )}
       {state.status === 'done' && state.cost !== null && (
         <div className="hd-label">~${state.cost.toFixed(4)} (estimate)</div>

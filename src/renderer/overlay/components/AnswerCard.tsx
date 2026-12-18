@@ -1,6 +1,6 @@
 import React from 'react';
 import type { AskState } from '../../common/ask-state';
-import { AnswerView, StatusLive } from '../../common/AnswerView';
+import { AiNotice, AnswerView, StatusLive } from '../../common/AnswerView';
 import { Icon } from '../../common/design/Icon';
 
 /**
@@ -40,6 +40,7 @@ export function AnswerCard({
         <Icon name="close" size={16} />
       </button>
       <AnswerView state={state} question={question} elapsedMs={elapsedMs} />
+      {state.status === 'done' && <AiNotice />}
     </div>
   );
 }

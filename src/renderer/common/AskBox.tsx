@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { AnswerView, StatusLive } from './AnswerView';
+import { AiNotice, AnswerView, StatusLive } from './AnswerView';
 import { STATUS_WORKING } from './ask-state';
 import { useAsk } from './useAsk';
 
@@ -80,6 +80,7 @@ export function AskBox({
       )}
       <StatusLive status={state.status} notFound={state.notFound} elapsedMs={elapsedMs} cutShort={state.cutShort} />
       <AnswerView state={state} question={asked ?? undefined} elapsedMs={elapsedMs} />
+      <AiNotice />
     </div>
   );
 }
