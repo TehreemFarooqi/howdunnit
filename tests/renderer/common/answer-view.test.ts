@@ -10,13 +10,7 @@ import {
   StatusLive,
 } from '../../../src/renderer/common/AnswerView';
 import { AskBox } from '../../../src/renderer/common/AskBox';
-import {
-  initialAsk,
-  STATUS_CUT_SHORT,
-  STATUS_DONE,
-  STATUS_WORKING,
-  type AskState,
-} from '../../../src/renderer/common/ask-state';
+import { initialAsk, STATUS_CUT_SHORT, STATUS_WORKING, type AskState } from '../../../src/renderer/common/ask-state';
 import type * as UseAsk from '../../../src/renderer/common/useAsk';
 import { DEFAULT_SETTINGS } from '../../../src/shared/constants';
 import { sourceLines } from '../../../src/renderer/common/sources';
@@ -109,8 +103,7 @@ describe('AnswerView', () => {
 
   it('shows a finished answer with a plain file link and the copy answer action, and no time and no dollar figure', () => {
     const html = view(done({ references: [code] }));
-    const status = renderToStaticMarkup(React.createElement(StatusLine, { status: 'done', notFound: null }));
-    expect(textOf(status, 'ask-status')).toBe(STATUS_DONE);
+    expect(html).not.toContain('data-testid="ask-status"');
     expect(html).not.toMatch(/\d+(\.\d+)?s\b/);
     expect(html).not.toContain('$');
     expect(html).toMatch(/<button[^>]*data-testid="reveal-reference"[^>]*>src\/queue\.ts<\/button>/);
@@ -136,10 +129,11 @@ describe('AnswerView', () => {
 
   it('marks a question the project could not answer as not found, with how the question was understood', () => {
     const html = view(done({ text: '', notFound: 'what colour the kettle is' }));
-    const found = renderToStaticMarkup(React.createElement(StatusLine, { status: 'done', notFound: null }));
     const notFound = renderToStaticMarkup(React.createElement(StatusLine, { status: 'done', notFound: 'x' }));
     expect(notFound).not.toMatch(/\d+(\.\d+)?s\b/);
-    expect(notFound).not.toBe(found);
+    expect(notFound).toContain('data-testid="ask-status"');
+    expect(renderToStaticMarkup(React.createElement(StatusLine, { status: 'done', notFound: null }))).toBe('');
+    expect(textOf(html, 'ask-status')).not.toBe('');
     expect(html).toContain('data-testid="not-found"');
     expect(html).toContain('what colour the kettle is');
     expect(html).not.toContain('answer-text');
@@ -164,12 +158,15 @@ describe('AnswerView', () => {
 describe('the status line sits inside the card', () => {
   it('has no live-region role of its own (the live region mirrors it)', () => {
     const html = view(done());
-    expect(textOf(html, 'ask-status')).toBe(STATUS_DONE);
-    expect(/data-testid="ask-status"[^>]*role=|role="status"[^>]*data-testid="ask-status"/.test(html)).toBe(false);
+    expect(html).not.toContain('data-testid="ask-status"');
+    const working = view({ ...initialAsk, status: 'working', projectId: 'p1' });
+    expect(/data-testid="ask-status"[^>]*role=|role="status"[^>]*data-testid="ask-status"/.test(working)).toBe(false);
   });
-  it('appears exactly once in an answer', () => {
+  it('a finished found answer has none', () => {
+    expect(view(done({ references: [code] }), { question: 'q' })).not.toContain('data-testid="ask-status"');
+  });
+  it('appears exactly once in a working or not-found answer', () => {
     for (const st of [
-      done({ references: [code] }),
       { ...initialAsk, status: 'working' as const, projectId: 'p1' },
       done({ text: '', notFound: 'x' }),
     ]) {

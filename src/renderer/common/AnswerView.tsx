@@ -241,7 +241,7 @@ function Sources({
     />
   );
 }
-/** The visible status line ("Thinking…", "Dunnit"): the first line inside the answer card. It has no live-region role; see StatusLive. */
+/** The visible status line ("Thinking…", "Not found"): the first line inside the answer card. A finished, found answer has none. It has no live-region role; see StatusLive. */
 export function StatusLine({
   status,
   notFound,
@@ -249,6 +249,7 @@ export function StatusLine({
   status: AskStatus;
   notFound: string | null;
 }): React.JSX.Element | null {
+  if (status === 'done' && notFound === null) return null;
   const text = statusLine(status, notFound);
   if (!text) return null;
   return (

@@ -100,7 +100,7 @@ test.describe('typed flow', () => {
           timeout: 30_000,
         });
         await expect(main.getByTestId('source-file').first()).toHaveText(/^src\//);
-        await expect(main.getByTestId('ask-status')).toHaveText('Dunnit');
+        await expect(main.getByTestId('ask-status')).toHaveCount(0);
         await expect(main.getByTestId('source-history')).toHaveCount(0);
       });
 

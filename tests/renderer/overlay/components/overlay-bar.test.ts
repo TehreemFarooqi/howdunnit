@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { HeardTurn, MeetingStatus, Settings } from '../../../../src/shared/types';
-import { initialAsk, STATUS_DONE, STATUS_WORKING, type AskState } from '../../../../src/renderer/common/ask-state';
+import { initialAsk, STATUS_WORKING, type AskState } from '../../../../src/renderer/common/ask-state';
 import { FONT_MAX, FONT_MIN, OPACITY_MAX, OPACITY_MIN } from '../../../../src/renderer/common/meeting-bar';
 import { MIC_UNAVAILABLE_NOTICE, PC_UNAVAILABLE_NOTICE } from '../../../../src/shared/audio';
 import { barView, cardQuestion, type BarInput } from '../../../../src/renderer/overlay/bar-view';
@@ -318,10 +318,10 @@ describe('the answer card', () => {
   it('is closed when there is no answer', () => {
     expect(card(initialAsk, undefined)).toBe('');
   });
-  it('shows the plain done status with no time, the question and the answer, with a close button and a copy button that are named', () => {
+  it('shows no status line, no time, the question and the answer, with a close button and a copy button that are named', () => {
     const html = card(done, 'How does the retry know when to back off?');
     expect(has(html, 'answer-card')).toBe(true);
-    expect(textOf(html, 'ask-status')).toBe(STATUS_DONE);
+    expect(has(html, 'ask-status')).toBe(false);
     expect(html).not.toMatch(/\d+(\.\d+)?s\b/);
     expect(html).not.toContain('$');
     expect(html).toContain('How does the retry know when to back off?');
@@ -333,6 +333,9 @@ describe('the answer card', () => {
     const html = card(working, 'Who owns the queue?');
     expect(html).toContain(STATUS_WORKING);
     expect(has(html, 'copy-answer')).toBe(false);
+  });
+  it('a not-found answer still shows its status', () => {
+    expect(has(card({ ...done, text: '', notFound: 'the kettle' }, 'q'), 'ask-status')).toBe(true);
   });
   it('without a question yet (a heard one not announced) shows no question line and does not break', () => {
     const html = card(working, undefined);
