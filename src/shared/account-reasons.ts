@@ -17,6 +17,12 @@ export type AccountReason = (typeof ACCOUNT_REASONS)[number];
 const isReason = (v: unknown): v is AccountReason =>
   typeof v === 'string' && (ACCOUNT_REASONS as readonly string[]).includes(v);
 
+/** The code in a refusal body (`{ type: 'error', error: { type } }`) when it is one of `codes`, or null. One reader for every list of codes. */
+function codeOfBody<T extends string>(body: unknown, codes: readonly T[]): T | null {
+  const t = typeAt(body);
+  return typeof t === 'string' && (codes as readonly string[]).includes(t) ? (t as T) : null;
+}
+
 /** `x.error.type` of a value that may be anything, or undefined. Reads one fixed path and nothing else. */
 function typeAt(v: unknown): unknown {
   if (typeof v !== 'object' || v === null) return undefined;
@@ -27,8 +33,7 @@ function typeAt(v: unknown): unknown {
 
 /** The reason code in a refusal body the server sent (`{ type: 'error', error: { type } }`), or null. Only a code from the list counts. */
 export function accountReasonOfBody(body: unknown): AccountReason | null {
-  const t = typeAt(body);
-  return isReason(t) ? t : null;
+  return codeOfBody(body, ACCOUNT_REASONS);
 }
 
 /** The reason code in a refused response, or null: the body is read as JSON and nothing else of it is kept. */
@@ -98,3 +103,43 @@ export const ACCOUNT_SENTENCES: Record<AccountReason, string> = {
 
 /** What an answer says when the account server cannot be reached at all (no refusal, no code): decided by the error's kind, not its text. */
 export const ACCOUNT_UNREACHABLE_SENTENCE = "Howdunnit can't be reached. Check your connection, then ask again.";
+
+// Listening through the account. /listen/token and /listen/minute refuse with these codes, in the same error shape. A meeting that is refused
+// ends with the sentence for its code; the code decides, never the text.
+
+export type ListenReason = Exclude<AccountReason, 'model_not_allowed'> | 'listening_paused';
+
+/** The codes the server sends for /listen/*: the account codes that apply to listening, plus `listening_paused`, which follows `hosted_paused`. */
+export const LISTEN_REASONS: readonly ListenReason[] = ACCOUNT_REASONS.flatMap((r): ListenReason[] =>
+  r === 'model_not_allowed' ? [] : r === 'hosted_paused' ? [r, 'listening_paused'] : [r],
+);
+
+/** The listening code in a refusal body, or null. Only a code from the list counts. */
+export const listenReasonOfBody = (body: unknown): ListenReason | null => codeOfBody(body, LISTEN_REASONS);
+
+/** The account server refused to let a meeting listen. Carries the code only. */
+export class ListenRefusal extends Error {
+  constructor(readonly reason: ListenReason) {
+    super(`listening refused: ${reason}`);
+    this.name = 'ListenRefusal';
+  }
+}
+
+/**
+ * One sentence per code, for a meeting that cannot start listening or has to stop in the middle: each reads right in both cases and names
+ * only things that exist in the app.
+ */
+export const LISTEN_SENTENCES: Record<ListenReason, string> = {
+  not_signed_in: "Howdunnit can't listen while you're signed out.",
+  account_pending: "Howdunnit couldn't listen just now. Try again in a moment.",
+  account_stopped: "Your Howdunnit account has been stopped, so Howdunnit can't listen.",
+  hosted_paused: "Your Howdunnit account is paused for now, so Howdunnit can't listen. Try again later.",
+  listening_paused: 'Listening through the Howdunnit account is paused for now. Try again later.',
+  allowance_used: "Your Howdunnit account's meeting minutes for this month are used up. They start again next month.",
+  rate_limited: 'Listening was started too many times in the last hour. Wait a while, then start the meeting again.',
+  request_not_allowed: "The Howdunnit server didn't accept the request to listen.",
+};
+
+/** A meeting in account mode whose pass or speech connection could not be had at all (no refusal, no code), at the start or later. */
+export const LISTEN_UNREACHABLE_SENTENCE =
+  "Howdunnit couldn't reach the speech service. Check your connection, then start the meeting again.";
