@@ -16,6 +16,7 @@ const make = (over: Partial<ConstructorParameters<typeof MeetingRun>[0]> = {}) =
     note,
     audio: {} as AudioSources,
     speechName: 'Speech',
+    openFailed: 'OPEN-FAILED',
     onTopicsMoved: () => undefined,
     listening: () => true,
     deps: { now: () => 0, windowChars: () => 4000, answerDestination: () => 'anthropic' },

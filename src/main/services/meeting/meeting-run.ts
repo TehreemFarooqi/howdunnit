@@ -16,6 +16,8 @@ export interface RunInit {
   audio: AudioSources;
   /** The name of the speech provider, read once at the start: the failure sentences of this meeting name it even if a later lookup would fail. */
   speechName: string;
+  /** The sentence for a speech service that cannot be reached, read once at the start. */
+  openFailed: string;
   topicSearch?: MeetingDeps['topicSearch'];
   /** The topics changed without new speech: an update that waited for matching by meaning. */
   onTopicsMoved(): void;
@@ -50,6 +52,8 @@ export class MeetingRun {
   readonly project: string;
   /** The speech provider's name, for this meeting's failure sentences. */
   readonly speechName: string;
+  /** The sentence for a speech service that cannot be reached. */
+  readonly openFailed: string;
   /** The answer destination the agreement named. */
   readonly agreedDestination: string;
   readonly tail = new TranscriptTail();
@@ -83,6 +87,7 @@ export class MeetingRun {
     this.owner = init.owner;
     this.project = init.note.projectId;
     this.speechName = init.speechName;
+    this.openFailed = init.openFailed;
     this.audio = init.audio;
     this.agreedDestination = init.note.destination;
     this.deps = init.deps;

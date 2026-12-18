@@ -38,6 +38,8 @@ export interface MeetingDeps {
   sttProvider(): SttProvider;
   /** The speech provider's name for sentences. */
   sttName(): string;
+  /** The sentence for a speech service that cannot be reached. Absent: `openFailedMessage(sttName())`. The account path names no key. */
+  openFailedMessage?(): string;
   /** True when the speech provider needs no key or its key is set. */
   hasKey(): boolean;
   /**

@@ -1,5 +1,6 @@
 import type { AudioSourceTag, SourceName } from '../../../shared/audio';
 import type { MeetingStatus, Speaker, SttTurn } from '../../../shared/types';
+import { ListenRefusal, type ListenReason } from '../../../shared/account-reasons';
 import { closeQuietly } from './meeting-steps';
 import type { SttHandlers, SttProvider, SttSession } from '../stt/provider';
 
@@ -19,6 +20,8 @@ export interface AudioHost {
   disconnected(): void;
   /** The PC stream could not be opened again: the speech service cannot be reached. */
   unreachable(): void;
+  /** The account server refused to let a stream listen: the meeting ends with the sentence for this code. */
+  refused(reason: ListenReason): void;
 }
 
 const speakerOf = (source: SourceName): Speaker => (source === 'pc' ? 'others' : 'you');
@@ -58,16 +61,23 @@ export class AudioSources {
   }
 
   /** Opens both streams at once at the start; the microphone's only when it starts on. Null for one that did not open. */
-  async openAtStart(provider: SttProvider): Promise<{ pc: SttSession | null; mic: SttSession | null }> {
+  async openAtStart(
+    provider: SttProvider,
+  ): Promise<{ pc: SttSession | null; mic: SttSession | null; refused: ListenReason | null }> {
     this.provider = provider;
     // Both sessions open at once with the same key; the microphone one is optional.
     const [pc, mic] = await Promise.allSettled([
-      provider.open(this.handlersFor('pc', ++this.epoch.pc)),
+      provider.open(this.handlersFor('pc', ++this.epoch.pc), 'pc'),
       this.startMic
-        ? provider.open(this.handlersFor('mic', ++this.epoch.mic))
+        ? provider.open(this.handlersFor('mic', ++this.epoch.mic), 'mic')
         : Promise.reject(new Error('microphone off')),
     ]);
-    return { pc: pc.status === 'fulfilled' ? pc.value : null, mic: mic.status === 'fulfilled' ? mic.value : null };
+    const refused = pc.status === 'rejected' && pc.reason instanceof ListenRefusal ? pc.reason.reason : null;
+    return {
+      pc: pc.status === 'fulfilled' ? pc.value : null,
+      mic: mic.status === 'fulfilled' ? mic.value : null,
+      refused,
+    };
   }
 
   /** The start went through: these are the meeting's streams. A microphone that did not open is unavailable; a PC capture that failed while starting stays closed. */
@@ -153,6 +163,10 @@ export class AudioSources {
         this.lastIndex[speaker] = Math.max(this.lastIndex[speaker], turnIndex);
         this.host.heard({ ...t, turnIndex }, speaker);
       },
+      onRefused: (reason) => {
+        if (epoch !== this.epoch[source] || !this.host.current()) return;
+        this.host.refused(reason);
+      },
       onClose: () => (source === 'pc' ? this.onPcClose(epoch) : this.onMicClose(epoch)),
     };
   }
@@ -185,7 +199,7 @@ export class AudioSources {
     const epoch = ++this.epoch[source];
     this.opening[source] = epoch;
     const current = (): boolean => this.host.listening() && epoch === this.epoch[source];
-    void provider.open(this.handlersFor(source, epoch)).then(
+    void provider.open(this.handlersFor(source, epoch), source).then(
       (session) => {
         if (!current()) return closeQuietly(session);
         this.opening[source] = null;
@@ -193,9 +207,13 @@ export class AudioSources {
         else this.micSession = session;
         this.host.changed();
       },
-      () => {
+      (err: unknown) => {
         if (!current()) return;
         this.opening[source] = null;
+        // A refusal from the account server ends the meeting with its own sentence, except a microphone refused for too many passes,
+        // which is optional like any microphone that cannot be had.
+        if (err instanceof ListenRefusal && !(source === 'mic' && err.reason === 'rate_limited'))
+          return this.host.refused(err.reason);
         // The PC stream cannot be had: that is the speech service not being reachable, and it ends the meeting. The microphone is optional.
         if (source === 'pc') return this.host.unreachable();
         this.micUnavailable = true;

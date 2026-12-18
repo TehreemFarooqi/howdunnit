@@ -5,6 +5,7 @@ import {
   type AudioSourceTag,
   type SourceName,
 } from '../../../shared/audio';
+import { LISTEN_SENTENCES } from '../../../shared/account-reasons';
 import { isMeetingRunning } from '../../../shared/meeting-state';
 import type { MeetingStatus, MeetingTranscript, Speaker, SttTurn } from '../../../shared/types';
 import { isEcho } from '../../brain/meeting/echo';
@@ -107,24 +108,25 @@ export class MeetingService {
       this.deps.setMeetingActive(true);
       this.deps.emitState(this.status());
     } catch {
-      this.teardown('error', openFailedMessage(run.speechName));
-      return { ok: false, message: openFailedMessage(run.speechName) };
+      this.teardown('error', run.openFailed);
+      return { ok: false, message: run.openFailed };
     }
 
     let provider: SttProvider;
     try {
       provider = this.deps.sttProvider();
     } catch {
-      this.teardown('error', openFailedMessage(run.speechName));
-      return { ok: false, message: openFailedMessage(run.speechName) };
+      this.teardown('error', run.openFailed);
+      return { ok: false, message: run.openFailed };
     }
-    const { pc: session, mic: micSession } = await run.audio.openAtStart(provider);
+    const { pc: session, mic: micSession, refused } = await run.audio.openAtStart(provider);
     if (!session || run !== this.run) {
       if (session) closeQuietly(session); // stopped while connecting: nothing may stay open
       if (micSession) closeQuietly(micSession);
       if (run !== this.run) return { ok: false, message: this.endedMessage(run.id) };
-      this.teardown('error', openFailedMessage(run.speechName));
-      return { ok: false, message: openFailedMessage(run.speechName) };
+      const message = refused ? LISTEN_SENTENCES[refused] : run.openFailed;
+      this.teardown('error', message);
+      return { ok: false, message };
     }
     if (this.deps.overlayId() !== senderId) {
       this.teardown('error', MSG_NOT_STARTED); // the main window is told, like any other end with a reason
@@ -145,13 +147,14 @@ export class MeetingService {
       if (run.audio.noticeCodes().length > 0) this.emitTranscript(run);
       return { ok: true, source: this.deps.captureSource(), microphone: micSession !== null, meetingId: run.id };
     } catch {
-      this.teardown('error', openFailedMessage(run.speechName)); // closes the session and revokes everything
-      return { ok: false, message: openFailedMessage(run.speechName) };
+      this.teardown('error', run.openFailed); // closes the session and revokes everything
+      return { ok: false, message: run.openFailed };
     }
   }
 
   /** The run of a meeting that has just taken its note. Its topic updates that arrive without new speech are shown only while it is the meeting listening. */
   private makeRun(id: number, owner: number, note: MeetingAgreement): MeetingRun {
+    const speechName = this.deps.sttName();
     const run: MeetingRun = new MeetingRun({
       id,
       owner,
@@ -170,12 +173,14 @@ export class MeetingService {
             this.closedGen = run.id;
             this.teardown('error', MSG_SPEECH_DISCONNECTED);
           },
-          unreachable: () => this.teardown('error', openFailedMessage(run.speechName)),
+          refused: (reason) => this.teardown('error', LISTEN_SENTENCES[reason]),
+          unreachable: () => this.teardown('error', run.openFailed),
         },
         note.microphone,
       ),
       // Read once, here: the failure sentences of this meeting name this provider even if a later lookup would fail.
-      speechName: this.deps.sttName(),
+      speechName,
+      openFailed: this.deps.openFailedMessage?.() ?? openFailedMessage(speechName),
       topicSearch: (text, projectId) => this.deps.topicSearch?.(text, projectId) ?? [],
       onTopicsMoved: () => {
         if (this.listening(run)) attempt('show-topics', () => this.emitTranscript(run));

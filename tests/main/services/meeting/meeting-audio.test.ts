@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AudioSources, type AudioHost } from '../../../../src/main/services/meeting/meeting-audio';
 import type { SttHandlers, SttProvider } from '../../../../src/main/services/stt/provider';
+import { ListenRefusal } from '../../../../src/shared/account-reasons';
 import { setup } from '../../../helpers/meeting-service';
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
@@ -15,6 +16,7 @@ function rig(wantMic = false) {
     changed: vi.fn(),
     disconnected: vi.fn(),
     unreachable: vi.fn(),
+    refused: vi.fn(),
   };
   const opened: SttHandlers[] = [];
   const sessions: Array<{ sendAudio: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }> = [];
@@ -118,5 +120,89 @@ describe('a start that finds the overlay changed', () => {
     const { svc } = setup({ overlayId: () => overlay, sttProvider: () => provider, now: () => 0, onEnd });
     expect(await svc.start(7)).toMatchObject({ ok: false });
     expect(onEnd).toHaveBeenCalledOnce();
+  });
+});
+
+describe('listening through the account', () => {
+  it('asks for each stream by name', async () => {
+    const r = rig(true);
+    await r.audio.openAtStart(r.provider);
+    expect(vi.mocked(r.provider.open).mock.calls.map((c) => c[1])).toEqual(['pc', 'mic']);
+  });
+
+  it('a refused PC pass at the start comes back with its code; a plain failure with none', async () => {
+    const r = rig();
+    vi.mocked(r.provider.open).mockRejectedValueOnce(new ListenRefusal('listening_paused'));
+    expect(await r.audio.openAtStart(r.provider)).toEqual({ pc: null, mic: null, refused: 'listening_paused' });
+    const r2 = rig();
+    vi.mocked(r2.provider.open).mockRejectedValueOnce(new Error('open-failed'));
+    expect((await r2.audio.openAtStart(r2.provider)).refused).toBeNull();
+  });
+
+  it('a refusal from the current stream goes to the meeting; one from a stream closed on purpose does not', async () => {
+    const r = rig();
+    const { pc } = await r.audio.openAtStart(r.provider);
+    r.audio.keep(pc!, null);
+    r.audio.setOn('pc', false);
+    r.opened[0]!.onRefused!('allowance_used');
+    expect(r.host.refused).not.toHaveBeenCalled();
+    r.audio.setOn('pc', true);
+    await flush();
+    r.opened[1]!.onRefused!('allowance_used');
+    expect(r.host.refused).toHaveBeenCalledExactlyOnceWith('allowance_used');
+  });
+
+  describe('a source switched on again and refused', () => {
+    it('the microphone, for too many passes: unavailable, and the meeting goes on', async () => {
+      const r = rig(false);
+      const { pc } = await r.audio.openAtStart(r.provider);
+      r.audio.keep(pc!, null);
+      vi.mocked(r.provider.open).mockRejectedValueOnce(new ListenRefusal('rate_limited'));
+      r.audio.setOn('mic', true);
+      await flush();
+      expect(r.audio.facts(false).micUnavailable).toBe(true);
+      expect(r.host.refused).not.toHaveBeenCalled();
+      expect(r.host.unreachable).not.toHaveBeenCalled();
+    });
+
+    it('the microphone, because listening is paused: the meeting ends with that code', async () => {
+      const r = rig(false);
+      const { pc } = await r.audio.openAtStart(r.provider);
+      r.audio.keep(pc!, null);
+      vi.mocked(r.provider.open).mockRejectedValueOnce(new ListenRefusal('listening_paused'));
+      r.audio.setOn('mic', true);
+      await flush();
+      expect(r.host.refused).toHaveBeenCalledExactlyOnceWith('listening_paused');
+    });
+
+    it('the PC audio, for too many passes: the meeting ends with that code, not as unreachable', async () => {
+      const r = rig();
+      const { pc } = await r.audio.openAtStart(r.provider);
+      r.audio.keep(pc!, null);
+      r.audio.setOn('pc', false);
+      vi.mocked(r.provider.open).mockRejectedValueOnce(new ListenRefusal('rate_limited'));
+      r.audio.setOn('pc', true);
+      await flush();
+      expect(r.host.refused).toHaveBeenCalledExactlyOnceWith('rate_limited');
+      expect(r.host.unreachable).not.toHaveBeenCalled();
+    });
+  });
+
+  it('a stream that opens after the meeting ended is closed at once (regression guard)', async () => {
+    const r = rig();
+    const { pc } = await r.audio.openAtStart(r.provider);
+    r.audio.keep(pc!, null);
+    r.audio.setOn('pc', false);
+    let listening = true;
+    r.host.listening = () => listening;
+    let release!: () => void;
+    const gate = new Promise<void>((res) => (release = res));
+    const late = { sendAudio: vi.fn(() => true), close: vi.fn() };
+    vi.mocked(r.provider.open).mockImplementationOnce(async () => (await gate, late));
+    r.audio.setOn('pc', true);
+    listening = false; // the meeting ends while the stream is still opening
+    release();
+    await flush();
+    expect(late.close).toHaveBeenCalled();
   });
 });
