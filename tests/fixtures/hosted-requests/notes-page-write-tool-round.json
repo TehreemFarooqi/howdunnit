@@ -4,7 +4,8 @@
   "headers": {
     "anthropic-beta": "structured-outputs-2025-11-13",
     "anthropic-version": "2023-06-01",
-    "content-type": "<string>"
+    "content-type": "<string>",
+    "x-howdunnit-page": "<string>"
   },
   "body": {
     "max_tokens": 8000,

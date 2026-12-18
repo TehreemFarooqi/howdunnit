@@ -6,6 +6,8 @@ import { classifyAgentError, retryAfterMs } from '../../llm/errors';
 import { getLlmProvider } from '../../llm/registry';
 import { providerFingerprint } from '../../project/consent-text';
 import { Limiter } from '../../limiter';
+import { isAccountProviderId } from '../../../../shared/providers';
+import { PageKeys } from './page-key';
 import { mayWait, realClock, TemporaryTrouble } from '../../temporary';
 import { TOOL_STOPPED } from './messages';
 import type { BuildContext, ContextInit, NotesLlm, RunDeps, StageStats, StopReason } from './types';
@@ -91,6 +93,7 @@ export function createBuildContext(deps: RunDeps, init: ContextInit): BuildConte
     pageLosses: { codeBlocks: 0, unresolvedSources: 0, systemUnresolved: 0 },
     mapDropped: [],
     pageRuns: new Limiter(init.pageConcurrency ?? MAX_TRACE_RUNS),
+    pageKeys: new PageKeys(isAccountProviderId(start.llm.provider)),
     dispose: () => deps.signal?.removeEventListener('abort', onOuterAbort),
   };
   return ctx;
@@ -114,6 +117,8 @@ export async function runStage(
     tools: AgentTools;
     maxSteps: number;
     model?: string;
+    /** Headers for this run's requests (the page key of a topic-page write). */
+    headers?: Record<string, string>;
   },
 ): Promise<{ stop: StopReason | null }> {
   const { llm } = ctx;
@@ -165,6 +170,7 @@ export async function runStage(
       tools,
       maxSteps: o.maxSteps,
       maxOutputTokens: MAX_STEP_OUTPUT_TOKENS,
+      ...(o.headers ? { headers: o.headers } : {}),
       signal: ctx.signal,
       onStep,
     });

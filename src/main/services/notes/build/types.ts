@@ -7,6 +7,7 @@ import type { BuildStageName, BuildStageRow } from '../../../../shared/types';
 import type { AgentProvider, runAgent } from '../../llm/ai-sdk';
 import type { Pricing } from '../../llm/prices';
 import type { Limiter } from '../../limiter';
+import type { PageKeys } from './page-key';
 import type { Clock } from '../../temporary';
 
 /** The stages, in the order they run. The names are what the project card and the build result use. */
@@ -104,6 +105,8 @@ export interface BuildContext {
   clock: Clock;
   /** How many model runs of the page stage go at once, over every page and every kind of run (tracing, writing, the single run): the size of the page pool, which is lowered when it is. */
   pageRuns: Limiter;
+  /** The random key of each topic page written in this build, for the account server's page count. */
+  pageKeys: PageKeys;
 }
 
 /** What the context reads to decide whether the build may go on. */

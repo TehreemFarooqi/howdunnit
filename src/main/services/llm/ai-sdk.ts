@@ -97,6 +97,8 @@ export interface RunAgentOptions {
    * so the growing conversation is read from the cache. Two breakpoints per request, the limit is 4.
    */
   cache?: boolean;
+  /** Extra request headers for every call of the run. Sent only to the account provider; any other provider ignores them. */
+  headers?: Record<string, string>;
 }
 
 export interface RunAgentResult {
@@ -302,6 +304,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
     abortSignal: opts.signal,
     maxRetries: opts.maxRetries,
     maxOutputTokens: opts.maxOutputTokens,
+    ...(opts.headers && isAccountProviderId(opts.provider) ? { headers: opts.headers } : {}),
     ...(!opts.capabilities.cachedAgentSteps || opts.cache === false ? {} : { prepareStep: cachedStep }),
     // The Responses API stores requests by default; notes builds send project files, so ask OpenAI not to keep them.
     ...(opts.capabilities.storeOptOut ? { providerOptions: { openai: { store: false } } } : {}),

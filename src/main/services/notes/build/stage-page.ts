@@ -162,10 +162,15 @@ class PageRecord {
   counts = { codeBlocks: 0, unresolvedSources: 0, measures: measureText('', { chars: 0 }) };
   readonly trace = { notes: 0, runs: 0, singleRun: false, failedRuns: 0, text: '' };
   private readonly startedAt = Date.now();
+  /** The header every request of this page's write carries; undefined outside the account provider. */
+  readonly headers: Record<string, string> | undefined;
   constructor(
     private readonly ctx: BuildContext,
     readonly topicId: string,
-  ) {}
+    hasStoredPage: boolean,
+  ) {
+    this.headers = ctx.pageKeys.headersFor(topicId, hasStoredPage);
+  }
 
   /** A page has up to three kinds of run (tracing, writing, or the single run that tracing falls back to), all named after the page. */
   get stageName(): string {
@@ -339,6 +344,7 @@ async function tracePage(
         message: tr.message,
         tools,
         maxSteps: TRACE_STEPS,
+        headers: rec.headers,
         ...pageModelOf(ctx),
       }),
     );
@@ -404,6 +410,7 @@ async function writeFromNotes(
       message,
       tools,
       maxSteps: WRITE_STEPS,
+      headers: rec.headers,
       ...pageModelOf(ctx),
     }),
   );
@@ -427,6 +434,7 @@ async function writeSingleRun(
       message,
       tools,
       maxSteps: PAGE_STEPS,
+      headers: rec.headers,
       ...pageModelOf(ctx),
     }),
   );
@@ -443,7 +451,7 @@ async function writePage(
   const early = ctx.checkStop();
   if (early) return early;
   const m = pageMaterial(ctx, topic, node);
-  const rec = new PageRecord(ctx, topicId);
+  const rec = new PageRecord(ctx, topicId, node !== null && node !== undefined && node.status !== 'dropped');
   const submit = submitPageTool(ctx, m, rec);
   try {
     const traced = await tracePage(ctx, m, rec);

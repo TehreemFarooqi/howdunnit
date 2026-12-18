@@ -38,6 +38,16 @@ const HOST = 'https://api.howdunnit.com';
 const SONNET = 'claude-sonnet-5-5';
 const HAIKU = 'claude-haiku-5-5';
 const FIXTURES = '../../../fixtures/hosted-requests';
+/** The only requests that carry the page key: every request of a topic-page write, its tool rounds included. */
+const PAGE_WRITES: readonly string[] = [
+  'notes-trace',
+  'notes-trace-tool-round',
+  'notes-page-write',
+  'notes-page-write-tool-round',
+  'notes-page-single',
+  'notes-page-single-tool-round',
+];
+const carriesPageKey = (rec: Record): boolean => Object.keys(rec.headers).includes('x-howdunnit-page');
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -409,8 +419,13 @@ describe('the requests the account provider sends', () => {
         await runAgent({ ...o, maxRetries: 0, signal: undefined });
         expect(seen).toHaveLength(tools.length > 0 ? 2 : 1);
         expect(seen[0].path).toBe('/v1/messages');
-        await snapshot(FIXTURE_OF[kind], seen[0]);
-        if (seen[1]) await snapshot(`${FIXTURE_OF[kind]}-tool-round`, seen[1]);
+        const name = FIXTURE_OF[kind];
+        expect(carriesPageKey(seen[0]), name).toBe(PAGE_WRITES.includes(name));
+        await snapshot(name, seen[0]);
+        if (seen[1]) {
+          expect(carriesPageKey(seen[1]), `${name}-tool-round`).toBe(PAGE_WRITES.includes(`${name}-tool-round`));
+          await snapshot(`${name}-tool-round`, seen[1]);
+        }
       }
     });
   });

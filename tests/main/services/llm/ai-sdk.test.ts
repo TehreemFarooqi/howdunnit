@@ -102,6 +102,31 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+describe('runAgent request headers', () => {
+  const HEADER = 'x-howdunnit-page';
+  const headerSeen = (): string | null => new Headers(fetchSpy.mock.calls[0][1].headers).get(HEADER);
+
+  it('sends the given headers with the account provider and ignores them for any other provider', async () => {
+    vi.doMock('../../../../src/shared/flavour', () => ({ FLAVOUR: 'store', accountAvailable: () => true }));
+    vi.resetModules();
+    const { runAgent: runStore } = await import('../../../../src/main/services/llm/ai-sdk');
+    stubFetch(text('done'));
+    await runStore({
+      ...base(),
+      provider: 'howdunnit',
+      baseURL: 'https://api.howdunnit.com',
+      headers: { [HEADER]: 'new:abc' },
+    });
+    expect(headerSeen()).toBe('new:abc');
+    vi.doUnmock('../../../../src/shared/flavour');
+    vi.resetModules();
+
+    stubFetch(text('done'));
+    await runAgent({ ...base(), headers: { [HEADER]: 'new:abc' } });
+    expect(headerSeen()).toBeNull();
+  });
+});
+
 describe('runAgent', () => {
   it('runs a tool round-trip and returns text, tool calls and summed usage', async () => {
     stubFetch(
