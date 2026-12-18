@@ -10,15 +10,20 @@ import { tempDir } from '../helpers/temp';
 import { startFakeAccountServer, type FakeAccountServer } from './app/fake-account-server';
 import {
   built,
+  expectMeetingOver,
   indexFixture,
   launchApp,
   mainPage,
+  openStartScreen,
+  pressEnd,
   reopenHome,
   removeTempDir,
   showAsk,
+  startMeeting,
   storeMain,
   storeDummyKey,
 } from './helpers';
+import { LISTEN_SENTENCES } from '../../src/shared/account-reasons';
 
 test.describe('Howdunnit account', () => {
   test.skip(!built && !process.env.CI, 'run `npm run build` first');
@@ -150,16 +155,63 @@ test.describe('Howdunnit account', () => {
         await expect(main.getByTestId('source-file').first()).toHaveText(/^src\//);
       });
 
+      await test.step('a meeting listens through the account: a pass for the PC audio, and the speech service opened with that pass', async () => {
+        await main.getByTestId('go-home').click();
+        const bar = await startMeeting(running, main);
+        const asked = server.to('/listen/token');
+        expect(asked).toHaveLength(1); // the microphone is off by default: one stream
+        expect(asked[0]!.apiKey).toBe(server.token);
+        const sent = JSON.parse(asked[0]!.body) as Record<string, string>;
+        expect(Object.keys(sent).sort()).toEqual(['meetingId', 'stream']);
+        expect(sent.stream).toBe('pc');
+        expect(sent.meetingId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+        expect(
+          await running.evaluate(() => (globalThis as { __howdunnitSttGrants?: string[] }).__howdunnitSttGrants ?? []),
+        ).toEqual(server.passes);
+        // The pass goes to the speech service and nowhere a page can read.
+        for (const page of [main, bar]) {
+          const text = await page.evaluate(() => document.body.innerText);
+          for (const pass of server.passes) expect(text).not.toContain(pass);
+        }
+        await pressEnd(bar);
+        await expectMeetingOver(running, main);
+      });
+
+      await test.step('listening paused on the server: the start ends with the sentence for that code', async () => {
+        server.setListenRefusal('listening_paused');
+        await openStartScreen(main);
+        await main.getByTestId('meeting-agree').click();
+        await expectMeetingOver(running, main, { withReason: true });
+        expect((await main.evaluate(() => window.howdunnit.meetingStatus())).message).toBe(
+          LISTEN_SENTENCES.listening_paused,
+        );
+        await expect(main.getByText(LISTEN_SENTENCES.listening_paused).first()).toBeVisible();
+        server.setListenRefusal(null);
+      });
+
       await test.step('what the app sent: the issued token on every call to the server, and nothing elsewhere', async () => {
         const calls = server.to('/v1/messages');
         expect(calls.length).toBeGreaterThanOrEqual(1);
         expect(server.to('/app/account').length).toBeGreaterThan(0); // the loop below is not empty
-        for (const r of [...calls, ...server.to('/app/account')])
+        for (const r of [
+          ...calls,
+          ...server.to('/app/account'),
+          ...server.to('/listen/token'),
+          ...server.to('/listen/minute'),
+        ])
           expect(r.apiKey, `${r.method} ${r.path}`).toBe(server.token);
         // The fake records every request it gets. The answer on screen is its own fixed text, so the provider call went to it and to no other
         // host. The limit: a request that went somewhere else would not show here, as the main process's own fetch is not watched.
         for (const r of server.requests)
-          expect(['/app/sign-in', '/app/token', '/app/account', '/v1/messages', '/v1/models']).toContain(r.path);
+          expect([
+            '/app/sign-in',
+            '/app/token',
+            '/app/account',
+            '/v1/messages',
+            '/v1/models',
+            '/listen/token',
+            '/listen/minute',
+          ]).toContain(r.path);
       });
     } finally {
       // The server and the folder go whatever the app's close does.

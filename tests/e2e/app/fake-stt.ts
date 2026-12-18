@@ -60,24 +60,33 @@ export const FAKE_STT_MIC_SCRIPT: readonly string[] = ['I would check the lease 
 
 let openSessions = 0;
 
+const openFake = async (handlers: SttHandlers): Promise<SttSession> => {
+  // The first session open is the PC audio; one opened while it is still open is the microphone (meeting.ts opens them in that order).
+  const session = createFakeStt(handlers, openSessions === 0 ? FAKE_STT_SCRIPT : FAKE_STT_MIC_SCRIPT);
+  openSessions += 1;
+  let closed = false;
+  return {
+    sendAudio: (frame) => session.sendAudio(frame),
+    close() {
+      session.close();
+      if (!closed) openSessions -= 1;
+      closed = true;
+    },
+  };
+};
+
+/** The passes the fake was opened with, in order, on the main process global: a meeting through the account proves it got the server's pass. */
+const grants: string[] = ((globalThis as { __howdunnitSttGrants?: string[] }).__howdunnitSttGrants ??= []);
+
 export const fakeSttProvider: SttProvider = {
   id: FAKE_STT_ID,
   displayName: 'Fake speech (end-to-end tests)',
   name: 'Fake speech',
   needsApiKey: false,
   verify: async (): Promise<VerifyResult> => ({ ok: true }),
-  // The first session open is the PC audio; one opened while it is still open is the microphone (meeting.ts opens them in that order).
-  open: async (handlers) => {
-    const session = createFakeStt(handlers, openSessions === 0 ? FAKE_STT_SCRIPT : FAKE_STT_MIC_SCRIPT);
-    openSessions += 1;
-    let closed = false;
-    return {
-      sendAudio: (frame) => session.sendAudio(frame),
-      close() {
-        session.close();
-        if (!closed) openSessions -= 1;
-        closed = true;
-      },
-    };
+  open: (handlers) => openFake(handlers),
+  openWithGrant: async (grant, handlers) => {
+    grants.push(grant.token);
+    return openFake(handlers);
   },
 };

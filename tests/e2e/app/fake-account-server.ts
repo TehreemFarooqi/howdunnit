@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -29,6 +29,10 @@ export interface FakeAccountServer {
   endSession(): void;
   /** A sign-in code that /app/token accepts once, for the verifier that hashes to `challenge`. */
   mintCode(challenge: string): string;
+  /** Every listening pass it issued, in order. */
+  passes: string[];
+  /** While set, both /listen routes refuse with this code. */
+  setListenRefusal(code: string | null): void;
   /** Requests for one path. */
   to(path: string): RecordedRequest[];
   close(): Promise<void>;
@@ -133,6 +137,8 @@ export async function startFakeAccountServer(
   const codes = new Map<string, string>(); // code -> challenge
   const requests: RecordedRequest[] = [];
   let revoked = false;
+  const passes: string[] = [];
+  let listenRefusal: string | null = null;
 
   const server: Server = createServer((req, res) => {
     void (async () => {
@@ -196,6 +202,21 @@ export async function startFakeAccountServer(
         });
         return;
       }
+      if (req.method === 'POST' && (url.pathname === '/listen/token' || url.pathname === '/listen/minute')) {
+        if (!authed) return send(res, 401, { type: 'error', error: { type: 'not_signed_in', message: 'no' } });
+        if (listenRefusal !== null) {
+          const status = listenRefusal === 'allowance_used' ? 402 : listenRefusal === 'request_not_allowed' ? 400 : 403;
+          return send(res, status, { type: 'error', error: { type: listenRefusal, message: 'refused' } });
+        }
+        if (url.pathname === '/listen/minute') {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+        const pass = `fake-pass-${randomBytes(16).toString('hex')}`;
+        passes.push(pass);
+        return send(res, 200, { token: pass, expiresIn: 30, tag: 'fake_tag', sessionId: randomUUID() });
+      }
       if (req.method === 'POST' && url.pathname === '/v1/messages') {
         if (!authed) return send(res, 401, { type: 'error', error: { type: 'authentication_error', message: 'no' } });
         streamAnswer(res, firstDocumentTitle(body));
@@ -216,6 +237,10 @@ export async function startFakeAccountServer(
     token,
     email,
     requests,
+    passes,
+    setListenRefusal(code) {
+      listenRefusal = code;
+    },
     setAccountStatus(status) {
       accountStatus = status;
     },
