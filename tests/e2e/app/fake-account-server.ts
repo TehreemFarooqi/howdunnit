@@ -142,6 +142,31 @@ function firstDocumentTitle(body: string): string {
   return '';
 }
 
+/** The body of POST /app/feedback as the real server reads it: exactly seven fields, each within its limits. */
+function validFeedback(body: string): boolean {
+  try {
+    const b = JSON.parse(body) as Record<string, unknown>;
+    return (
+      Object.keys(b).sort().join() ===
+        'answerId,answer,answeredAt,model,notFound,question,rating'.split(',').sort().join() &&
+      typeof b.answerId === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.answerId) &&
+      (b.rating === 'up' || b.rating === 'down') &&
+      typeof b.question === 'string' &&
+      b.question.length >= 1 &&
+      b.question.length <= 4000 &&
+      typeof b.answer === 'string' &&
+      b.answer.length <= 20000 &&
+      typeof b.notFound === 'boolean' &&
+      typeof b.model === 'string' &&
+      /^[A-Za-z0-9._:-]{1,100}$/.test(b.model) &&
+      Number.isInteger(b.answeredAt)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function startFakeAccountServer(
   email = 'person@example.test',
   initialStatus: 'active' | 'pending' | 'stopped' = 'active',
@@ -242,6 +267,13 @@ export async function startFakeAccountServer(
         const pass = `fake-pass-${randomBytes(16).toString('hex')}`;
         passes.push(pass);
         return send(res, 200, { token: pass, expiresIn: 30, tag: 'fake_tag', sessionId: randomUUID() });
+      }
+      if (req.method === 'POST' && url.pathname === '/app/feedback') {
+        if (!authed) return send(res, 401, { error: 'unauthorized' });
+        if (!validFeedback(body)) return send(res, 400, { type: 'error', error: { type: 'request_not_allowed' } });
+        res.writeHead(204);
+        res.end();
+        return;
       }
       if (req.method === 'POST' && url.pathname === '/v1/messages') {
         if (!authed) return send(res, 401, { type: 'error', error: { type: 'authentication_error', message: 'no' } });

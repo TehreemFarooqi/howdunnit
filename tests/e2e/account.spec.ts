@@ -170,6 +170,41 @@ test.describe('Howdunnit account', () => {
         await expect(main.getByTestId('source-file').first()).toHaveText(/^src\//);
       });
 
+      await test.step('the answer shows the AI notice and two thumbs; a click marks it pressed, shows the tick, and the server gets that one rating', async () => {
+        await expect(main.getByText('Answers are written by AI and can be wrong.')).toBeVisible();
+        const good = main.getByRole('button', { name: 'Good answer' });
+        const bad = main.getByRole('button', { name: 'Bad answer' });
+        await expect(good).toHaveAttribute('aria-pressed', 'false');
+        expect(server.to('/app/feedback')).toHaveLength(0);
+        await bad.click();
+        await expect(bad).toHaveAttribute('aria-pressed', 'true');
+        await expect(main.getByRole('status').filter({ hasText: 'Thanks, sent' })).toHaveCount(1);
+        await expect(good).toBeEnabled();
+        await expect(good).toHaveAttribute('aria-pressed', 'false');
+        const sent = server.to('/app/feedback');
+        expect(sent).toHaveLength(1);
+        expect(sent[0]!.apiKey).toBe(server.token);
+        const body = JSON.parse(sent[0]!.body) as Record<string, unknown>;
+        expect(Object.keys(body).sort()).toEqual(
+          ['answer', 'answerId', 'answeredAt', 'model', 'notFound', 'question', 'rating'].sort(),
+        );
+        expect(body).toMatchObject({
+          rating: 'down',
+          question: 'Where do we claim jobs from the queue?',
+          notFound: false,
+        });
+        expect(body.answer).toContain('Answer through the account server.');
+        //SHOT-MAIN
+        // The other thumb changes the rating: the same answer, a second request.
+        await good.click();
+        await expect(good).toHaveAttribute('aria-pressed', 'true');
+        await expect(bad).toHaveAttribute('aria-pressed', 'false');
+        const again = server.to('/app/feedback');
+        expect(again).toHaveLength(2);
+        expect((JSON.parse(again[1]!.body) as { answerId: string; rating: string }).rating).toBe('up');
+        expect((JSON.parse(again[1]!.body) as { answerId: string }).answerId).toBe(body.answerId);
+      });
+
       await test.step('a typed question the account refuses for its plan shows that sentence', async () => {
         server.setMessagesRefusal('typed_questions_used');
         await main.getByTestId('go-home').click();
@@ -200,6 +235,17 @@ test.describe('Howdunnit account', () => {
           const text = await page.evaluate(() => document.body.innerText);
           for (const pass of server.passes) expect(text).not.toContain(pass);
         }
+        // A typed answer on the bar has the notice and the thumbs too.
+        await bar.getByTestId('ask-open').click();
+        await bar.getByTestId('ask-input').fill('Where do we claim jobs from the queue?');
+        await bar.getByTestId('ask-submit').click();
+        await expect(bar.getByTestId('answer-text')).toContainText('Answer through the account server.', {
+          timeout: 30_000,
+        });
+        await expect(bar.getByText('Answers are written by AI and can be wrong.')).toBeVisible();
+        await expect(bar.getByRole('button', { name: 'Good answer' })).toHaveAttribute('aria-pressed', 'false');
+        await expect(bar.getByRole('button', { name: 'Bad answer' })).toBeEnabled();
+        //SHOT-BAR
         await pressEnd(bar);
         await expectMeetingOver(running, main);
       });
@@ -225,6 +271,7 @@ test.describe('Howdunnit account', () => {
           ...server.to('/app/account'),
           ...server.to('/listen/token'),
           ...server.to('/listen/minute'),
+          ...server.to('/app/feedback'),
         ])
           expect(r.apiKey, `${r.method} ${r.path}`).toBe(server.token);
         // The fake records every request it gets. The answer on screen is its own fixed text, so the provider call went to it and to no other
@@ -238,6 +285,7 @@ test.describe('Howdunnit account', () => {
             '/v1/models',
             '/listen/token',
             '/listen/minute',
+            '/app/feedback',
           ]).toContain(r.path);
       });
     } finally {
@@ -722,6 +770,13 @@ test.describe('Howdunnit account', () => {
           timeout: 30_000,
         });
         await expect(main.getByTestId('source-file').first()).toHaveText(/^src\//);
+      });
+
+      await test.step('with own keys the answer has no thumbs and no AI notice', async () => {
+        await expect(main.getByRole('button', { name: 'Good answer' })).toHaveCount(0);
+        await expect(main.getByRole('button', { name: 'Bad answer' })).toHaveCount(0);
+        await expect(main.getByText('Answers are written by AI and can be wrong.')).toHaveCount(0);
+        expect(server.to('/app/feedback')).toHaveLength(0);
       });
     } finally {
       await Promise.allSettled([app?.close()]);
