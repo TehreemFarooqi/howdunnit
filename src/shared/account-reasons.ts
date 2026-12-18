@@ -10,6 +10,9 @@ export const ACCOUNT_REASONS = [
   'rate_limited',
   'model_not_allowed',
   'request_not_allowed',
+  'typed_questions_used',
+  'new_pages_used',
+  'page_updates_used',
 ] as const;
 
 export type AccountReason = (typeof ACCOUNT_REASONS)[number];
@@ -99,6 +102,11 @@ export const ACCOUNT_SENTENCES: Record<AccountReason, string> = {
   rate_limited: 'Too many requests in one minute through your Howdunnit account. Wait a moment, then try again.',
   model_not_allowed: 'The Howdunnit account does not serve the model this request asked for.',
   request_not_allowed: 'Howdunnit did not accept this request.',
+  typed_questions_used: 'Your Howdunnit account has no typed questions left this month. They start again next month.',
+  new_pages_used:
+    'Your Howdunnit account has no new project-note pages left this month. Pages already written still work, and new ones start again next month.',
+  page_updates_used:
+    'Your Howdunnit account has no page updates left this month. The notes you have still work, and updates start again next month.',
 };
 
 /** What an answer says when the account server cannot be reached at all (no refusal, no code): decided by the error's kind, not its text. */
@@ -107,11 +115,15 @@ export const ACCOUNT_UNREACHABLE_SENTENCE = "Howdunnit can't be reached. Check y
 // Listening through the account. /listen/token and /listen/minute refuse with these codes, in the same error shape. A meeting that is refused
 // ends with the sentence for its code; the code decides, never the text.
 
-export type ListenReason = Exclude<AccountReason, 'model_not_allowed'> | 'listening_paused';
+const GATEWAY_ONLY = ['model_not_allowed', 'typed_questions_used', 'new_pages_used', 'page_updates_used'] as const;
+type GatewayOnly = (typeof GATEWAY_ONLY)[number];
+const isGatewayOnly = (r: AccountReason): r is GatewayOnly => (GATEWAY_ONLY as readonly string[]).includes(r);
+
+export type ListenReason = Exclude<AccountReason, GatewayOnly> | 'listening_paused';
 
 /** The codes the server sends for /listen/*: the account codes that apply to listening, plus `listening_paused`, which follows `hosted_paused`. */
 export const LISTEN_REASONS: readonly ListenReason[] = ACCOUNT_REASONS.flatMap((r): ListenReason[] =>
-  r === 'model_not_allowed' ? [] : r === 'hosted_paused' ? [r, 'listening_paused'] : [r],
+  isGatewayOnly(r) ? [] : r === 'hosted_paused' ? [r, 'listening_paused'] : [r],
 );
 
 /** The listening code in a refusal body, or null. Only a code from the list counts. */

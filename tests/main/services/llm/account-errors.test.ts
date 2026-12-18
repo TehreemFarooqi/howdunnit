@@ -47,6 +47,9 @@ const STATUS: Record<AccountReason, number> = {
   rate_limited: 403,
   model_not_allowed: 400,
   request_not_allowed: 400,
+  typed_questions_used: 402,
+  new_pages_used: 402,
+  page_updates_used: 402,
 };
 
 const body = (type: string) => ({ type: 'error', error: { type, message: 'm' } });
