@@ -93,7 +93,7 @@ export function meetingDisclosure(i: MeetingDisclosureInput): MeetingDisclosure 
         : i.providerName;
   const map: MeetingDisclosure['map'] = [
     {
-      label: `To ${account ? ACCOUNT_NAME : i.sttName}`,
+      label: account ? `Your audio, to ${ACCOUNT_NAME}` : `To ${i.sttName}`,
       text: i.microphone
         ? 'Your PC audio and your microphone, to transcribe them.'
         : 'Your PC audio, to transcribe it. Your microphone too, if you switch it on during the meeting.',

@@ -11,6 +11,6 @@ const UNDERNEATH = [anthropicSpec.displayName.replace(/\s*\(.*\)\s*$/, ''), 'Cla
 export function servicesNamedIn(text: string): string[] {
   const t = text.replace(/Claude Code/g, '');
   const found = UNDERNEATH.filter((n) => t.includes(n));
-  if (/Howdunnit(['\u2019]|&#x27;|&apos;)s server/.test(t)) found.push("Howdunnit's server");
+  if (/Howdunnit((['\u2019]|&#x27;|&apos;)s)? server/.test(t)) found.push('Howdunnit server');
   return found;
 }

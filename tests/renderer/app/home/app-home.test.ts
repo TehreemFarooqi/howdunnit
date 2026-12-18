@@ -191,6 +191,29 @@ describe('the empty home estimate', () => {
   });
 });
 
+describe('the home page with no project passes the account to the empty home', () => {
+  const empty = (provider: string): string =>
+    renderToStaticMarkup(
+      React.createElement(HomeView, {
+        projects: [],
+        notes: {},
+        progress: null,
+        connecting: false,
+        connectError: null,
+        onConnect: noop,
+        onChanged: noop,
+        onAsk: noop,
+        onPrepare: noop,
+        provider,
+      }),
+    );
+  it('drops the model from the estimate for the account and keeps it for own keys', () => {
+    expect(empty('howdunnit')).toContain('builds');
+    expect(empty('howdunnit')).not.toContain('on Claude');
+    expect(empty('anthropic')).toContain('builds on Claude');
+  });
+});
+
 describe('home with projects', () => {
   const two = [project({ id: 'a', name: 'alpha', active: true }), project({ id: 'b', name: 'beta', active: false })];
   const notes = { a: status(), b: status() };

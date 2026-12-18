@@ -98,7 +98,7 @@ export const ACCOUNT_SENTENCES: Record<AccountReason, string> = {
   allowance_used: 'The allowance of your Howdunnit account for this month is used up. It starts again next month.',
   rate_limited: 'Too many requests in one minute through your Howdunnit account. Wait a moment, then try again.',
   model_not_allowed: 'The Howdunnit account does not serve the model this request asked for.',
-  request_not_allowed: 'The Howdunnit server did not accept this request.',
+  request_not_allowed: 'Howdunnit did not accept this request.',
 };
 
 /** What an answer says when the account server cannot be reached at all (no refusal, no code): decided by the error's kind, not its text. */
@@ -137,7 +137,7 @@ export const LISTEN_SENTENCES: Record<ListenReason, string> = {
   listening_paused: 'Listening through the Howdunnit account is paused for now. Try again later.',
   allowance_used: "Your Howdunnit account's meeting minutes for this month are used up. They start again next month.",
   rate_limited: 'Listening was started too many times recently. Wait a while, then start the meeting again.',
-  request_not_allowed: "The Howdunnit server didn't accept the request to listen.",
+  request_not_allowed: "Howdunnit didn't accept the request to listen.",
 };
 
 /** A meeting in account mode whose pass or speech connection could not be had at all (no refusal, no code), at the start or later. */

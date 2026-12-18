@@ -298,6 +298,11 @@ describe('the speech row through the account', () => {
     expect(servicesNamedIn(`${r.label} ${r.text}`)).toEqual([]);
     expect(r.text).not.toMatch(/pass|minute/i);
   });
+  it('has a label of its own, different from the questions row', () => {
+    const labels = rows(true).map((r) => r.label);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels[0]).toContain('Howdunnit account');
+  });
   it('with own keys the row is labelled with the speech service', () => {
     expect(rows(false)[0]!.label).toBe('To Deepgram');
   });
