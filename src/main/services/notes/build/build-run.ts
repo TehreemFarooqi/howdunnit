@@ -104,6 +104,8 @@ export class BuildRun {
   readonly concurrency: { start: number; now: number };
   stage: StageName = 'map';
   refresh: { done: number; total: number; files: string[] } | null = null;
+  /** Topic pages left out of this build because the plan had no room for them. */
+  pagesCut = 0;
   ready = false;
   /** Replaced when the build begins, by the rows it expects. */
   rows: StageRows = createStageRows([]);
@@ -234,7 +236,7 @@ export class BuildRun {
     if (reason !== 'finished') this.keepSpent();
     const pages = this.counts();
     // A stop in the middle of a build says how far the notes got.
-    const base = message ?? STOP_MESSAGES[reason as Exclude<StopReason, 'finished' | 'error'>] ?? '';
+    const base = message ?? STOP_MESSAGES[reason as Exclude<StopReason, 'finished' | 'error' | 'plan-pages'>] ?? '';
     const progressed =
       ctx !== null &&
       pages.planned > 0 &&

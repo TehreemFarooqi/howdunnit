@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs';
 import { notesModelFor } from '../../../shared/models';
 import { isMeetingRunning } from '../../../shared/meeting-state';
 import { usesCustomAddress } from '../../../shared/provider-endpoints';
-import { isProviderId } from '../../../shared/providers';
+import { accountAvailable } from '../../../shared/flavour';
+import { planCheckOf, type AccountReader } from '../../../shared/plan-room';
+import { isAccountProviderId, isProviderId } from '../../../shared/providers';
 import type { Settings } from '../../../shared/types';
 import { Store } from '../../brain/index/store';
 import { isIndexing } from '../project/indexer';
@@ -44,7 +46,7 @@ export interface NotesOverrides {
 
 /** The notes service's real dependencies, with any override a test build gives. */
 export function realNotesDeps(
-  shared: { meeting(): Pick<MeetingService, 'status'> },
+  shared: { meeting(): Pick<MeetingService, 'status'>; account?(): AccountReader | null },
   o: NotesOverrides = {},
 ): NotesDeps {
   return {
@@ -70,6 +72,20 @@ export function realNotesDeps(
     hasKey: () => !!providerContext(settings().get().llm.provider, settings().get()).apiKey,
     isIndexing,
     meetingActive: () => isMeetingRunning(shared.meeting().status().state),
+    plan: async () => {
+      if (!accountAvailable() || !isAccountProviderId(settings().get().llm.provider)) return { kind: 'none' };
+      const reader = shared.account?.() ?? null;
+      if (!reader) return { kind: 'none' };
+      try {
+        return planCheckOf(await reader.status());
+      } catch {
+        return { kind: 'none' };
+      }
+    },
+    projectIds: () =>
+      settings()
+        .get()
+        .projects.map((p) => p.id),
     maxRetries: o.maxRetries,
     embedder: embedderWhenLoaded,
     vectorSyncGuard: (id) => holdIndex(indexPathFor(id)),

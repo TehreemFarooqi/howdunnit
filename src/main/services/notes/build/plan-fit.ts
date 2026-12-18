@@ -1,0 +1,32 @@
+import { fitJobs, type PageWork, type PlanRoom } from '../../../../shared/plan-room';
+import type { Store } from '../../../brain/index/store';
+import { NoteTree } from '../../../brain/understand/tree';
+import type { PageJob } from './page-pool';
+
+/** What kind of page work a queued job is: the Settings page is free, a topic with a stored page is an update, any other is new. */
+export const jobKind = (j: PageJob): 'new' | 'update' | 'free' =>
+  j.topic === null ? 'free' : j.topic.status === 'stale' ? 'update' : 'new';
+
+/** Cut the queue to the plan's room. Cut topics keep their status, so Continue preparing finds them again. */
+export function fitQueue(queue: PageJob[], room: PlanRoom): { kept: PageJob[]; cut: PageJob[] } {
+  return fitJobs(queue, jobKind, room);
+}
+
+/** The page work a project has now, from the stored topics, before any build. An estimate: the fit in the build is the one that cuts. */
+export function pageWorkOf(store: Store, mapMayAdd: boolean): PageWork {
+  const tree = new NoteTree(store);
+  let updates = 0;
+  let created = 0;
+  for (const t of store.topics.all()) {
+    if (t.status === 'dropped') continue;
+    if (t.status === 'stale') updates += 1;
+    else if (t.status === 'planned' || t.status === 'failed') created += 1;
+    else if (t.status === 'written') {
+      const node = tree.node(t.id);
+      if (!node || node.status === 'dropped') created += 1;
+      else if (node.status === 'stale') updates += 1;
+    }
+  }
+  const none = store.topics.all().filter((t) => t.status !== 'dropped').length === 0;
+  return { updates, created, mapMayAdd: mapMayAdd || none };
+}

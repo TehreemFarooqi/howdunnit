@@ -1,5 +1,6 @@
 import type { NotesConsent, NotesNeeds, NotesStatus } from '../../../shared/types';
 import { ACCOUNT_SENTENCES } from '../../../shared/account-reasons';
+import type { PlanCheck } from '../../../shared/plan-room';
 import { isAccountProviderId } from '../../../shared/providers';
 import type { Store } from '../../brain/index/store';
 import { NoteTree } from '../../brain/understand/tree';
@@ -48,6 +49,10 @@ export interface NotesDeps {
   embedder?: NotesBuildDeps['embedder'];
   /** Marks the project's index as being synced for the length of one of the build's vector syncs; returns the function that ends the mark. */
   vectorSyncGuard?(id: string): () => void;
+  /** What the account plan allows now. Absent, or `none`, means no pre-check: the server decides. Only the Store build's account provider has one. */
+  plan?: () => Promise<PlanCheck>;
+  /** The ids of the projects as they are now, for the plan's project count. */
+  projectIds?: () => string[];
 }
 
 /** The agent run the notes build makes its model calls through; the app uses the real one, a test may pass its own. */
@@ -412,6 +417,10 @@ export class NotesService {
         isIndexing: () => this.deps.isIndexing(id),
         meetingActive: () => this.deps.meetingActive(),
         run: this.deps.run,
+        pageRoom: async () => {
+          const c = (await this.deps.plan?.()) ?? { kind: 'none' as const };
+          return c.kind === 'room' ? c.room : null;
+        },
         redact: this.deps.redact,
         maxRetries: this.deps.maxRetries,
         embedder: this.deps.embedder,

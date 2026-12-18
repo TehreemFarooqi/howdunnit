@@ -8,7 +8,7 @@ export const HISTORY_BUSY =
   'The AI provider was busy or out of reach while the history was read. Continue preparing reads it.';
 
 /** The stop sentences. The card's label already says "Stopped", so these give only the reason. */
-export const STOP_MESSAGES: Record<Exclude<StopReason, 'finished' | 'error'>, string> = {
+export const STOP_MESSAGES: Record<Exclude<StopReason, 'finished' | 'error' | 'plan-pages'>, string> = {
   'nothing-to-do': 'All notes are already written.',
   consent: 'This project has no agreement to send it to the AI provider.',
   provider: 'The AI provider changed. Continue preparing to carry on with the new one.',
@@ -23,6 +23,10 @@ export const STOP_MESSAGES: Record<Exclude<StopReason, 'finished' | 'error'>, st
   // Continue preparing starts again from the pieces of history not yet read.
   'history-busy': HISTORY_BUSY,
 };
+
+/** The `plan-pages` stop: pages the plan had no room for this month wait for Continue preparing. */
+export const planPagesMessage = (waiting: number): string =>
+  `${waiting} ${waiting === 1 ? 'page is' : 'pages are'} waiting because your plan has no room for ${waiting === 1 ? 'it' : 'them'} this month. Continue preparing writes ${waiting === 1 ? 'it' : 'them'} when there is room.`;
 
 export const ERROR_TEXT: Record<string, string> = {
   auth: 'The AI provider refused the key. Check the API key.',

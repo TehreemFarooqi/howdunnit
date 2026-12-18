@@ -18,6 +18,7 @@ import {
   fixtureMap,
   fixturePage,
   fixtureOverview,
+  fixtureRun,
   setup,
   storeRecord,
   settled,
@@ -336,6 +337,35 @@ describe('build', () => {
     await settled(svc);
     expect(svc.status('p1').last).toMatchObject({ reason: 'error' });
     expect(JSON.stringify(svc.status('p1'))).not.toContain('provider words');
+  });
+});
+
+describe('build and the plan check', () => {
+  const room = { kind: 'room' as const, room: { newPages: 1, pageUpdates: 0 }, projects: { limit: 2 } };
+
+  it('hands the build the room the account check found: one page fits, the rest wait', async () => {
+    markHistoryMined();
+    const log: string[] = [];
+    const { svc } = setup({ run: fixtureRun(log), plan: async () => room });
+    svc.grantConsent('p1');
+    await svc.build('p1');
+    await settled(svc);
+    expect(svc.status('p1').last).toMatchObject({ reason: 'plan-pages', pages: { written: 1, planned: 3 } });
+    expect(log.filter((e) => e.startsWith('page:'))).toHaveLength(1);
+  });
+
+  it.each([
+    ['no check at all', undefined],
+    ['a check that found nothing to apply', async () => ({ kind: 'none' as const })],
+  ])('cuts nothing with %s', async (_name, plan) => {
+    markHistoryMined();
+    const log: string[] = [];
+    const { svc } = setup({ run: fixtureRun(log), ...(plan ? { plan } : {}) });
+    svc.grantConsent('p1');
+    await svc.build('p1');
+    await settled(svc);
+    expect(svc.status('p1').last).toMatchObject({ reason: 'finished' });
+    expect(log.filter((e) => e.startsWith('page:'))).toHaveLength(3);
   });
 });
 

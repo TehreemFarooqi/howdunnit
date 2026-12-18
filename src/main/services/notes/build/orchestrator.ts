@@ -12,9 +12,11 @@ import {
   SETTINGS_NOT_WRITTEN,
   SETTINGS_REWRITTEN,
   finishedMessage,
+  planPagesMessage,
 } from './messages';
 import { clampConcurrency, writePages } from './page-pool';
 import { planPages } from './page-plan';
+import { fitQueue, jobKind } from './plan-fit';
 import { readHistory } from './stage-history';
 import { runMapStage } from './stage-map';
 import { writeTopicPage } from './stage-page';
@@ -151,10 +153,20 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
     const plan = planPages(run);
     if (!plan) return run.result('nothing-to-do');
     // (3) The functionality pages and the settings page, side by side.
-    if (plan.queue.length > 0) {
-      run.enter('pages', plan.queue.length);
+    // On the account the plan's room is asked once: pages that do not fit are left as they are for Continue preparing, in queue order.
+    let queue = plan.queue;
+    const room = (await deps.pageRoom?.()) ?? null;
+    if (room) {
+      const fit = fitQueue(queue, room);
+      queue = fit.kept;
+      run.pagesCut = fit.cut.filter((j) => j.topic !== null).length;
+      const keptStale = fit.kept.filter((j) => jobKind(j) === 'update').length;
+      if (run.refresh) run.refresh = keptStale > 0 ? { ...run.refresh, total: keptStale } : null;
+    }
+    if (queue.length > 0) {
+      run.enter('pages', queue.length);
       const t0 = Date.now();
-      const pool = await writePages(run, plan.queue);
+      const pool = await writePages(run, queue);
       run.pagesWallMs = Date.now() - t0;
       if (pool.fatal !== undefined) throw pool.fatal;
       if (pool.stop) return run.ended(pool.stop);
@@ -179,6 +191,7 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
       }
     }
     if (run.reading.busy) return run.result('history-busy');
+    if (run.pagesCut > 0) return run.result('plan-pages', planPagesMessage(run.pagesCut));
     if (bc.stages.length === 0 && run.reading.decisions === null && run.reading.history === null)
       return run.result('nothing-to-do');
     const pages = run.counts();

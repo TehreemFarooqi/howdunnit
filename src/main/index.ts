@@ -2,7 +2,14 @@ import { app, nativeTheme, session, shell } from 'electron';
 import { registerIpc, meetingActive } from './ipc';
 import { notifyAccountChanged } from './ipc/account';
 import { defaultSenderPolicy } from './ipc/handle';
-import { barWatch, configureServices, getMeeting, overlayGone, serviceOverrides } from './services/registry';
+import {
+  barWatch,
+  configureServices,
+  getMeeting,
+  overlayGone,
+  provideAccount,
+  serviceOverrides,
+} from './services/registry';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { registerLlmProvider } from './services/llm/registry';
@@ -80,6 +87,7 @@ app
       meetingActive,
       onChange: onAccountChange,
     });
+    provideAccount(account);
 
     // Capture (display capture for loopback audio, and the microphone) is granted to two windows only: the bar, while a meeting listens, and the
     // hidden audio test window, while it exists (a check never runs during a meeting). The main window is never granted capture; its check for audio media answers yes (names of microphones only, T30). Nothing else is ever granted.
