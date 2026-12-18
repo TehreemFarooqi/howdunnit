@@ -1,5 +1,5 @@
 out/
-out-store/
+out-*/
 release/
 node_modules/
 package-lock.json

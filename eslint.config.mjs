@@ -167,7 +167,8 @@ export default tseslint.config(
   {
     ignores: [
       'out/',
-      'out-store/',
+      // Build output: out/ is the packaged build; HOWDUNNIT_OUT_DIR builds go to out-<name>/.
+      'out-*/',
       'dist/',
       'node_modules/',
       'release/',
