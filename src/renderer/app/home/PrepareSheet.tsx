@@ -16,7 +16,7 @@ const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), summary, [tabind
 
 /**
  * The screen a person agrees on, drawn inside the window over a dimmed layer, in layers: a fixed heading, a body that scrolls if it must
- * (the four-sentence summary, then the full list in a closed details element), and a fixed footer with the cost and the buttons,
+ * (the four-sentence summary, then the full list in a closed details element), and a fixed footer with the estimate block (what preparing costs and takes, in words) and the buttons,
  * so the button that sends the agreement is always in view. The words are the disclosure main wrote; they come before that button.
  * Focus goes to the heading on open and is trapped while the sheet is open; Escape cancels. The caller returns focus to what opened the sheet.
  */

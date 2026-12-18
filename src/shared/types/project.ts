@@ -152,7 +152,7 @@ export interface NotesStatus {
     rows?: BuildStageRow[];
     /** True once the system page is stored, or the build has reached the ready point without writing one. */
     ready?: boolean;
-    /** True when the provider's price is known, so the spend shown is a real figure. */
+    /** True when the provider's price is known, so main's spend figure (kept for its own records) is real. */
     priced?: boolean;
     /** True when this build listed its expected stages from its first report (a first or continued build), so times left are estimates. False for a catch-up. */
     estimated?: boolean;
