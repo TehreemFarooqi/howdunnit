@@ -5,6 +5,7 @@ import { barExists, overlayWebContentsId } from '../windows/overlay-id';
 import { mainWindowId } from '../windows/main-window';
 import { defaultSenderPolicy, setSenderPolicy, setWindowIds } from './handle';
 import { registerAccountIpc, realAccountDeps } from './account';
+import { registerFeedbackIpc } from './feedback';
 import { registerAudioTestIpc } from './audio-test';
 import type { AccountService } from '../services/account/account-service';
 import { accountAvailable } from '../../shared/flavour';
@@ -38,7 +39,10 @@ export function registerIpc(account: AccountService | null = null): void {
   watchSettingsBroadcast(policy);
   registerSettingsIpc(meetingActive);
   registerSecretsIpc(meetingActive);
-  if (account && accountAvailable()) registerAccountIpc(realAccountDeps(account, meetingActive));
+  if (account && accountAvailable()) {
+    registerAccountIpc(realAccountDeps(account, meetingActive));
+    registerFeedbackIpc();
+  }
   registerProviderIpc();
   registerWindowIpc();
   registerProjectIpc(barExists);

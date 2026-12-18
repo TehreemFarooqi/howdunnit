@@ -1,7 +1,8 @@
-import type { AskOutcome } from '../../../shared/types';
+import type { AnswerDone, AskOutcome } from '../../../shared/types';
 import { IPC } from '../../../shared/ipc-contract';
 import { cancelAnswer } from './answer-runner';
 import { askQuestion } from './ask';
+import { recordAnswer } from '../feedback/record';
 import { askTracker, type AskTarget, type AskTracker } from './ask-tracker';
 
 export const ASK_FAILED = 'Something went wrong answering this question.';
@@ -23,7 +24,13 @@ export async function streamAsk(
     workingContext?: string[];
     requestId: number;
   },
-  deps: { tracker: AskTracker; ask: typeof askQuestion; cancel?: () => void } = {
+  deps: {
+    tracker: AskTracker;
+    ask: typeof askQuestion;
+    cancel?: () => void;
+    /** Keeps a finished answer so it can be rated and returns its id, or null (Store build with the account only). */
+    feedback?: (question: string, done: AnswerDone) => string | null;
+  } = {
     tracker: askTracker,
     ask: askQuestion,
   },
@@ -46,7 +53,9 @@ export async function streamAsk(
       sink: {
         delta: (text) => send(IPC.evAnswerDelta, { text }),
         reference: (reference) => send(IPC.evAnswerReference, { reference }),
-        done: (done) => {
+        done: (answer) => {
+          const feedbackId = (deps.feedback ?? recordAnswer)(question.question, answer);
+          const done = feedbackId ? { ...answer, feedbackId } : answer;
           outcome ??= { kind: 'done', done };
           send(IPC.evAnswerDone, { done });
         },

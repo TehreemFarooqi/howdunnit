@@ -120,6 +120,7 @@ const SAMPLE_ARGS: Record<string, unknown[][]> = {
   notesStop: [['abc123']],
   referenceReveal: [['abc123', 'src/a.ts']],
   answerCopy: [['an answer']],
+  answerFeedback: [['0b6f8a7e-3c1d-4f5a-9e2b-7d4c1a2b3c4d', 'up']], // an id main never issued: refused with a fixed sentence
   askStart: [['', 'where is it?', 1]], // the id is filled in once a real project is stored
   askCancel: [[1]],
   meetingAsk: [[1], [2, true]],

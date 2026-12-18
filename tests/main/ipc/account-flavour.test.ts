@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tempDir } from '../../helpers/temp';
-import { ACCOUNT_CHANNELS } from '../../../src/shared/ipc-contract';
+import { ACCOUNT_CHANNELS, STORE_ONLY_CHANNELS } from '../../../src/shared/ipc-contract';
 
 const h = vi.hoisted(() => ({ dir: '', channels: new Set<string>() }));
 
@@ -34,7 +34,9 @@ async function registered(flavour: 'github' | 'store', withService: boolean): Pr
   vi.doMock('../../../src/shared/flavour', () => ({ FLAVOUR: flavour, accountAvailable: () => flavour === 'store' }));
   const { registerIpc } = await import('../../../src/main/ipc');
   registerIpc(withService ? (service as never) : null);
-  return [...h.channels].filter((c) => (ACCOUNT_CHANNELS as readonly string[]).includes(c)).sort();
+  return [...h.channels]
+    .filter((c) => ([...ACCOUNT_CHANNELS, ...STORE_ONLY_CHANNELS] as readonly string[]).includes(c))
+    .sort();
 }
 
 beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => undefined));
@@ -46,6 +48,6 @@ describe('the account channels exist only in the Store build', () => {
   });
 
   it('the Store build registers all of them', async () => {
-    expect(await registered('store', true)).toEqual([...ACCOUNT_CHANNELS].sort());
+    expect(await registered('store', true)).toEqual([...ACCOUNT_CHANNELS, ...STORE_ONLY_CHANNELS].sort());
   });
 });

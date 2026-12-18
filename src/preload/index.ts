@@ -7,6 +7,7 @@ import type {
   AccountSignInStarted,
   AccountUseResult,
   AnswerDone,
+  FeedbackRating,
   AnswerErrorReason,
   AnswerEvent,
   AnswerQuestion,
@@ -72,6 +73,9 @@ const api = {
   referenceReveal: (projectId: string, path: string): Promise<void> =>
     ipcRenderer.invoke(IPC.referenceReveal, projectId, path),
   answerCopy: (text: string): Promise<void> => ipcRenderer.invoke(IPC.answerCopy, text),
+  /** Rate a finished answer by the `feedbackId` of its done payload (Store build only; the GitHub build registers no handler). */
+  answerFeedback: (feedbackId: string, rating: FeedbackRating): Promise<void> =>
+    ipcRenderer.invoke(IPC.answerFeedback, feedbackId, rating),
   askStart: (projectId: string, question: string, requestId: number): Promise<AskOutcome> =>
     ipcRenderer.invoke(IPC.askStart, projectId, question, requestId),
   askCancel: (requestId: number): Promise<void> => ipcRenderer.invoke(IPC.askCancel, requestId),

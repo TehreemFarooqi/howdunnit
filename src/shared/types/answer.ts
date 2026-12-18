@@ -59,7 +59,12 @@ export interface AnswerDone {
   references: Reference[];
   /** True when the provider stopped the answer before it was finished (the token limit): the text is real but incomplete, and the window says so. */
   cutShort: boolean;
+  /** Present only in the Store build with the Howdunnit account: the id the window rates this answer by (`answer:feedback`). */
+  feedbackId?: string;
 }
+
+/** A thumb on a finished answer. */
+export type FeedbackRating = 'up' | 'down';
 
 /** Why an answer failed, when the window must treat it differently from other errors: `refused` is the provider declining, so no text of that answer is kept. */
 export type AnswerErrorReason = 'refused';

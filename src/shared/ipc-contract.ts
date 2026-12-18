@@ -7,6 +7,7 @@ import { MAX_REFERENCE_PATH_CHARS } from './constants';
 import { AUDIO_FORMAT, AUDIO_SOURCE_TAGS, SOURCE_NAMES, isAudioFrame } from './audio';
 import { IPC } from './ipc-channels';
 import { SECRET_IDS } from './secret-ids';
+import { LOWER_UUID } from './account-listening';
 
 export { IPC } from './ipc-channels';
 export type { IpcChannel } from './ipc-channels';
@@ -125,6 +126,8 @@ export const INVOKE_ARGS = {
   // The project ids the confirmation listed, never anything else. Main compares them with the prepared projects as they are now.
   [IPC.accountUse]: z.tuple([z.object({ confirmedProjectIds: z.array(z.string().max(200)).max(500) }).strict()]),
   [IPC.accountHostedProjects]: z.tuple([]),
+  // A thumb on a finished answer: the id main gave the answer (`feedbackId` of its done payload) and the rating, never any text. Store build only.
+  [IPC.answerFeedback]: z.tuple([z.string().regex(LOWER_UUID), z.enum(['up', 'down'])]),
 } as const;
 
 /** The invoke channels that exist only in the Store build. */
@@ -136,6 +139,9 @@ export const ACCOUNT_CHANNELS = [
   IPC.accountUse,
   IPC.accountHostedProjects,
 ] as const;
+
+/** The invoke channels that exist only in the Store build but are not the account's own: the main window and the bar may both call them. */
+export const STORE_ONLY_CHANNELS = [IPC.answerFeedback] as const;
 
 export type InvokeChannel = keyof typeof INVOKE_ARGS;
 
@@ -202,5 +208,6 @@ export const CHANNEL_AUDIENCE: Record<InvokeChannel | SendChannel, Audience> = {
   [IPC.accountSignOut]: 'main',
   [IPC.accountUse]: 'main',
   [IPC.accountHostedProjects]: 'main',
+  [IPC.answerFeedback]: 'either',
   [IPC.sendMeetingAudio]: 'bar',
 };

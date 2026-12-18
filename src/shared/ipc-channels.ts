@@ -47,6 +47,8 @@ export const IPC = {
   accountSignOut: 'account:sign-out',
   accountUse: 'account:use',
   accountHostedProjects: 'account:hosted-projects',
+  // A thumb on a finished answer (Store build only): see src/main/ipc/feedback.ts.
+  answerFeedback: 'answer:feedback',
 
   // send (renderer → main, no reply)
   sendMeetingAudio: 'meeting:audio',
