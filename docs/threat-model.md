@@ -12,6 +12,7 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 | Cursor history: chat text, titles and dates, and the workspace folder links | The Cursor user folder's global database and `workspaceStorage`, opened read-only; redacted excerpts in the project index |
 | Project notes: model-written pages about the user's code, with links and hashes | Each project's index (redacted text only); sent with questions and in the prompt-cache request at meeting start |
 | Meeting audio and transcript, including other people's speech | Streamed to Deepgram; transcript in the memory of main and the bar only |
+| The short-lived Deepgram pass from the account server | Main process memory only; never written to disk |
 | Answers on screen | The answer card under the meeting bar, and the Ask view in the main window |
 | The user's machine and accounts | Anything the app runs or opens |
 
@@ -49,7 +50,7 @@ Enforced in `src/main/ipc/handle.ts`, `src/shared/ipc-contract.ts` and `src/main
 
 Settings are validated by schema. Hosts of keyed cloud providers are fixed in the provider specs; only Ollama and OpenAI-compatible addresses are user-set, and changing the OpenAI-compatible address deletes its stored key first. The Howdunnit account host, `https://api.howdunnit.com`, is fixed too and exists only in Store builds: the GitHub build has no account provider and never contacts it. Only an unpackaged build may name another host, through `HOWDUNNIT_SERVER_URL`; a packaged app ignores the variable. Every client is an explicit provider instance with its fixed host, never a bare model id routed through a default gateway; environment base URLs are ignored.
 
-Enforced in `src/shared/provider-specs/`, `src/main/services/config/settings-patch.ts`, `src/main/services/llm/hosts.ts`, `src/main/services/llm/ai-sdk.ts` and the native provider modules beside it.
+Enforced in `src/shared/provider-specs/`, `src/main/services/config/settings-patch.ts`, `src/main/services/llm/hosts.ts`, `src/main/services/llm/ai-sdk.ts`, the native provider modules beside it and `src/main/services/stt/hosts.ts` (the fixed Deepgram host).
 
 ### T4. Path traversal through IPC arguments reads, deletes or reveals files
 
@@ -133,9 +134,9 @@ Stages bound a build: each run has a step ceiling and each step an output ceilin
 
 The prepare sheet names who bills the user (the provider, or says the cost is included for an account) and estimates build time; the card shows the spend so far as an estimate, and nothing for a model with no known price or for the account (`src/renderer/app/home/progress-rows.ts`); Stop ends a build and keeps what was written. A meeting start stops a build. Only Prepare project, Continue preparing or Catch up on changes starts one.
 
-Listening through the account: the server hands each audio stream a short-lived pass, limits how many passes an account can get, and ends listening when the account's meeting minutes for the month run out. The app reports each open stream once a minute. Enforced on the server; the app side is `src/main/services/stt/account-listening.ts`.
-
 Enforced in `src/main/services/notes/build/` and `src/main/services/notes/decision-mining.ts`.
+
+Listening through the account: the server hands each audio stream a short-lived pass, limits how many passes an account can get, and ends listening when the account's meeting minutes for the month run out. The app reports each open stream once a minute. Enforced on the server; the app side is `src/main/services/stt/account-listening.ts`.
 
 ### T16. A malicious or vulnerable dependency, or a secret committed to the repository
 

@@ -136,7 +136,7 @@ export const LISTEN_SENTENCES: Record<ListenReason, string> = {
   hosted_paused: "Your Howdunnit account is paused for now, so Howdunnit can't listen. Try again later.",
   listening_paused: 'Listening through the Howdunnit account is paused for now. Try again later.',
   allowance_used: "Your Howdunnit account's meeting minutes for this month are used up. They start again next month.",
-  rate_limited: 'Listening was started too many times in the last hour. Wait a while, then start the meeting again.',
+  rate_limited: 'Listening was started too many times recently. Wait a while, then start the meeting again.',
   request_not_allowed: "The Howdunnit server didn't accept the request to listen.",
 };
 

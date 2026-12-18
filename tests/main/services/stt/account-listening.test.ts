@@ -90,6 +90,29 @@ describe('listening through the account', () => {
     expect(r.handlers.onClose).not.toHaveBeenCalled();
   });
 
+  it('a meeting handler that throws on a refused report leaves no unhandled rejection, and the stream stays ended', async () => {
+    const r = rig(async () => 'allowance_used');
+    r.handlers.onRefused.mockImplementation(() => {
+      throw new Error('handler failed');
+    });
+    const unhandled: unknown[] = [];
+    const seen = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', seen);
+    try {
+      await r.provider.open(r.handlers, 'pc');
+      await r.tick();
+      await flush();
+      expect(unhandled).toEqual([]);
+      expect(r.session.close).toHaveBeenCalledOnce();
+      await r.tick();
+      expect(r.passes.minute).toHaveBeenCalledOnce();
+    } finally {
+      process.off('unhandledRejection', seen);
+    }
+  });
+
   it('one report at a time: a tick while a report is still on its way sends nothing', async () => {
     let release!: (v: 'continue') => void;
     const r = rig(() => new Promise((res) => (release = res)));

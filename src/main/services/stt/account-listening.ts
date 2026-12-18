@@ -78,6 +78,8 @@ export function accountListening(
             },
             () => {},
           )
+          // A handler that throws while the stream is being ended is contained here: the stream is already ended and no report is pending.
+          .catch(() => {})
           .finally(() => {
             inFlight = false;
           });
