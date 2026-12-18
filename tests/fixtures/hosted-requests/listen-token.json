@@ -1,0 +1,11 @@
+{
+  "method": "POST",
+  "path": "/listen/token",
+  "headers": {
+    "content-type": "<string>"
+  },
+  "body": {
+    "meetingId": "<string>",
+    "stream": "pc"
+  }
+}

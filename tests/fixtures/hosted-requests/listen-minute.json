@@ -1,0 +1,10 @@
+{
+  "method": "POST",
+  "path": "/listen/minute",
+  "headers": {
+    "content-type": "<string>"
+  },
+  "body": {
+    "sessionId": "<string>"
+  }
+}

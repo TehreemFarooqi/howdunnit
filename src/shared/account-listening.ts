@@ -7,3 +7,6 @@ import { isAccountProviderId } from './providers';
  */
 export const listensThroughAccount = (llmProvider: string): boolean =>
   accountAvailable() && isAccountProviderId(llmProvider);
+
+/** A lower-case UUID: the one form of a meeting id sent to the account server and of the session id it answers with. */
+export const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

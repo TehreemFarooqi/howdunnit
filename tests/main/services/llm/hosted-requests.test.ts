@@ -10,12 +10,14 @@
 //   notes-step, notes-step-tool-round   src/main/services/notes/build/context.ts runStage -> ai-sdk.ts:239 runAgent (two requests)
 //   history     src/main/services/notes/build/stage-history.ts:50 runAgent with MINING_MAX_OUTPUT_TOKENS
 //   models, models-verify   anthropic.ts listModels (GET /v1/models?limit=50) and verify (GET /v1/models?limit=1)
+//   listen-token, listen-token-mic, listen-minute   src/main/services/account/listen-client.ts
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false }, safeStorage: {} }));
 // The account provider exists only in the Store build.
 vi.mock('../../../../src/shared/flavour', () => ({ FLAVOUR: 'store', accountAvailable: () => true }));
 
+import { createListenClient } from '../../../../src/main/services/account/listen-client';
 import { buildCachePrefixRequest, prepareAsk } from '../../../../src/main/brain/answer/pipeline';
 import { Store } from '../../../../src/main/brain/index/store';
 import { NoteTree } from '../../../../src/main/brain/understand/tree';
@@ -420,5 +422,21 @@ describe('the requests the account provider sends', () => {
     expect(seen).toHaveLength(2);
     await snapshot('models', seen[0]);
     await snapshot('models-verify', seen[1]);
+  });
+
+  it('listen-token, listen-token-mic, listen-minute: a meeting through the account', async () => {
+    const SESSION = '00000000-0000-4000-8000-000000000001';
+    const seen = stubFetch((n) =>
+      n < 2
+        ? Response.json({ token: 'account-pass-'.padEnd(40, 'p'), expiresIn: 30, tag: 'tag_1', sessionId: SESSION })
+        : new Response(null, { status: 204 }),
+    );
+    const listen = createListenClient({ origin: () => HOST, credential: () => TOKEN });
+    await listen.token('0b6f8a7e-3c1d-4f5a-9e2b-7d4c1a2b3c4d', 'pc');
+    await listen.token('0b6f8a7e-3c1d-4f5a-9e2b-7d4c1a2b3c4d', 'mic');
+    expect(await listen.minute(SESSION)).toBe('continue');
+    await snapshot('listen-token', seen[0]);
+    await snapshot('listen-token-mic', seen[1]);
+    await snapshot('listen-minute', seen[2]);
   });
 });
