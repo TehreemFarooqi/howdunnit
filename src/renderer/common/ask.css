@@ -131,14 +131,19 @@
   display: flex;
   gap: var(--space-2);
   align-items: center;
-  margin-top: var(--space-1);
+}
+.ask-answer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
 }
 .ask-feedback__btn[aria-pressed='true'] {
   background: var(--safelight);
   border-color: var(--safelight);
   color: var(--on-safelight);
 }
-.ask-feedback__btn[disabled] {
+.ask-feedback__btn[aria-disabled='true'] {
   cursor: default;
 }
 .ask-feedback__sent {

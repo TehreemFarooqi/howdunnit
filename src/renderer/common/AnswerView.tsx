@@ -100,8 +100,11 @@ export function FeedbackView({
           aria-label={t.name}
           title={t.name}
           aria-pressed={shown === t.rating}
-          disabled={state.sending !== null}
-          onClick={() => onRate(t.rating)}
+          // aria-disabled, not disabled: a disabled button drops keyboard focus, and the click is ignored while a rating travels.
+          aria-disabled={state.sending !== null ? true : undefined}
+          onClick={() => {
+            if (state.sending === null) onRate(t.rating);
+          }}
         >
           <Icon name={t.icon} size={18} />
         </button>
@@ -109,7 +112,7 @@ export function FeedbackView({
       <span role="status" className="ask-feedback__sent" data-testid="feedback-sent">
         {sent && (
           <>
-            <Mark kind="tick" size={14} />
+            <Icon name="check" size={18} />
             <span className="hd-visually-hidden">Thanks, sent</span>
           </>
         )}
@@ -320,11 +323,13 @@ export function AnswerView({
         </div>
       )}
       <Sources references={state.references} projectId={state.projectId} />
-      {state.status === 'done' && state.notFound === null && state.text && (
-        <CopyAnswer key={state.text} text={state.text} cutShort={state.cutShort} />
-      )}
-      {state.status === 'done' && state.feedbackId !== null && (
-        <AnswerFeedback key={state.feedbackId} feedbackId={state.feedbackId} />
+      {state.status === 'done' && (state.feedbackId !== null || (state.notFound === null && state.text)) && (
+        <div className="ask-answer-actions">
+          {state.notFound === null && state.text && (
+            <CopyAnswer key={state.text} text={state.text} cutShort={state.cutShort} />
+          )}
+          {state.feedbackId !== null && <AnswerFeedback key={state.feedbackId} feedbackId={state.feedbackId} />}
+        </div>
       )}
       {state.status === 'done' && state.cost !== null && (
         <div className="hd-label">~${state.cost.toFixed(4)} (estimate)</div>

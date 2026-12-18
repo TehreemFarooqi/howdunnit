@@ -179,6 +179,7 @@ test.describe('Howdunnit account', () => {
         await bad.click();
         await expect(bad).toHaveAttribute('aria-pressed', 'true');
         await expect(main.getByRole('status').filter({ hasText: 'Thanks, sent' })).toHaveCount(1);
+        await expect(bad).toBeFocused(); // the clicked thumb keeps keyboard focus while and after it sends
         await expect(good).toBeEnabled();
         await expect(good).toHaveAttribute('aria-pressed', 'false');
         const sent = server.to('/app/feedback');

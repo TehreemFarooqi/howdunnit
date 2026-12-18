@@ -23,7 +23,8 @@ export type IconName =
   | 'external'
   | 'info'
   | 'thumb-up'
-  | 'thumb-down';
+  | 'thumb-down'
+  | 'check';
 
 const MIC = (
   <>
@@ -112,6 +113,7 @@ const SHAPES: Record<IconName, React.ReactNode> = {
       <path d="M12 11v6M12 7v1" />
     </>
   ),
+  check: <path d="M5 12.5l4.5 4.5L19 7" />,
   'thumb-up': THUMB,
   'thumb-down': <g transform="translate(0 24) scale(1 -1)">{THUMB}</g>,
 };

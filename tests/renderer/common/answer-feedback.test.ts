@@ -25,7 +25,7 @@ describe('the answer rating buttons', () => {
     for (const name of ['Good answer', 'Bad answer']) {
       const b = button(html, name);
       expect(b).toContain('aria-pressed="false"');
-      expect(b).not.toContain('disabled');
+      expect(b).not.toContain('aria-disabled="true"');
     }
   });
 
@@ -33,8 +33,11 @@ describe('the answer rating buttons', () => {
     const html = view({ confirmed: null, sending: 'down' });
     expect(button(html, 'Bad answer')).toContain('aria-pressed="true"');
     expect(button(html, 'Good answer')).toContain('aria-pressed="false"');
-    expect(button(html, 'Bad answer')).toContain('disabled');
-    expect(button(html, 'Good answer')).toContain('disabled');
+    // aria-disabled, not disabled: a disabled button drops keyboard focus.
+    for (const name of ['Bad answer', 'Good answer']) {
+      expect(button(html, name)).toContain('aria-disabled="true"');
+      expect(button(html, name)).not.toMatch(/\sdisabled/);
+    }
     expect(html).not.toContain('Thanks, sent');
   });
 
@@ -42,7 +45,8 @@ describe('the answer rating buttons', () => {
     const html = view({ confirmed: 'up', sending: null });
     expect(button(html, 'Good answer')).toContain('aria-pressed="true"');
     expect(button(html, 'Bad answer')).toContain('aria-pressed="false"');
-    expect(button(html, 'Bad answer')).not.toContain('disabled');
+    expect(button(html, 'Bad answer')).not.toContain('aria-disabled="true"');
+    expect(html).not.toContain('hd-mark'); // a plain check, not a filled box that reads as a checkbox
     expect(html).toMatch(/role="status"[^>]*>.*Thanks, sent/);
   });
 
