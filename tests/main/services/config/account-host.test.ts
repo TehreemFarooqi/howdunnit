@@ -26,6 +26,16 @@ describe('account host', () => {
     );
   });
 
+  it('refuses http to any host but loopback, even in an unpackaged build', () => {
+    for (const bad of ['http://staging.example.test', 'http://10.0.0.5:8787'])
+      expect(accountHost({ isPackaged: false, env: { HOWDUNNIT_SERVER_URL: bad } }), bad).toBe(
+        'https://api.howdunnit.com',
+      );
+    expect(accountHost({ isPackaged: false, env: { HOWDUNNIT_SERVER_URL: 'http://localhost:8787' } })).toBe(
+      'http://localhost:8787',
+    );
+  });
+
   it('returns a normalised origin: no trailing slash, lower-case host, no default port', () => {
     expect(accountHost({ isPackaged: false, env: { HOWDUNNIT_SERVER_URL: 'HTTPS://Staging.Example.TEST:443/' } })).toBe(
       'https://staging.example.test',

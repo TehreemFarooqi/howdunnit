@@ -20,6 +20,13 @@ describe('the account server address a build bakes in', () => {
       expect(() => serverOriginFor('store', bad), bad).toThrow(/HOWDUNNIT_SERVER_URL/);
   });
 
+  it('accepts http only for a loopback host, so a token is never sent in clear to another machine', () => {
+    for (const ok of ['http://localhost:8787', 'http://127.0.0.1:8787', 'http://[::1]:8787'])
+      expect(serverOriginFor('store', ok), ok).toBe(new URL(ok).origin);
+    for (const bad of ['http://staging.example.test', 'http://10.0.0.5:8787', 'http://api.howdunnit.com'])
+      expect(() => serverOriginFor('store', bad), bad).toThrow(/HOWDUNNIT_SERVER_URL/);
+  });
+
   it('is none for the GitHub build, whatever is named', () => {
     expect(serverOriginFor('github', undefined)).toBeNull();
     expect(serverOriginFor('github', 'https://api.howdunnit.com')).toBeNull();
