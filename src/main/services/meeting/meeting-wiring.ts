@@ -1,3 +1,9 @@
+import { randomUUID } from 'node:crypto';
+import { LISTEN_UNREACHABLE_SENTENCE } from '../../../shared/account-reasons';
+import { listensThroughAccount } from '../../../shared/account-listening';
+import { DEEPGRAM } from '../../../shared/stt-providers';
+import { createListenClient } from '../account/listen-client';
+import { accountListening } from '../stt/account-listening';
 import { IPC } from '../../../shared/ipc-contract';
 import { isMeetingRunning } from '../../../shared/meeting-state';
 import type { CaptureSource, MeetingEnded } from '../../../shared/types';
@@ -14,7 +20,7 @@ import { callContextForProject, topicSearchForProject } from './conversation-sea
 import { startEarlyAnswer } from './early-answer';
 import { answerDestination } from '../llm/destination';
 import { getLlmProvider } from '../llm/registry';
-import type { MeetingService, MeetingDeps, MeetingEnd } from './meeting';
+import { openFailedMessage, type MeetingService, type MeetingDeps, type MeetingEnd } from './meeting';
 import { MSG_NOT_STARTED, createAgreementStore, type AgreementStore, type LiveInputs } from './meeting-agreement';
 import { endMeetingAnswer } from './meeting-ask';
 import type { NotesService } from '../notes/notes';
@@ -36,7 +42,12 @@ export interface MeetingOverrides {
   sttProviderId?: string;
 }
 
-const sttProviderNow = (o: MeetingOverrides) => getSttProvider(o.sttProviderId ?? settings().get().stt.provider);
+/** Answers use the account in the Store build, so meetings listen through it: Deepgram, paid by Howdunnit, no key of the user's. */
+const listensNow = (): boolean => listensThroughAccount(settings().get().llm.provider);
+
+/** The speech provider: in account mode Deepgram (or the test build's fake); otherwise the one the settings name. */
+const sttProviderNow = (o: MeetingOverrides) =>
+  getSttProvider(o.sttProviderId ?? (listensNow() ? DEEPGRAM.id : settings().get().stt.provider));
 
 /**
  * What the before-you-start screen and the agreement are written from, read from the settings as they are now: the three switches, the
@@ -67,7 +78,7 @@ function liveInputs(notes: () => Pick<NotesService, 'llmGap'>, o: MeetingOverrid
     sttName: stt.name,
     providerName,
     destination: answerDestination(s.llm),
-    hasKey: !stt.needsApiKey || getSecret(stt.id) !== null,
+    hasKey: listensNow() || !stt.needsApiKey || getSecret(stt.id) !== null,
     blocked: notes().llmGap()?.sentence ?? null,
   };
 }
@@ -127,8 +138,13 @@ export function realMeetingDeps(
 ): MeetingDeps {
   return {
     overlayId: overlayWebContentsId,
-    sttProvider: () => sttProviderNow(o),
+    // Read at each start. In account mode each meeting gets its own number, and each stream it opens asks the account server for a pass.
+    sttProvider: () => {
+      const inner = sttProviderNow(o);
+      return listensNow() ? accountListening(inner, createListenClient(), { meetingId: randomUUID() }) : inner;
+    },
     sttName: () => sttProviderNow(o).name,
+    openFailedMessage: () => (listensNow() ? LISTEN_UNREACHABLE_SENTENCE : openFailedMessage(sttProviderNow(o).name)),
     hasKey: () => liveInputs(shared.notes, o).hasKey,
     // Nothing is bypassed for a test build: the end-to-end tests agree through meeting:agree like the screen does.
     takeAgreement: () => agreements.take(),

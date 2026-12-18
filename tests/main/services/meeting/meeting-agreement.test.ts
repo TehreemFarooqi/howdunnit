@@ -289,3 +289,13 @@ describe('account mode on the meeting sheet', () => {
     expect(account).not.toBe(own);
   });
 });
+
+describe('the speech row through the account', () => {
+  it('says the account server hands out the passes; with own keys it does not', () => {
+    const row = (billedByHowdunnit: boolean) =>
+      meetingDisclosure({ ...base, sttName: 'Deepgram', billedByHowdunnit }).map.find((r) => r.label === 'To Deepgram')!
+        .text;
+    expect(row(true)).toContain(ACCOUNT_SERVER);
+    expect(row(false)).not.toContain(ACCOUNT_SERVER);
+  });
+});
