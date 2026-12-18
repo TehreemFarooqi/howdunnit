@@ -1328,7 +1328,7 @@ div.app-key-banner__text {
 }
 .plan-meter {
   display: grid;
-  grid-template-columns: 9em 1fr auto;
+  grid-template-columns: 9em 1fr 10em;
   align-items: center;
   gap: var(--space-2);
 }
@@ -1343,6 +1343,10 @@ div.app-key-banner__text {
   height: 100%;
   background: var(--safelight);
 }
+.plan-meter__text {
+  text-align: right;
+}
+
 .plan-meters__reset {
   margin: 0;
 }
