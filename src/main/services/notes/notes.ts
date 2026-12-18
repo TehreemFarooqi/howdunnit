@@ -8,7 +8,7 @@ import { NoteTree } from '../../brain/understand/tree';
 import { markStaleNotes, saveStaleReasons } from '../../brain/understand/refresh';
 import { errorTag } from '../../brain/model/errors';
 import { CONSENT_KEY, consentRecord, notesInUse, readConsent } from './notes-usable';
-import { UserFacingError } from '../../ipc/user-facing-error';
+import { PlanRefusedError, UserFacingError } from '../../ipc/user-facing-error';
 import { buildNotes } from './build/orchestrator';
 import { pageWorkOf } from './build/plan-fit';
 import { systemPagePending } from './build/stored-notes';
@@ -357,7 +357,7 @@ export class NotesService {
       state = { controller: new AbortController(), progress: null };
       this.running.set(id, state);
       const why = await this.planGate(id, { connecting: false });
-      if (why) throw new UserFacingError(why);
+      if (why) throw new PlanRefusedError(why);
       // Stop was pressed during the check: nothing starts and nothing is recorded.
       if (state.controller.signal.aborted) return;
       this.launch(id, project.name, store, state);

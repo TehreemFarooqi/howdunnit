@@ -24,7 +24,7 @@ import {
   PROVIDER_CHANGED_ON_SHEET,
   providerFingerprint,
 } from '../services/project/consent-text';
-import { CatchUp } from '../services/notes/catch-up';
+import { CatchUp, notesCatchUpDeps } from '../services/notes/catch-up';
 import {
   MSG_CONNECT_BUSY,
   MSG_FOLDER_UNREADABLE,
@@ -140,14 +140,8 @@ function realCatchUp(): CatchUp {
   const notes = getNotes();
   return new CatchUp({
     knows: (id) => getProject(id) !== undefined,
-    building: (id) => notes.status(id).running,
     index: async (id, onProgress) => void (await runIndex(id, onProgress)),
-    onIndexed: (id, opts) => notes.onIndexed(id, opts),
-    status: (id) => notes.status(id),
-    build: (id) => notes.build(id),
-    clearProblem: (id) => notes.clearProblem(id),
-    planGate: (id) => notes.planGate(id, { connecting: false }),
-    planRefusal: () => notes.planRefusal(),
+    ...notesCatchUpDeps(notes),
   });
 }
 

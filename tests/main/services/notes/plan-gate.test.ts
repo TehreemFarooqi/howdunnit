@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { ACCOUNT_SENTENCES } from '../../../../src/shared/account-reasons';
 import { PLAN_NEEDED_SENTENCE } from '../../../../src/shared/payments';
 import type { PlanCheck } from '../../../../src/shared/plan-room';
-import { BUILD_RUNNING } from '../../../../src/main/services/notes/notes';
-import { fixtureRun, setup, storeRecord } from '../../../helpers/notes-service';
+import { BUILD_RUNNING, type NotesService } from '../../../../src/main/services/notes/notes';
+import { CatchUp, notesCatchUpDeps } from '../../../../src/main/services/notes/catch-up';
+import { Store } from '../../../../src/main/brain/index/store';
+import { rawSql } from '../../../helpers/raw-sql';
+import { dbPath, FN, fixtureRun, settled, setup, storeRecord } from '../../../helpers/notes-service';
 
 const room = (newPages: number, pageUpdates: number, projects = 2): PlanCheck => ({
   kind: 'room',
@@ -122,6 +125,57 @@ describe('build() while the plan check is pending', () => {
     expect(t.svc.status('p1').running).toBe(false);
     expect(t.svc.status('p1').last).toBeNull();
     expect(log).toEqual([]);
+    t.close();
+  });
+});
+
+describe('Catch up on changes and the plan check', () => {
+  // Wired as the app wires it; the folder read itself is not under test.
+  const catchUp = (svc: NotesService) =>
+    new CatchUp({ knows: (id) => id === 'p1', index: async () => undefined, ...notesCatchUpDeps(svc) });
+
+  /** A prepared project with one changed file, so Catch up on changes has a page to rewrite. `plan` answers every check. */
+  async function preparedWithAChange(log: string[], plan: { answer: () => Promise<PlanCheck> }) {
+    const t = setup({ run: fixtureRun(log), plan: () => plan.answer() });
+    t.svc.grantConsent('p1');
+    await t.svc.build('p1');
+    await settled(t.svc);
+    const s = new Store(dbPath);
+    s.meta.delete('changes-baseline');
+    rawSql(s, 'DELETE FROM file_changes').run();
+    rawSql(s, 'INSERT OR REPLACE INTO file_changes (rel, change, at) VALUES (?, ?, 1)').run(FN, 'deleted');
+    s.close();
+    log.length = 0;
+    return t;
+  }
+
+  it('counts as running from the end of the read until the check answers', async () => {
+    const plan = { answer: async (): Promise<PlanCheck> => room(30, 60, 5) };
+    const t = await preparedWithAChange([], plan);
+    let checks = 0;
+    let release!: (c: PlanCheck) => void;
+    const later = new Promise<PlanCheck>((r) => (release = r));
+    // The check before the folder is read answers at once; every check after the read waits.
+    plan.answer = () => (++checks === 1 ? Promise.resolve(room(30, 60, 5)) : later);
+    const run = catchUp(t.svc).run('p1', () => undefined);
+    await vi.waitFor(() => expect(checks).toBeGreaterThan(1));
+    expect(t.svc.status('p1').running).toBe(true);
+    release({ kind: 'refused', reason: 'account_stopped' });
+    await run.catch(() => undefined);
+    expect(t.svc.status('p1').running).toBe(false);
+    t.close();
+  });
+
+  it('a plan with no room is the blocked reason of the catch-up, and no model call runs', async () => {
+    const log: string[] = [];
+    const plan = { answer: async (): Promise<PlanCheck> => room(30, 60, 5) };
+    const t = await preparedWithAChange(log, plan);
+    plan.answer = async () => room(30, 0, 5);
+    const res = await catchUp(t.svc).run('p1', () => undefined);
+    expect(res.started).toBe(false);
+    expect(res.blocked).toBe(ACCOUNT_SENTENCES.page_updates_used);
+    expect(log).toEqual([]);
+    expect(t.svc.status('p1').running).toBe(false);
     t.close();
   });
 });

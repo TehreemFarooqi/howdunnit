@@ -10,6 +10,14 @@ export class UserFacingError extends Error {
   }
 }
 
+/** The account's plan has no room for the work, so nothing started. Decided by this class, never by the words of the message. */
+export class PlanRefusedError extends UserFacingError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PlanRefusedError';
+  }
+}
+
 /** The folder read ended because the user stopped it. Decided by this class, never by the words of the message; it is not a failure. */
 export class IndexCancelledError extends UserFacingError {
   constructor() {

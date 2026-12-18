@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CatchUp, CHECK_FAILED, type CatchUpDeps } from '../../../../src/main/services/notes/catch-up';
-import { IndexCancelledError, UserFacingError } from '../../../../src/main/ipc/user-facing-error';
+import { IndexCancelledError, PlanRefusedError, UserFacingError } from '../../../../src/main/ipc/user-facing-error';
 import type { NotesStatus } from '../../../../src/shared/types';
 import { BUILD_RUNNING } from '../../../../src/main/services/notes/notes';
 import { MEETING_RUNNING } from '../../../../src/main/services/project/consent-text';
@@ -227,14 +227,14 @@ describe('CatchUp', () => {
 });
 
 describe('CatchUp and the plan', () => {
-  it('a plan that has no room is the blocked reason, and no build starts', async () => {
+  it('a build the plan refuses gives its sentence as the blocked reason, and nothing started', async () => {
     const t = setup(
-      { planGate: vi.fn(async () => 'No room.') },
+      { build: vi.fn().mockRejectedValue(new PlanRefusedError('No room.')) },
       { notes: notes({ notes: stale }), report: { changedFiles: 1, stalePages: 1, droppedPages: 0 }, building: false },
     );
     const res = await t.svc.run('p1', noop);
-    expect(res).toMatchObject({ started: false, blocked: 'No room.' });
-    expect(t.deps.build).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ started: false, off: false, blocked: 'No room.' });
+    expect(t.svc.inFlight).toBe(false);
   });
 
   it('a plan that is pending or stopped is refused before the folder is read', async () => {
