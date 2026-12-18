@@ -449,6 +449,60 @@ describe('what the server may send back', () => {
   });
 });
 
+describe('the billing of an account with a plan', () => {
+  const billing = { period: 'year', status: 'active', renewsAt: '2027-12-18T09:00:00.000Z', endsAt: null };
+
+  it('is passed on exactly as the server described it', async () => {
+    const body = summary({ billing });
+    const t = setup({ readToken: () => 'tok', fetch: (async () => Response.json(body)) as unknown as typeof fetch });
+    expect(await t.svc.status()).toEqual({ signedIn: true, ...body });
+  });
+
+  it('may be null: an account with no subscription', async () => {
+    const body = summary({ status: 'pending', plan: null, limits: null, billing: null });
+    const t = setup({ readToken: () => 'tok', fetch: (async () => Response.json(body)) as unknown as typeof fetch });
+    expect(await t.svc.status()).toEqual({ signedIn: true, ...body });
+  });
+
+  it.each([
+    { ...billing, period: 'week' },
+    { ...billing, renewsAt: 'tomorrow' },
+    { ...billing, endsAt: 5 },
+    { period: 'year' },
+  ])('refuses %j as unreadable', async (bad) => {
+    const body = summary({ billing: bad });
+    const t = setup({ readToken: () => 'tok', fetch: (async () => Response.json(body)) as unknown as typeof fetch });
+    expect(await t.svc.status()).toEqual({ signedIn: true, unavailable: 'unreadable' });
+  });
+});
+
+describe('payment calls through the service', () => {
+  it('a checkout sends the stored token to the account host and opens the page the server named', async () => {
+    const fetch = vi.fn(async () => Response.json({ url: 'https://checkout.creem.io/pay/1' }));
+    const t = setup({ readToken: () => 'tok', fetch: fetch as unknown as typeof globalThis.fetch });
+    await t.svc.checkout({ plan: 'pro', period: 'month' });
+    expect(t.opened).toEqual(['https://checkout.creem.io/pay/1']);
+    const [url, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(String(url)).toBe('https://api.howdunnit.com/app/checkout');
+    expect((init!.headers as Record<string, string>)['x-api-key']).toBe('tok');
+  });
+
+  it('a refusal as signed out has the account state read again, so every screen learns the session is gone', async () => {
+    let token: string | null = 'tok';
+    const t = setup({
+      readToken: () => token,
+      clearToken: async () => void (token = null),
+      fetch: (async () =>
+        new Response(JSON.stringify({ type: 'error', error: { type: 'not_signed_in' } }), {
+          status: 401,
+        })) as unknown as typeof fetch,
+    });
+    await expect(t.svc.plans()).rejects.toMatchObject({ reason: 'not_signed_in' });
+    await vi.waitFor(() => expect(t.deps.onChange).toHaveBeenCalled());
+    expect(token).toBeNull();
+  });
+});
+
 describe('sign-in bookkeeping', () => {
   it('a finished sign-in leaves nothing pending, a failed one stays used', async () => {
     const t = setup();

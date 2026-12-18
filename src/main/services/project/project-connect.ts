@@ -28,8 +28,18 @@ export interface ConnectDeps {
   report(id: string, message: string): void;
   /** The prepare is starting: drop an earlier "nothing started" sentence, so it does not sit beside a state that worked. */
   clearProblem(id: string): void;
+  /** Whether the account has no plan yet, so a plan is to be chosen before anything is read. Absent outside the account provider. */
+  planNeeded?(): Promise<boolean>;
   /** A sentence that refuses the prepare because the account's plan has no room for it, or null. Absent outside the account provider. */
   planGate?(id: string): Promise<string | null>;
+}
+
+/** The account has no plan yet: nothing was read or started, and the person is to choose a plan first. Decided by this class, never by words. */
+export class PlanNeededError extends Error {
+  constructor() {
+    super('A plan is needed first.');
+    this.name = 'PlanNeededError';
+  }
 }
 
 const READ_FAILED = 'This project could not be read. Check that the folder still exists, then try again.';
@@ -55,6 +65,7 @@ export class ProjectConnect {
     if (this.busy) throw new UserFacingError(MSG_CONNECT_BUSY);
     if (!this.deps.knows(projectId)) throw new UserFacingError('Unknown project.');
     if (!this.deps.folderExists(projectId)) throw new UserFacingError(MSG_FOLDER_UNREADABLE);
+    if (await this.deps.planNeeded?.()) throw new PlanNeededError();
     const why = await this.deps.planGate?.(projectId);
     if (why) throw new UserFacingError(why);
     // The check waited; another prepare may have started meanwhile.

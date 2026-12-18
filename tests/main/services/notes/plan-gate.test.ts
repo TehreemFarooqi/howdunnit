@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ACCOUNT_SENTENCES } from '../../../../src/shared/account-reasons';
+import { PLAN_NEEDED_SENTENCE } from '../../../../src/shared/payments';
 import type { PlanCheck } from '../../../../src/shared/plan-room';
 import { fixtureRun, setup, storeRecord } from '../../../helpers/notes-service';
 
@@ -16,10 +17,13 @@ describe('the plan gate', () => {
     t.close();
   });
 
-  it('a pending or stopped account is refused with that sentence, before the store is touched', async () => {
-    for (const reason of ['account_pending', 'account_stopped'] as const) {
+  it('a pending account is told to choose a plan and a stopped one that it is stopped, before the store is touched', async () => {
+    for (const [reason, sentence] of [
+      ['account_pending', PLAN_NEEDED_SENTENCE],
+      ['account_stopped', ACCOUNT_SENTENCES.account_stopped],
+    ] as const) {
       const t = setup({ plan: async () => ({ kind: 'refused', reason }) });
-      expect(await t.svc.planGate('p1', { connecting: true })).toBe(ACCOUNT_SENTENCES[reason]);
+      expect(await t.svc.planGate('p1', { connecting: true })).toBe(sentence);
       t.close();
     }
   });
@@ -70,11 +74,31 @@ describe('build() asks the gate', () => {
   });
 });
 
+describe('whether a plan is needed first', () => {
+  it('is true for a pending account only', async () => {
+    const answers: [PlanCheck | undefined, boolean][] = [
+      [{ kind: 'refused', reason: 'account_pending' }, true],
+      [{ kind: 'refused', reason: 'account_stopped' }, false],
+      [room(5, 5), false],
+      [{ kind: 'none' }, false],
+      [undefined, false],
+    ];
+    for (const [check, expected] of answers) {
+      const t = setup(check ? { plan: async () => check } : {});
+      expect(await t.svc.planNeeded()).toBe(expected);
+      t.close();
+    }
+  });
+});
+
 describe('the refusal asked before anything is read', () => {
   it('is the sentence of a pending or stopped account, and null otherwise', async () => {
     const stopped = setup({ plan: async () => ({ kind: 'refused', reason: 'account_stopped' }) });
     expect(await stopped.svc.planRefusal()).toBe(ACCOUNT_SENTENCES.account_stopped);
     stopped.close();
+    const pending = setup({ plan: async () => ({ kind: 'refused', reason: 'account_pending' }) });
+    expect(await pending.svc.planRefusal()).toBe(PLAN_NEEDED_SENTENCE);
+    pending.close();
     const funded = setup({ plan: async () => room(0, 0) });
     expect(await funded.svc.planRefusal()).toBeNull();
     funded.close();

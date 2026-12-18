@@ -126,6 +126,12 @@ export const INVOKE_ARGS = {
   // The project ids the confirmation listed, never anything else. Main compares them with the prepared projects as they are now.
   [IPC.accountUse]: z.tuple([z.object({ confirmedProjectIds: z.array(z.string().max(200)).max(500) }).strict()]),
   [IPC.accountHostedProjects]: z.tuple([]),
+  // Plans and payment. The plans are read from the server; a checkout names a plan id and a period and nothing else, and main opens the page the server names (only on creem.io).
+  [IPC.accountPlans]: z.tuple([]),
+  [IPC.accountCheckout]: z.tuple([
+    z.object({ plan: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), period: z.enum(['month', 'year']) }).strict(),
+  ]),
+  [IPC.accountBilling]: z.tuple([]),
   // A thumb on a finished answer: the id main gave the answer (`feedbackId` of its done payload) and the rating, never any text. Store build only.
   [IPC.answerFeedback]: z.tuple([z.string().regex(LOWER_UUID), z.enum(['up', 'down'])]),
 } as const;
@@ -138,6 +144,9 @@ export const ACCOUNT_CHANNELS = [
   IPC.accountSignOut,
   IPC.accountUse,
   IPC.accountHostedProjects,
+  IPC.accountPlans,
+  IPC.accountCheckout,
+  IPC.accountBilling,
 ] as const;
 
 /** The invoke channels that exist only in the Store build but are not the account's own: the main window and the bar may both call them. */
@@ -208,6 +217,9 @@ export const CHANNEL_AUDIENCE: Record<InvokeChannel | SendChannel, Audience> = {
   [IPC.accountSignOut]: 'main',
   [IPC.accountUse]: 'main',
   [IPC.accountHostedProjects]: 'main',
+  [IPC.accountPlans]: 'main',
+  [IPC.accountCheckout]: 'main',
+  [IPC.accountBilling]: 'main',
   [IPC.answerFeedback]: 'either',
   [IPC.sendMeetingAudio]: 'bar',
 };

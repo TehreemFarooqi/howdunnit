@@ -2,6 +2,7 @@ import { BrowserWindow } from 'electron';
 import { join } from 'node:path';
 import { markCursorNoticeDeliveredAtPath } from '../brain/index/coverage';
 import { INVOKE_ARGS, IPC } from '../../shared/ipc-contract';
+import type { PrepareOutcome } from '../../shared/payments';
 import { cancelIndex, startIndex } from '../services/project/indexer';
 import {
   getProject,
@@ -27,6 +28,7 @@ import { CatchUp } from '../services/notes/catch-up';
 import {
   MSG_CONNECT_BUSY,
   MSG_FOLDER_UNREADABLE,
+  PlanNeededError,
   ProjectConnect,
   type ConnectDeps,
 } from '../services/project/project-connect';
@@ -123,6 +125,7 @@ export function realConnectDeps(notes: () => NotesService = getNotes): ConnectDe
     onIndexed: (id, opts) => void notes().onIndexed(id, opts),
     report: (id, message) => notes().reportProblem(id, message),
     clearProblem: (id) => notes().clearProblem(id),
+    planNeeded: () => notes().planNeeded(),
     planGate: (id) => notes().planGate(id, { connecting: true }),
   };
 }
@@ -195,20 +198,27 @@ export function registerProjectPrepareIpc(deps: PrepareDeps = realPrepare()): vo
       notes: deps.notes.status(id),
     });
   });
-  handle(IPC.projectPrepare, INVOKE_ARGS[IPC.projectPrepare], (event, req) => {
+  handle(IPC.projectPrepare, INVOKE_ARGS[IPC.projectPrepare], async (event, req): Promise<PrepareOutcome> => {
     const stillAgreed = (): boolean => req.fingerprint === fingerprintOf(deps.llm());
     if (!stillAgreed()) throw new UserFacingError(PROVIDER_CHANGED_ON_SHEET);
     if (notesRunning(deps.notes, req.projectId)) throw new UserFacingError(BUILD_RUNNING);
     if (deps.catchUpBusy?.()) throw new UserFacingError('Already catching up.');
     // The same check runs again after the folder is read, just before the consent is written (T25).
-    return deps.connect.prepare(
-      req.projectId,
-      (p) => {
-        // A build always follows the reading of the folder; the card lists its rows as waiting meanwhile.
-        if (!event.sender.isDestroyed()) event.sender.send(IPC.evProjectProgress, { ...p, thenBuild: true });
-      },
-      stillAgreed,
-    );
+    try {
+      await deps.connect.prepare(
+        req.projectId,
+        (p) => {
+          // A build always follows the reading of the folder; the card lists its rows as waiting meanwhile.
+          if (!event.sender.isDestroyed()) event.sender.send(IPC.evProjectProgress, { ...p, thenBuild: true });
+        },
+        stillAgreed,
+      );
+    } catch (err) {
+      // An account with no plan yet reads nothing: the window shows the plan step, and asks again once the plan is paid for.
+      if (err instanceof PlanNeededError) return { ok: false, reason: 'plan-needed' };
+      throw err;
+    }
+    return { ok: true };
   });
 }
 

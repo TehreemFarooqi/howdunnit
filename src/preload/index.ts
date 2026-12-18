@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { AUDIO_FORMAT, type AudioSourceTag } from '../shared/audio';
 import { IPC } from '../shared/ipc-channels';
+import type { BillingPeriod, PlanList, PrepareOutcome } from '../shared/payments';
 import type {
   AccountResult,
   AccountStatus,
@@ -60,7 +61,7 @@ const api = {
 
   projectPick: (): Promise<ProjectInfo | null> => ipcRenderer.invoke(IPC.projectPick),
   projectDisclosure: (id: string): Promise<PrepareDisclosure> => ipcRenderer.invoke(IPC.projectDisclosure, id),
-  projectPrepare: (req: { projectId: string; fingerprint: string }): Promise<void> =>
+  projectPrepare: (req: { projectId: string; fingerprint: string }): Promise<PrepareOutcome> =>
     ipcRenderer.invoke(IPC.projectPrepare, req),
   projectList: (): Promise<ProjectInfo[]> => ipcRenderer.invoke(IPC.projectList),
   projectCatchUp: (id: string): Promise<CatchUpResult> => ipcRenderer.invoke(IPC.projectCatchUp, id),
@@ -129,6 +130,13 @@ const api = {
   accountUse: (confirmedProjectIds: string[]): Promise<AccountUseResult> =>
     ipcRenderer.invoke(IPC.accountUse, { confirmedProjectIds }),
   accountHostedProjects: (): Promise<{ id: string; name: string }[]> => ipcRenderer.invoke(IPC.accountHostedProjects),
+  /** The plans the account server offers, with their prices (Store build only). */
+  accountPlans: (): Promise<PlanList> => ipcRenderer.invoke(IPC.accountPlans),
+  /** Starts a checkout for a plan from the list; main opens Creem's page in the browser. Resolves when it has. */
+  accountCheckout: (plan: string, period: BillingPeriod): Promise<void> =>
+    ipcRenderer.invoke(IPC.accountCheckout, { plan, period }),
+  /** Opens Creem's billing page for the account's plan in the browser. */
+  accountBilling: (): Promise<void> => ipcRenderer.invoke(IPC.accountBilling),
   /** The account state changed (signed in or out, or a token the server no longer knows was cleared). Carries no payload: ask again. */
   onAccountChanged: (cb: () => void) => listen<void>(IPC.evAccountChanged, () => cb()),
 

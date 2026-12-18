@@ -1,6 +1,7 @@
 import type { NotesConsent, NotesNeeds, NotesStatus } from '../../../shared/types';
 import { ACCOUNT_SENTENCES } from '../../../shared/account-reasons';
 import { pageGateOf, type PlanCheck } from '../../../shared/plan-room';
+import { PLAN_NEEDED_SENTENCE } from '../../../shared/payments';
 import { isAccountProviderId } from '../../../shared/providers';
 import type { Store } from '../../brain/index/store';
 import { NoteTree } from '../../brain/understand/tree';
@@ -103,6 +104,10 @@ interface Running {
   progress: BuildProgress | null;
 }
 
+/** What a build, a catch-up or a prepare that has no plan step to take over says to a pending or a stopped account. The code decides which. */
+const refusedSentence = (reason: 'account_pending' | 'account_stopped'): string =>
+  reason === 'account_pending' ? PLAN_NEEDED_SENTENCE : ACCOUNT_SENTENCES.account_stopped;
+
 export class NotesService {
   private readonly running = new Map<string, Running>();
   private readonly last = new Map<string, NotesStatus['last']>();
@@ -201,10 +206,16 @@ export class NotesService {
     return this.withStore(id, (s) => readConsent(s)?.on === true) === true;
   }
 
+  /** Whether the account has no plan yet (pending), so a prepare is to show the plan step before it reads anything. */
+  async planNeeded(): Promise<boolean> {
+    const check = (await this.deps.plan?.()) ?? { kind: 'none' as const };
+    return check.kind === 'refused' && check.reason === 'account_pending';
+  }
+
   /** A sentence for an account that is pending or stopped, or null. Needs no project, so a caller can ask it before reading anything. */
   async planRefusal(): Promise<string | null> {
     const check = (await this.deps.plan?.()) ?? { kind: 'none' as const };
-    return check.kind === 'refused' ? ACCOUNT_SENTENCES[check.reason] : null;
+    return check.kind === 'refused' ? refusedSentence(check.reason) : null;
   }
 
   /**
@@ -214,7 +225,7 @@ export class NotesService {
   async planGate(id: string, o: { connecting: boolean }): Promise<string | null> {
     const check = (await this.deps.plan?.()) ?? { kind: 'none' as const };
     if (check.kind === 'none') return null;
-    if (check.kind === 'refused') return ACCOUNT_SENTENCES[check.reason];
+    if (check.kind === 'refused') return refusedSentence(check.reason);
     if (o.connecting && !this.agreed(id)) {
       const connected = (this.deps.projectIds?.() ?? []).filter((p) => p !== id && this.agreed(p)).length;
       if (connected >= check.projects.limit) return projectsFullSentence(check.projects.limit);

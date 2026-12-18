@@ -47,6 +47,9 @@ export const IPC = {
   accountSignOut: 'account:sign-out',
   accountUse: 'account:use',
   accountHostedProjects: 'account:hosted-projects',
+  accountPlans: 'account:plans',
+  accountCheckout: 'account:checkout',
+  accountBilling: 'account:billing',
   // A thumb on a finished answer (Store build only): see src/main/ipc/feedback.ts.
   answerFeedback: 'answer:feedback',
 

@@ -25,6 +25,13 @@ export interface AccountUsed {
   newPages: number;
   pageUpdates: number;
 }
+/** The subscription behind a plan. `renewsAt` while it renews, `endsAt` once it is set to end; either may be null. */
+export interface AccountBilling {
+  period: 'month' | 'year';
+  status: string;
+  renewsAt: string | null;
+  endsAt: string | null;
+}
 /** The account as the server describes it. `plan` and `limits` are null until the account is funded. */
 export interface AccountSummary {
   email: string;
@@ -34,6 +41,8 @@ export interface AccountSummary {
   used: AccountUsed;
   /** When the counts start again, ISO 8601. */
   resetsAt: string;
+  /** The subscription behind the plan; null (or absent) when the account has none. */
+  billing?: AccountBilling | null;
 }
 
 /** What the account service returns. */
