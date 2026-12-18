@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ACCOUNT_SENTENCES } from '../../../../src/shared/account-reasons';
 import { PLAN_NEEDED_SENTENCE } from '../../../../src/shared/payments';
 import type { PlanCheck } from '../../../../src/shared/plan-room';
+import { BUILD_RUNNING } from '../../../../src/main/services/notes/notes';
 import { fixtureRun, setup, storeRecord } from '../../../helpers/notes-service';
 
 const room = (newPages: number, pageUpdates: number, projects = 2): PlanCheck => ({
@@ -71,6 +72,79 @@ describe('build() asks the gate', () => {
     expect(log).toEqual([]);
     expect(t.svc.status('p1').running).toBe(false);
     t.close();
+  });
+});
+
+describe('build() while the plan check is pending', () => {
+  const pendingPlan = () => {
+    let release!: (c: PlanCheck) => void;
+    const promise = new Promise<PlanCheck>((r) => (release = r));
+    return { plan: () => promise, release };
+  };
+
+  it('counts as running, and a second build is refused at once', async () => {
+    const log: string[] = [];
+    const gate = pendingPlan();
+    const t = setup({ run: fixtureRun(log), plan: gate.plan });
+    t.svc.grantConsent('p1');
+    const first = t.svc.build('p1');
+    expect(t.svc.status('p1').running).toBe(true);
+    await expect(t.svc.build('p1')).rejects.toThrow(BUILD_RUNNING);
+    gate.release({ kind: 'refused', reason: 'account_stopped' });
+    await expect(first).rejects.toThrow(ACCOUNT_SENTENCES.account_stopped);
+    t.close();
+  });
+
+  it('a refusal ends the running state and its sentence can then be reported', async () => {
+    const gate = pendingPlan();
+    const t = setup({ plan: gate.plan });
+    t.svc.grantConsent('p1');
+    const first = t.svc.build('p1');
+    gate.release({ kind: 'refused', reason: 'account_stopped' });
+    await expect(first).rejects.toThrow(ACCOUNT_SENTENCES.account_stopped);
+    expect(t.svc.status('p1').running).toBe(false);
+    t.svc.reportProblem('p1', ACCOUNT_SENTENCES.account_stopped);
+    const last = t.svc.status('p1').last;
+    expect(last?.reason).toBe('not-started');
+    expect(last?.message).toBe(ACCOUNT_SENTENCES.account_stopped);
+    t.close();
+  });
+
+  it('Stop during the check starts nothing and records nothing', async () => {
+    const log: string[] = [];
+    const gate = pendingPlan();
+    const t = setup({ run: fixtureRun(log), plan: gate.plan });
+    t.svc.grantConsent('p1');
+    const first = t.svc.build('p1');
+    t.svc.stop('p1');
+    gate.release(room(30, 60, 5));
+    await expect(first).resolves.toBeUndefined();
+    expect(t.svc.status('p1').running).toBe(false);
+    expect(t.svc.status('p1').last).toBeNull();
+    expect(log).toEqual([]);
+    t.close();
+  });
+});
+
+describe('a refresh pass deferred during the plan check', () => {
+  it('runs after a refusal and after Stop', async () => {
+    for (const end of ['refuse', 'stop'] as const) {
+      let release!: (c: PlanCheck) => void;
+      const promise = new Promise<PlanCheck>((r) => (release = r));
+      const t = setup({ plan: () => promise });
+      t.svc.grantConsent('p1');
+      const pass = vi.spyOn(t.svc, 'onIndexed');
+      const first = t.svc.build('p1');
+      expect(t.svc.onIndexed('p1', { autoStart: false })).toBeNull();
+      expect(pass).toHaveBeenCalledTimes(1);
+      if (end === 'stop') t.svc.stop('p1');
+      release(end === 'stop' ? room(30, 60, 5) : { kind: 'refused', reason: 'account_stopped' });
+      if (end === 'stop') await first;
+      else await expect(first).rejects.toThrow(ACCOUNT_SENTENCES.account_stopped);
+      expect(pass).toHaveBeenCalledTimes(2);
+      expect(pass).toHaveBeenLastCalledWith('p1', { autoStart: false });
+      t.close();
+    }
   });
 });
 

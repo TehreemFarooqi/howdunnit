@@ -34,8 +34,8 @@ export function nextFailures(prev: Record<string, number>, list: ProjectInfo[], 
 
 /**
  * The projects whose job ended on this read: busy (indexing, or a notes build running) on the read before and neither now. Only that
- * change counts: between the index job and the notes build of one preparation both flags are false for a moment, and a project that
- * stays idle has no job to end, so neither may make the next progress event look like a new job.
+ * change counts: a notes build counts as running from its plan check, so between the index job and the notes build of one preparation
+ * no flag is false, and a project that stays idle has no job to end, so neither may make the next progress event look like a new job.
  */
 export function endedJobs(
   prevBusy: Record<string, boolean>,

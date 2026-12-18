@@ -347,24 +347,41 @@ export class NotesService {
     const store = this.deps.openStore(id);
     if (!store) throw new UserFacingError(PREPARE_FIRST);
     let started = false;
+    let state: Running | null = null;
     try {
       const consent = this.consentOf(id, store);
       if (!consent?.on) throw new UserFacingError(PREPARE_FIRST);
       const reason = this.blockedReason(id, store);
       if (reason) throw new UserFacingError(reason);
+      // The build counts as running from here: the plan check below can be a network call, and a status read during it must not see an idle project.
+      state = { controller: new AbortController(), progress: null };
+      this.running.set(id, state);
       const why = await this.planGate(id, { connecting: false });
       if (why) throw new UserFacingError(why);
-      // The check above waited; another build may have started meanwhile.
-      if (this.running.has(id)) throw new UserFacingError(BUILD_RUNNING);
-      this.launch(id, project.name, store);
+      // Stop was pressed during the check: nothing starts and nothing is recorded.
+      if (state.controller.signal.aborted) return;
+      this.launch(id, project.name, store, state);
       started = true;
     } finally {
-      if (!started) store.close();
+      if (!started) {
+        const mine = state !== null && this.running.get(id) === state;
+        if (mine) this.running.delete(id);
+        try {
+          store.close();
+        } catch {
+          // Already closed.
+        }
+        if (mine) {
+          // An index that finished during the check deferred its pass behind this build.
+          if (this.deferred.delete(id)) this.onIndexed(id, { autoStart: true });
+          else if (this.deferredNoStart.delete(id)) this.onIndexed(id, { autoStart: false });
+        }
+      }
     }
   }
 
-  private launch(id: string, projectName: string, store: Store): void {
-    const state: Running = { controller: new AbortController(), progress: null };
+  private launch(id: string, projectName: string, store: Store, existing?: Running): void {
+    const state: Running = existing ?? { controller: new AbortController(), progress: null };
     this.running.set(id, state);
     this.last.delete(id);
     void this.runJob(id, projectName, store, state);
