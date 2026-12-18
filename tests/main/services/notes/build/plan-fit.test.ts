@@ -57,6 +57,20 @@ describe('a build with limited room', () => {
     expect(store.topics.get(pagesWritten(again).has(a!) ? b! : a!)!.status).toBe('stale');
   });
 
+  it('a planned topic that still has a live page counts as an update in the fit', async () => {
+    const store = newStore();
+    await buildNotes(buildDeps(store, { run: stagedAgent({ map: rawMap(TOPICS) }).run }));
+    const id = store.topics.all()[0]!.id;
+    store.topics.setTopicState(id, { status: 'planned' });
+    const again = stagedAgent({ map: rawMap(TOPICS) });
+    const res = await buildNotes({
+      ...buildDeps(store, { run: again.run }),
+      pageRoom: async () => ({ newPages: 0, pageUpdates: 1 }),
+    });
+    expect(pagesWritten(again)).toEqual(new Set([id]));
+    expect(res.reason).toBe('finished');
+  });
+
   it('no room information means nothing is cut', async () => {
     const store = newStore();
     const agent = stagedAgent({ map: rawMap(TOPICS) });

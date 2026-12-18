@@ -52,6 +52,7 @@ import type { AgentTool, AgentTools } from '../../llm/ai-sdk';
 import { fileIndexOf, liveMap } from './stored-notes';
 import { PAGE_STEPS, TRACE_STEPS, WRITE_STEPS, endOfRun, failRun, runStage } from './context';
 import { PAGE_ALREADY_STORED, STORE_STOPPED } from './messages';
+import { hasLivePage } from './page-key';
 import { noteTools, readTools } from './run-tools';
 import type { BuildContext, PageOutcome, StopReason } from './types';
 
@@ -451,7 +452,7 @@ async function writePage(
   const early = ctx.checkStop();
   if (early) return early;
   const m = pageMaterial(ctx, topic, node);
-  const rec = new PageRecord(ctx, topicId, node !== null && node !== undefined && node.status !== 'dropped');
+  const rec = new PageRecord(ctx, topicId, hasLivePage(ctx.tree, topicId));
   const submit = submitPageTool(ctx, m, rec);
   try {
     const traced = await tracePage(ctx, m, rec);

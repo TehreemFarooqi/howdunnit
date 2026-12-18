@@ -2,14 +2,15 @@ import { fitJobs, type PageWork, type PlanRoom } from '../../../../shared/plan-r
 import type { Store } from '../../../brain/index/store';
 import { NoteTree } from '../../../brain/understand/tree';
 import type { PageJob } from './page-pool';
+import { hasLivePage } from './page-key';
 
 /** What kind of page work a queued job is: the Settings page is free, a topic with a stored page is an update, any other is new. */
-export const jobKind = (j: PageJob): 'new' | 'update' | 'free' =>
-  j.topic === null ? 'free' : j.topic.status === 'stale' ? 'update' : 'new';
+export const jobKind = (tree: NoteTree, j: PageJob): 'new' | 'update' | 'free' =>
+  j.topic === null ? 'free' : hasLivePage(tree, j.topic.id) ? 'update' : 'new';
 
 /** Cut the queue to the plan's room. Cut topics keep their status, so Continue preparing finds them again. */
-export function fitQueue(queue: PageJob[], room: PlanRoom): { kept: PageJob[]; cut: PageJob[] } {
-  return fitJobs(queue, jobKind, room);
+export function fitQueue(tree: NoteTree, queue: PageJob[], room: PlanRoom): { kept: PageJob[]; cut: PageJob[] } {
+  return fitJobs(queue, (j) => jobKind(tree, j), room);
 }
 
 /** The page work a project has now, from the stored topics, before any build. An estimate: the fit in the build is the one that cuts. */

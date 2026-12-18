@@ -86,6 +86,15 @@ describe('the page header', () => {
     expect(bucketsOf(second.seen)).toEqual(['update']);
   });
 
+  it('a planned topic that still has a live page is an update', async () => {
+    const first = await build('howdunnit');
+    for (const t of first.store.topics.all()) first.store.topics.setTopicState(t.id, { status: 'planned' });
+    const second = recording();
+    await buildNotes(depsFor(first.store, second.run, 'howdunnit'));
+    const buckets = new Set(second.seen.map((o) => o.headers?.[PAGE_HEADER]?.split(':')[0]).filter((b) => b));
+    expect([...buckets]).toEqual(['update']);
+  });
+
   it('a page written again alone (rebuildPage) carries its own key', async () => {
     const { deps } = await build('howdunnit');
     const again = recording();

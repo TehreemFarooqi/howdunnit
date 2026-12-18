@@ -16,7 +16,7 @@ import {
 } from './messages';
 import { clampConcurrency, writePages } from './page-pool';
 import { planPages } from './page-plan';
-import { fitQueue, jobKind } from './plan-fit';
+import { fitQueue } from './plan-fit';
 import { readHistory } from './stage-history';
 import { runMapStage } from './stage-map';
 import { writeTopicPage } from './stage-page';
@@ -157,10 +157,10 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
     let queue = plan.queue;
     const room = (await deps.pageRoom?.()) ?? null;
     if (room) {
-      const fit = fitQueue(queue, room);
+      const fit = fitQueue(run.tree, queue, room);
       queue = fit.kept;
       run.pagesCut = fit.cut.filter((j) => j.topic !== null).length;
-      const keptStale = fit.kept.filter((j) => jobKind(j) === 'update').length;
+      const keptStale = fit.kept.filter((j) => j.topic?.status === 'stale').length;
       if (run.refresh) run.refresh = keptStale > 0 ? { ...run.refresh, total: keptStale } : null;
     }
     if (queue.length > 0) {

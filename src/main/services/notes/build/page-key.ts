@@ -1,6 +1,13 @@
 import { randomBytes } from 'node:crypto';
+import type { NoteTree } from '../../../brain/understand/tree';
 
 export const PAGE_HEADER = 'x-howdunnit-page';
+/** A topic page counts as an update exactly when a live (not dropped) page is stored for it, whatever the topic's own status says. The one rule the page header and the plan fit share. */
+export const hasLivePage = (tree: NoteTree, topicId: string): boolean => {
+  const node = tree.node(topicId);
+  return node !== null && node !== undefined && node.status !== 'dropped';
+};
+
 export type PageBucket = 'new' | 'update';
 
 /**
