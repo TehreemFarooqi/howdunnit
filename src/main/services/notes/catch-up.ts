@@ -19,6 +19,8 @@ export interface CatchUpDeps {
   build(id: string): Promise<void>;
   /** The catch-up is starting: drop an earlier "nothing started" sentence. */
   clearProblem(id: string): void;
+  /** A sentence that blocks the build because the account's plan has no room for it, or null. Absent outside the account provider. */
+  planGate?(id: string): Promise<string | null>;
 }
 
 export type { CatchUpResult };
@@ -62,6 +64,8 @@ export class CatchUp {
       if (notes.blocked !== null) return { ...base, started: false, off: false, blocked: notes.blocked };
       // Missing pages, and important files the map has not seen, are built even when nothing went stale.
       if (notes.notes.some((n) => n.status === 'stale') || notes.missing > 0 || report.newImportantFiles > 0) {
+        const why = await this.deps.planGate?.(id);
+        if (why) return { ...base, started: false, off: false, blocked: why };
         await this.deps.build(id);
         return { ...base, started: true, off: false, blocked: null };
       }

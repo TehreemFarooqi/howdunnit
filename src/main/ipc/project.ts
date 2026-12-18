@@ -123,6 +123,7 @@ export function realConnectDeps(notes: () => NotesService = getNotes): ConnectDe
     onIndexed: (id, opts) => void notes().onIndexed(id, opts),
     report: (id, message) => notes().reportProblem(id, message),
     clearProblem: (id) => notes().clearProblem(id),
+    planGate: (id) => notes().planGate(id, { connecting: true }),
   };
 }
 
@@ -142,6 +143,7 @@ function realCatchUp(): CatchUp {
     status: (id) => notes.status(id),
     build: (id) => notes.build(id),
     clearProblem: (id) => notes.clearProblem(id),
+    planGate: (id) => notes.planGate(id, { connecting: false }),
   });
 }
 

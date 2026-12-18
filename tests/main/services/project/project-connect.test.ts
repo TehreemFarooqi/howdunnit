@@ -301,3 +301,20 @@ describe('ProjectConnect guards', () => {
     err.mockRestore();
   });
 });
+
+describe('the plan gate before reading', () => {
+  it('a refusal shows its sentence and nothing is read, indexed or built', async () => {
+    const { d, calls } = deps({ planGate: vi.fn(async () => 'No room.') });
+    const c = new ProjectConnect(d);
+    await expect(prep(c)).rejects.toThrow('No room.');
+    expect(d.index).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(c.inFlight).toBe(false);
+  });
+
+  it('no gate or no refusal goes on as before', async () => {
+    const { d } = deps({ planGate: vi.fn(async () => null) });
+    await prep(new ProjectConnect(d));
+    expect(d.index).toHaveBeenCalled();
+  });
+});

@@ -1,6 +1,6 @@
 import type { NotesConsent, NotesNeeds, NotesStatus } from '../../../shared/types';
 import { ACCOUNT_SENTENCES } from '../../../shared/account-reasons';
-import type { PlanCheck } from '../../../shared/plan-room';
+import { pageGateOf, type PlanCheck } from '../../../shared/plan-room';
 import { isAccountProviderId } from '../../../shared/providers';
 import type { Store } from '../../brain/index/store';
 import { NoteTree } from '../../brain/understand/tree';
@@ -9,6 +9,7 @@ import { errorTag } from '../../brain/model/errors';
 import { CONSENT_KEY, consentRecord, notesInUse, readConsent } from './notes-usable';
 import { UserFacingError } from '../../ipc/user-facing-error';
 import { buildNotes } from './build/orchestrator';
+import { pageWorkOf } from './build/plan-fit';
 import { systemPagePending } from './build/stored-notes';
 import { newImportantFiles } from './build/stage-map';
 import { buildMapDigest } from '../../brain/understand/map-digest';
@@ -60,6 +61,10 @@ export type NotesRun = NonNullable<NotesBuildDeps['run']>;
 
 /** A build of this project is running (or still winding down): nothing may start or be agreed to meanwhile. */
 export const BUILD_RUNNING = 'The project notes are already being written.';
+
+/** What a prepare is refused with when the plan's projects are all connected. Names only controls that exist. */
+export const projectsFullSentence = (limit: number): string =>
+  `Your Howdunnit account covers ${limit} ${limit === 1 ? 'project' : 'projects'} at a time. Open the Project menu on a project card and choose Remove project to make room.`;
 
 export const OUT_OF_DATE = 'Some pages are out of date. Prepare the project to update them.';
 export const STILL_OUT_OF_DATE = 'Some pages are still out of date. Press Catch up on changes to finish.';
@@ -196,6 +201,23 @@ export class NotesService {
     return this.withStore(id, (s) => readConsent(s)?.on === true) === true;
   }
 
+  /**
+   * A sentence to show instead of starting work the plan has no room for, or null. Called before a build, before a prepare reads, and
+   * before a catch-up builds. No plan check (own keys, signed out, unreadable account) never refuses: the server decides.
+   */
+  async planGate(id: string, o: { connecting: boolean }): Promise<string | null> {
+    const check = (await this.deps.plan?.()) ?? { kind: 'none' as const };
+    if (check.kind === 'none') return null;
+    if (check.kind === 'refused') return ACCOUNT_SENTENCES[check.reason];
+    if (o.connecting && !this.agreed(id)) {
+      const connected = (this.deps.projectIds?.() ?? []).filter((p) => p !== id && this.agreed(p)).length;
+      if (connected >= check.projects.limit) return projectsFullSentence(check.projects.limit);
+    }
+    const work = this.withStore(id, (s) => pageWorkOf(s, newImportantFiles(s, buildMapDigest(s)).length > 0));
+    const gate = pageGateOf(check.room, work ?? { updates: 0, created: 0, mapMayAdd: true });
+    return gate === null ? null : ACCOUNT_SENTENCES[gate];
+  }
+
   /** `notesInUse` for one project: false for a project with no index. */
   usable(id: string): boolean {
     this.project(id);
@@ -313,6 +335,10 @@ export class NotesService {
       if (!consent?.on) throw new UserFacingError(PREPARE_FIRST);
       const reason = this.blockedReason(id, store);
       if (reason) throw new UserFacingError(reason);
+      const why = await this.planGate(id, { connecting: false });
+      if (why) throw new UserFacingError(why);
+      // The check above waited; another build may have started meanwhile.
+      if (this.running.has(id)) throw new UserFacingError(BUILD_RUNNING);
       this.launch(id, project.name, store);
       started = true;
     } finally {

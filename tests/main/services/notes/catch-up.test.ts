@@ -225,3 +225,15 @@ describe('CatchUp', () => {
     await first;
   });
 });
+
+describe('CatchUp and the plan', () => {
+  it('a plan that has no room is the blocked reason, and no build starts', async () => {
+    const t = setup(
+      { planGate: vi.fn(async () => 'No room.') },
+      { notes: notes({ notes: stale }), report: { changedFiles: 1, stalePages: 1, droppedPages: 0 }, building: false },
+    );
+    const res = await t.svc.run('p1', noop);
+    expect(res).toMatchObject({ started: false, blocked: 'No room.' });
+    expect(t.deps.build).not.toHaveBeenCalled();
+  });
+});
