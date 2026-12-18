@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { PlanMeters } from './PlanMeters';
 import type { AccountStatus, ProviderInfo } from '../../../shared/types';
 import { autoUseNow } from '../setup/setup-steps';
 import { isAccountProviderId } from '../../../shared/providers';
@@ -309,6 +310,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
       </p>
       <p className="body-s hd-muted">{`Account: ${state.line}`}</p>
       {p.inUse && <p className="body-s hd-muted">Answers use this account.</p>}
+      {status.status === 'active' ? <PlanMeters status={status} /> : null}
       {field(
         <>
           <div className="row">

@@ -1,0 +1,46 @@
+import { useId, type CSSProperties } from 'react';
+import type { AccountStatus } from '../../../shared/types';
+import { metersOf, resetOf } from './plan-meters';
+
+type Readable = Extract<AccountStatus, { email: string }>;
+
+export function PlanMeters({ status }: { status: Readable }) {
+  const base = useId();
+  const meters = metersOf(status);
+  if (meters.length === 0 || status.plan === null) return null;
+  const reset = resetOf(status.resetsAt);
+  return (
+    <section className="plan-meters" data-testid="plan-meters">
+      <h3 className="plan-meters__title">{status.plan.name}</h3>
+      <ul className="plan-meters__list">
+        {meters.map((m) => {
+          const id = `${base}-${m.key}`;
+          return (
+            <li key={m.key} className="plan-meter">
+              <span id={id} className="plan-meter__label">
+                {m.label}
+              </span>
+              <div
+                className="plan-meter__track"
+                role="meter"
+                aria-labelledby={id}
+                aria-valuemin={0}
+                aria-valuemax={m.max}
+                aria-valuenow={m.now}
+                aria-valuetext={m.text}
+              >
+                <div className="plan-meter__fill" style={{ '--fill': `${m.fill}%` } as CSSProperties} />
+              </div>
+              <span className="plan-meter__text" aria-hidden="true">
+                {m.text}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="plan-meters__reset">
+        Starts again on <time dateTime={reset.iso}>{reset.label}</time>
+      </p>
+    </section>
+  );
+}
