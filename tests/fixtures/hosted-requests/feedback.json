@@ -1,0 +1,16 @@
+{
+  "method": "POST",
+  "path": "/app/feedback",
+  "headers": {
+    "content-type": "<string>"
+  },
+  "body": {
+    "answer": "<string>",
+    "answerId": "<string>",
+    "answeredAt": "<number>",
+    "model": "claude-sonnet-5-5",
+    "notFound": false,
+    "question": "<string>",
+    "rating": "<string>"
+  }
+}

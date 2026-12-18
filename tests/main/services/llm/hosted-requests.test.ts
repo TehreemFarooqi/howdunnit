@@ -11,12 +11,14 @@
 //   history     src/main/services/notes/build/stage-history.ts:50 runAgent with MINING_MAX_OUTPUT_TOKENS
 //   models, models-verify   anthropic.ts listModels (GET /v1/models?limit=50) and verify (GET /v1/models?limit=1)
 //   listen-token, listen-token-mic, listen-minute   src/main/services/account/listen-client.ts
+//   feedback    src/main/services/account/feedback-client.ts (a thumb on a finished answer)
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false }, safeStorage: {} }));
 // The account provider exists only in the Store build.
 vi.mock('../../../../src/shared/flavour', () => ({ FLAVOUR: 'store', accountAvailable: () => true }));
 
+import { sendFeedback } from '../../../../src/main/services/account/feedback-client';
 import { createListenClient } from '../../../../src/main/services/account/listen-client';
 import { buildCachePrefixRequest, prepareAsk } from '../../../../src/main/brain/answer/pipeline';
 import { Store } from '../../../../src/main/brain/index/store';
@@ -462,5 +464,22 @@ describe('the requests the account provider sends', () => {
     await snapshot('listen-token', seen[0]);
     await snapshot('listen-token-mic', seen[1]);
     await snapshot('listen-minute', seen[2]);
+  });
+
+  it('feedback: a thumb on a finished answer', async () => {
+    const seen = stubFetch(() => new Response(null, { status: 204 }));
+    await sendFeedback(
+      {
+        id: '0b6f8a7e-3c1d-4f5a-9e2b-7d4c1a2b3c4d',
+        question: 'q',
+        answer: 'a',
+        notFound: false,
+        model: SONNET,
+        answeredAt: 1_700_000_000_000,
+      },
+      'up',
+      { origin: () => HOST, credential: () => TOKEN, fetch, timeoutMs: 1000 },
+    );
+    await snapshot('feedback', seen[0]);
   });
 });
