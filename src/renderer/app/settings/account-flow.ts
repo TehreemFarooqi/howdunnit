@@ -97,6 +97,11 @@ export function accountState(status: Extract<AccountStatus, { email: string }>['
   }
 }
 
+/** The plan step stays open only while somebody is signed in: a sign-out closes it, so a new sign-in never finds it open. */
+export function planStepOpen(open: boolean, status: AccountStatus | null): boolean {
+  return open && status !== null && status.signedIn;
+}
+
 export interface HostedProject {
   id: string;
   name: string;

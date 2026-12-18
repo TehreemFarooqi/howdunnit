@@ -219,7 +219,5 @@ textarea.hd-field {
 
 /* The pressed period on the light theme keeps its ring when focused, as the theme choice does. */
 :root[data-theme='light'] .plan-step__choice[aria-pressed='true']:focus-visible {
-  box-shadow:
-    0 0 0 3px var(--ink),
-    inset 0 0 0 2px var(--ink);
+  box-shadow: 0 0 0 3px var(--ink);
 }

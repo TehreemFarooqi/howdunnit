@@ -23,6 +23,7 @@ import {
   unavailableSentence,
   openConfirm,
   nextSignInProgress,
+  planStepOpen,
   endsSignIn,
   watchSignInExpiry,
   type ConfirmApi,
@@ -739,6 +740,37 @@ describe('the plan and the billing in the account panel', () => {
       expect(strip(m)).not.toMatch(/Renews on|Ends on/);
       expect(buttonNamed(m, 'Manage billing')).toBeUndefined();
     }
+  });
+
+  it.each(['active', 'trialing', 'past_due', 'scheduled_cancel', 'paused'])(
+    'a pending account whose subscription is %s is offered Manage billing, a line that names it, and no Choose a plan',
+    (st) => {
+      const m = panel({
+        status: withBilling(signedIn('pending'), { period: 'month', status: st, renewsAt: null, endsAt: null }),
+        onChoosePlan: noop,
+        onManageBilling: noop,
+      });
+      expect(buttonNamed(m, 'Manage billing')).toBeDefined();
+      expect(buttonNamed(m, 'Choose a plan')).toBeUndefined();
+      expect(strip(m)).toContain('Use Manage billing');
+    },
+  );
+
+  it('a subscription that has ended does not block Choose a plan, and Manage billing stays', () => {
+    const m = panel({
+      status: withBilling(signedIn('pending'), { period: 'month', status: 'canceled', renewsAt: null, endsAt: null }),
+      onChoosePlan: noop,
+      onManageBilling: noop,
+    });
+    expect(buttonNamed(m, 'Choose a plan')).toBeDefined();
+    expect(buttonNamed(m, 'Manage billing')).toBeDefined();
+  });
+
+  it('the plan step stays open only while somebody is signed in, so a new sign-in never finds it open', () => {
+    expect(planStepOpen(true, signedIn('pending'))).toBe(true);
+    expect(planStepOpen(true, { signedIn: false })).toBe(false);
+    expect(planStepOpen(true, null)).toBe(false);
+    expect(planStepOpen(false, signedIn('pending'))).toBe(false);
   });
 
   it('the plan step, when open, is drawn in the panel', () => {

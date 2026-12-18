@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { PlanMeters } from './PlanMeters';
 import { PlanStep } from '../plans/PlanStep';
 import { billingLineOf } from './plan-meters';
+import { blocksCheckout } from '../plans/plan-step';
 import type { AccountStatus, ProviderInfo } from '../../../shared/types';
 import { autoUseNow } from '../setup/setup-steps';
 import { isAccountProviderId } from '../../../shared/providers';
@@ -34,6 +35,7 @@ import {
   type SignInEvent,
   type SignInProgress,
   type ConfirmState,
+  planStepOpen,
 } from './account-flow';
 
 /** Whether the provider list has the account: main lists it in the Store build only, so the GitHub build never draws any of this. */
@@ -322,7 +324,12 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
       <p className="body-s hd-muted">{`Account: ${state.line}`}</p>
       {p.inUse && <p className="body-s hd-muted">Answers use this account.</p>}
       {status.status === 'active' ? <PlanMeters status={status} /> : null}
-      {status.status === 'active' && billing && (
+      {status.status === 'pending' && blocksCheckout({ ...status }) && (
+        <p className="body-s" data-testid="plan-subscribed">
+          This account has a subscription. Use Manage billing to manage it.
+        </p>
+      )}
+      {billing && (
         <p className="body-s plan-billing" data-testid="plan-billing">
           {billing.label} <time dateTime={billing.iso}>{billing.date}</time>
         </p>
@@ -341,7 +348,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
                 Use Howdunnit account for answers
               </button>
             )}
-            {status.status === 'pending' && p.onChoosePlan && (
+            {status.status === 'pending' && p.onChoosePlan && !blocksCheckout({ ...status }) && (
               <button
                 ref={p.choosePlanRef}
                 className={`hd-btn hd-btn--sm ${p.inUse ? 'hd-btn--primary' : 'hd-btn--secondary'}`}
@@ -350,7 +357,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
                 Choose a plan
               </button>
             )}
-            {status.status === 'active' && status.billing && p.onManageBilling && (
+            {status.billing && p.onManageBilling && (
               <button
                 ref={p.manageBillingRef}
                 className="hd-btn hd-btn--secondary hd-btn--sm"
@@ -461,6 +468,11 @@ export function AccountPanel({
   useEffect(() => {
     onStatus?.(status);
   }, [status]);
+
+  // A sign-out ends the plan step for good: a later sign-in must not find it open.
+  useEffect(() => {
+    if (planOpen && !planStepOpen(planOpen, status)) setPlanOpen(false);
+  }, [planOpen, status]);
 
   // Focus the control that stands in for the one that opened the dialog, once the panel has drawn it.
   useEffect(() => {
@@ -673,7 +685,7 @@ export function AccountPanel({
               onManageBilling: () => void act(() => window.howdunnit.accountBilling()),
               choosePlanRef: choosePlanButton,
               manageBillingRef: manageBillingButton,
-              planStep: planOpen ? (
+              planStep: planStepOpen(planOpen, status) ? (
                 <PlanStep onFunded={() => void closePlan(true)} onCancel={() => void closePlan(false)} />
               ) : null,
             })}

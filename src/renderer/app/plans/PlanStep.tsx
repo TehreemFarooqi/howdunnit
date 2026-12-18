@@ -3,7 +3,7 @@ import type { BillingPeriod, PlanList } from '../../../shared/payments';
 import { Mark } from '../../common/design/Icon';
 import { cleanIpcError } from '../../common/format';
 import { cycleIndex } from '../home/prepare-flow';
-import { fundedStatus, limitLines, priceLine, watchForPlan } from './plan-step';
+import { blocksCheckout, fundedStatus, limitLines, priceLine, watchForPlan } from './plan-step';
 
 const FOCUSABLE = 'button:not(:disabled), [tabindex="0"]';
 
@@ -17,6 +17,9 @@ export interface PlanStepViewProps {
   /** The plan whose checkout is being started, or null. */
   busyPlan: string | null;
   error: string | null;
+  /** The account already has a subscription: the cards are replaced by a line and Manage billing. */
+  subscribed?: boolean;
+  onManageBilling?: () => void;
   onPeriod: (p: BillingPeriod) => void;
   onChoose: (planId: string) => void;
   onRetry: () => void;
@@ -65,12 +68,24 @@ export function PlanStepView(p: PlanStepViewProps): React.JSX.Element {
           </p>
         )}
 
-        {p.phase === 'choose' && p.load.kind === 'loading' && (
+        {p.phase === 'choose' && p.subscribed && (
+          <>
+            <p className="body-s" role="status" data-testid="plan-subscribed">
+              This account already has a subscription. Use Manage billing to manage it.
+            </p>
+            <div className="plan-step__actions">
+              <button type="button" className="hd-btn hd-btn--primary hd-btn--sm" onClick={p.onManageBilling}>
+                Manage billing
+              </button>
+            </div>
+          </>
+        )}
+        {p.phase === 'choose' && !p.subscribed && p.load.kind === 'loading' && (
           <p className="body-s hd-muted" role="status">
             Loading the plans.
           </p>
         )}
-        {p.phase === 'choose' && p.load.kind === 'failed' && (
+        {p.phase === 'choose' && !p.subscribed && p.load.kind === 'failed' && (
           <>
             <p className="body-s hd-error plan-step__error" role="alert">
               <Mark kind="cross" size={14} />
@@ -83,7 +98,7 @@ export function PlanStepView(p: PlanStepViewProps): React.JSX.Element {
             </div>
           </>
         )}
-        {p.phase === 'choose' && list && (
+        {p.phase === 'choose' && !p.subscribed && list && (
           <>
             <div className="plan-step__period" role="group" aria-label="Billing period" id={periodId}>
               {PERIODS.map((x) => (
@@ -155,6 +170,7 @@ export function PlanStep({ onFunded, onCancel }: { onFunded: () => void; onCance
   const [phase, setPhase] = useState<PlanStepViewProps['phase']>('choose');
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [subscribed, setSubscribed] = useState(false);
   const root = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const latest = useRef({ phase, busyPlan, onCancel, onFunded });
@@ -168,6 +184,23 @@ export function PlanStep({ onFunded, onCancel }: { onFunded: () => void; onCance
     );
   }, []);
   useEffect(loadPlans, [loadPlans]);
+
+  // An account that already has a subscription is not offered plans: the server would refuse the checkout.
+  useEffect(() => {
+    let live = true;
+    window.howdunnit.accountStatus().then(
+      (s) => live && setSubscribed(blocksCheckout(s)),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const manageBilling = (): void => {
+    setError(null);
+    window.howdunnit.accountBilling().catch((err: unknown) => setError(cleanIpcError(err)));
+  };
 
   // Cancel while waiting goes back to the cards; Cancel on the cards closes the step.
   const cancel = useCallback((): void => {
@@ -207,6 +240,7 @@ export function PlanStep({ onFunded, onCancel }: { onFunded: () => void; onCance
       funded: fundedStatus,
       onFunded: () => latest.current.onFunded(),
       onGaveUp: () => setPhase('gave-up'),
+      onSignedOut: () => latest.current.onCancel(),
     });
   }, [phase]);
 
@@ -233,6 +267,8 @@ export function PlanStep({ onFunded, onCancel }: { onFunded: () => void; onCance
       phase={phase}
       busyPlan={busyPlan}
       error={error}
+      subscribed={subscribed}
+      onManageBilling={manageBilling}
       onPeriod={setPeriod}
       onChoose={choose}
       onRetry={loadPlans}

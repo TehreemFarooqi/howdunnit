@@ -48,11 +48,19 @@ export function fundedStatus(s: AccountStatus): boolean {
   return s.signedIn && s.unavailable === undefined && s.status === 'active' && s.plan !== null;
 }
 
+/** A subscription in a live or paused status: the server refuses a new checkout for it, and it is managed on the billing page. */
+const BLOCKING = ['active', 'trialing', 'past_due', 'scheduled_cancel', 'paused'];
+export function blocksCheckout(s: AccountStatus): boolean {
+  return s.signedIn && s.unavailable === undefined && !!s.billing && BLOCKING.includes(s.billing.status);
+}
+
 export interface WatchPlan {
   read(): Promise<AccountStatus>;
   funded(s: AccountStatus): boolean;
   onFunded(): void;
   onGaveUp(): void;
+  /** The account is signed out or its session is gone: nothing will be paid for here. */
+  onSignedOut?(): void;
 }
 
 /**
@@ -69,12 +77,15 @@ export function watchForPlan(w: WatchPlan): () => void {
       void w
         .read()
         .then(
-          (s) => w.funded(s),
-          () => false,
+          (s) => s,
+          () => null,
         )
-        .then((paid) => {
+        .then((s) => {
           if (!live) return;
-          if (paid) {
+          if (s !== null && !s.signedIn) {
+            live = false;
+            w.onSignedOut?.();
+          } else if (s !== null && w.funded(s)) {
             live = false;
             w.onFunded();
           } else if (waited >= WAIT_MAX_MS) {

@@ -69,16 +69,20 @@ export function paymentReasonOfBody(body: unknown): PaymentReason | null {
   return typeof t === 'string' && (PAYMENT_REASONS as readonly string[]).includes(t) ? (t as PaymentReason) : null;
 }
 
-/** A Creem address the app may open in the person's browser: https on creem.io or a subdomain of it, with no sign-in part. */
+/** A Creem address the app may open in the person's browser: https on creem.io or a subdomain of it, with no sign-in part, no port and well-formed labels. */
 export function isCreemUrl(value: unknown): value is string {
   if (typeof value !== 'string' || value.length > 2048) return false;
   try {
     const u = new URL(value);
+    const host = u.hostname;
+    const labelsOk = host.split('.').every((l) => /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(l));
     return (
       u.protocol === 'https:' &&
       u.username === '' &&
       u.password === '' &&
-      (u.hostname === 'creem.io' || u.hostname.endsWith('.creem.io'))
+      u.port === '' &&
+      labelsOk &&
+      (host === 'creem.io' || host.endsWith('.creem.io'))
     );
   } catch {
     return false;

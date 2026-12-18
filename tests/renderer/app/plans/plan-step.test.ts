@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  blocksCheckout,
   fundedStatus,
   limitLines,
   priceLine,
@@ -93,6 +94,22 @@ describe('when an account counts as funded', () => {
   });
 });
 
+describe('a subscription that blocks a new checkout', () => {
+  const withBilling = (status: string | null): AccountStatus =>
+    ({
+      signedIn: true,
+      status: 'pending',
+      billing: status ? { period: 'month', status, renewsAt: null, endsAt: null } : null,
+    }) as unknown as AccountStatus;
+  it('is one in a live or paused status, and nothing else', () => {
+    for (const s of ['active', 'trialing', 'past_due', 'scheduled_cancel', 'paused'])
+      expect(blocksCheckout(withBilling(s))).toBe(true);
+    for (const s of ['canceled', 'expired', 'unpaid', null]) expect(blocksCheckout(withBilling(s))).toBe(false);
+    expect(blocksCheckout({ signedIn: false })).toBe(false);
+    expect(blocksCheckout({ signedIn: true, unavailable: 'unreadable' })).toBe(false);
+  });
+});
+
 describe('waiting for the payment', () => {
   const pending = { signedIn: true, status: 'pending' } as unknown as AccountStatus;
   const paid = { signedIn: true, status: 'active', plan: { id: 's', name: 'S' } } as unknown as AccountStatus;
@@ -143,6 +160,18 @@ describe('waiting for the payment', () => {
     expect(reads).toBeGreaterThan(WAIT_MAX_MS / WAIT_POLL_MS - 3);
     await vi.advanceTimersByTimeAsync(WAIT_POLL_MS * 10);
     expect(t.read.mock.calls.length).toBe(reads);
+    vi.useRealTimers();
+  });
+
+  it('stops and says so when the account is signed out or its session is gone', async () => {
+    const signedOut = { signedIn: false } as AccountStatus;
+    vi.useFakeTimers();
+    const read = vi.fn(async () => signedOut);
+    const onSignedOut = vi.fn();
+    watchForPlan({ read, funded: () => false, onFunded: vi.fn(), onGaveUp: vi.fn(), onSignedOut });
+    await vi.advanceTimersByTimeAsync(WAIT_POLL_MS * 5);
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
 

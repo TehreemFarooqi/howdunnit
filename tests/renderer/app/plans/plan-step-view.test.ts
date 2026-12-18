@@ -139,6 +139,14 @@ describe('choosing a plan', () => {
   });
 });
 
+describe('an account that already has a subscription', () => {
+  it('is offered Manage billing and no plan to choose', () => {
+    const m = html(React.createElement(PlanStepView, view({ subscribed: true })));
+    expect(buttons(m).map((b) => b.text)).toEqual(['Manage billing', 'Cancel']);
+    expect(strip(m)).toContain('already has a subscription');
+  });
+});
+
 describe('waiting for the payment', () => {
   it('says to finish paying in the browser, announces it, and offers Cancel only', () => {
     const m = html(React.createElement(PlanStepView, view({ phase: 'waiting' })));
