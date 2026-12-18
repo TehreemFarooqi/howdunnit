@@ -49,6 +49,23 @@ export function metersOf(s: Readable): Meter[] {
   ];
 }
 
+/** When the subscription renews or ends, as a line label and a date: an end date wins, and an account with neither has no line. */
+export function billingLineOf(
+  b: Extract<AccountStatus, { email: string }>['billing'],
+): { label: 'Renews on' | 'Ends on'; iso: string; date: string } | null {
+  if (!b) return null;
+  const label = b.endsAt ? 'Ends on' : 'Renews on';
+  const iso = b.endsAt ?? b.renewsAt;
+  if (!iso) return null;
+  const date = new Date(iso).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  return { label, iso, date };
+}
+
 /** The day the counts start again, in UTC, as the server states it. */
 export function resetOf(iso: string): { iso: string; label: string } {
   return { iso, label: new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }) };

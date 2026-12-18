@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { PlanMeters } from './PlanMeters';
+import { PlanStep } from '../plans/PlanStep';
+import { billingLineOf } from './plan-meters';
 import type { AccountStatus, ProviderInfo } from '../../../shared/types';
 import { autoUseNow } from '../setup/setup-steps';
 import { isAccountProviderId } from '../../../shared/providers';
@@ -76,6 +78,14 @@ export interface AccountPanelViewProps {
   layout?: 'settings' | 'plain';
   /** Leaves the account for own keys (the stopped account's way out); the button is drawn only when this is given. */
   onOwnKeys?: () => void;
+  /** Opens the plan step. Given, a pending account is offered Choose a plan. */
+  onChoosePlan?: () => void;
+  /** Opens the billing page. Given, an account with a subscription is offered Manage billing. */
+  onManageBilling?: () => void;
+  /** The plan step, drawn in the panel while it is open. */
+  planStep?: React.ReactNode;
+  choosePlanRef?: React.Ref<HTMLButtonElement>;
+  manageBillingRef?: React.Ref<HTMLButtonElement>;
   /** Leaves out the line that tells a signed-out person what signing in does, where the page already says it (the welcome page). */
   hideIntro?: boolean;
 }
@@ -302,6 +312,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
   }
 
   const state = accountState(status.status);
+  const billing = billingLineOf(status.billing);
   return frame(
     'Signed in.',
     <>
@@ -311,6 +322,11 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
       <p className="body-s hd-muted">{`Account: ${state.line}`}</p>
       {p.inUse && <p className="body-s hd-muted">Answers use this account.</p>}
       {status.status === 'active' ? <PlanMeters status={status} /> : null}
+      {status.status === 'active' && billing && (
+        <p className="body-s plan-billing" data-testid="plan-billing">
+          {billing.label} <time dateTime={billing.iso}>{billing.date}</time>
+        </p>
+      )}
       {field(
         <>
           <div className="row">
@@ -323,6 +339,24 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
                 {...busyProps(p.busy, p.onUse)}
               >
                 Use Howdunnit account for answers
+              </button>
+            )}
+            {status.status === 'pending' && p.onChoosePlan && (
+              <button
+                ref={p.choosePlanRef}
+                className={`hd-btn hd-btn--sm ${p.inUse ? 'hd-btn--primary' : 'hd-btn--secondary'}`}
+                {...busyProps(p.busy, p.onChoosePlan)}
+              >
+                Choose a plan
+              </button>
+            )}
+            {status.status === 'active' && status.billing && p.onManageBilling && (
+              <button
+                ref={p.manageBillingRef}
+                className="hd-btn hd-btn--secondary hd-btn--sm"
+                {...busyProps(p.busy, p.onManageBilling)}
+              >
+                Manage billing
               </button>
             )}
             <button
@@ -341,6 +375,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
         </>,
       )}
       <ErrorLine text={p.actionError} />
+      {p.planStep}
     </>,
   );
 }
@@ -398,6 +433,9 @@ export function AccountPanel({
   const signOutButton = useRef<HTMLButtonElement>(null);
   const signInButton = useRef<HTMLButtonElement>(null);
   const openAgainButton = useRef<HTMLButtonElement>(null);
+  const choosePlanButton = useRef<HTMLButtonElement>(null);
+  const manageBillingButton = useRef<HTMLButtonElement>(null);
+  const [planOpen, setPlanOpen] = useState(false);
   const label = signInLabel(startIntent);
   const [pendingFocus, setPendingFocus] = useState<FocusRequest | null>(null);
   const [settled, setSettled] = useState(0);
@@ -560,6 +598,13 @@ export function AccountPanel({
       }
     });
 
+  /** The plan step is over: paid for (the state is read again, so the panel shows the plan) or left. Focus goes to what stands in the opener's place. */
+  const closePlan = async (paid: boolean): Promise<void> => {
+    setPlanOpen(false);
+    if (paid) await refresh();
+    requestAnimationFrame(() => (choosePlanButton.current ?? manageBillingButton.current)?.focus());
+  };
+
   const closeConfirm = (): void => {
     setConfirm(CLOSED);
     if (afterConfirmClose('cancelled') === 'opener') useButton.current?.focus();
@@ -621,6 +666,17 @@ export function AccountPanel({
         useButtonRef={useButton}
         signOutRef={signOutButton}
         signInRef={signInButton}
+        {...(layout === 'plain'
+          ? {}
+          : {
+              onChoosePlan: () => setPlanOpen(true),
+              onManageBilling: () => void act(() => window.howdunnit.accountBilling()),
+              choosePlanRef: choosePlanButton,
+              manageBillingRef: manageBillingButton,
+              planStep: planOpen ? (
+                <PlanStep onFunded={() => void closePlan(true)} onCancel={() => void closePlan(false)} />
+              ) : null,
+            })}
       />
       {confirm.step !== 'closed' && (
         <HostedConfirm

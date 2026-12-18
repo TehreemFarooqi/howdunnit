@@ -1350,3 +1350,86 @@ div.app-key-banner__text {
 .plan-meters__reset {
   margin: 0;
 }
+
+/* The plan step: a dialog over a dimmed layer, like the prepare sheet. Three cards in a row that wraps, a Monthly / Yearly switch above them. */
+.plan-step {
+  width: min(880px, 100%);
+  max-height: calc(100vh - 2 * var(--space-5));
+  box-sizing: border-box;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  box-shadow: var(--shadow-film);
+}
+.plan-step__title {
+  margin: 0;
+}
+.plan-step__title:focus {
+  outline: none;
+}
+.plan-step__period {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.plan-step__choice[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.plan-step__cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-4);
+}
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--surface-raised);
+  border: var(--stroke-hairline) solid var(--hairline);
+  border-radius: var(--radius-m);
+}
+.plan-card__name,
+.plan-card__price {
+  margin: 0;
+}
+.plan-card__name {
+  font-family: var(--font-display);
+  font-size: 20px;
+}
+.plan-card__limits {
+  margin: 0;
+  padding-left: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+}
+.plan-card__choose {
+  align-self: flex-start;
+}
+.plan-step__waiting {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+.plan-step__error {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+}
+.plan-step__actions {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+/* Settings: the plan's renewal line and the buttons under the meters. */
+.plan-billing {
+  margin: 0;
+}

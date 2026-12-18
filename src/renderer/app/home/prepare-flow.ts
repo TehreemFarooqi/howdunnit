@@ -8,7 +8,9 @@ export type PrepareState =
   | { step: 'picking' }
   | { step: 'sheet'; projectId: string; disclosure: PrepareDisclosure; error: string | null }
   /** Carries the sheet's content so a failure can go back to it. */
-  | { step: 'submitting'; projectId: string; disclosure: PrepareDisclosure };
+  | { step: 'submitting'; projectId: string; disclosure: PrepareDisclosure }
+  /** The account has no plan yet: the plan step is open for the same project, and paying for one starts the prepare again by itself. */
+  | { step: 'plan'; projectId: string; disclosure: PrepareDisclosure };
 
 export type PrepareAction =
   | { type: 'pick' }
@@ -16,6 +18,8 @@ export type PrepareAction =
   | { type: 'opened'; projectId: string; disclosure: PrepareDisclosure }
   | { type: 'submit' }
   | { type: 'failed'; message: string }
+  | { type: 'needs-plan' }
+  | { type: 'plan-paid' }
   | { type: 'close' }
   | { type: 'done' };
 
@@ -36,8 +40,12 @@ export function prepareReducer(s: PrepareState, a: PrepareAction): PrepareState 
       return s.step === 'submitting'
         ? { step: 'sheet', projectId: s.projectId, disclosure: s.disclosure, error: a.message }
         : s;
+    case 'needs-plan':
+      return s.step === 'submitting' ? { step: 'plan', projectId: s.projectId, disclosure: s.disclosure } : s;
+    case 'plan-paid':
+      return s.step === 'plan' ? { step: 'submitting', projectId: s.projectId, disclosure: s.disclosure } : s;
     case 'close':
-      return s.step === 'sheet' || s.step === 'submitting' ? { step: 'idle' } : s;
+      return s.step === 'sheet' || s.step === 'submitting' || s.step === 'plan' ? { step: 'idle' } : s;
     case 'done':
       return s.step === 'submitting' ? { step: 'idle' } : s;
   }

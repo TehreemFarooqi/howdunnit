@@ -74,6 +74,37 @@ describe('prepareReducer', () => {
     expect(prepareReducer(sub, { type: 'opened', projectId: 'p2', disclosure: disc() })).toBe(sub);
   });
 
+  it('an account with no plan: submitting goes to the plan step for the same project, and paying goes back to submitting', () => {
+    const submitting = prepareReducer(sheetState(), { type: 'submit' });
+    const plan = prepareReducer(submitting, { type: 'needs-plan' });
+    expect(plan).toEqual({ step: 'plan', projectId: 'p1', disclosure: disc() });
+    expect(prepareReducer(plan, { type: 'plan-paid' })).toEqual({
+      step: 'submitting',
+      projectId: 'p1',
+      disclosure: disc(),
+    });
+  });
+
+  it('needs-plan and plan-paid mean nothing in any other step', () => {
+    for (const s of [idle, { step: 'picking' } as PrepareState, sheetState()]) {
+      expect(prepareReducer(s, { type: 'needs-plan' })).toBe(s);
+      expect(prepareReducer(s, { type: 'plan-paid' })).toBe(s);
+    }
+  });
+
+  it('closing the plan step goes to idle and writes nothing: the sheet is not shown again', () => {
+    const plan = prepareReducer(prepareReducer(sheetState(), { type: 'submit' }), { type: 'needs-plan' });
+    expect(prepareReducer(plan, { type: 'close' })).toEqual(idle);
+  });
+
+  it('a failed prepare after paying returns to the sheet with the message', () => {
+    const paid = prepareReducer(
+      prepareReducer(prepareReducer(sheetState(), { type: 'submit' }), { type: 'needs-plan' }),
+      { type: 'plan-paid' },
+    );
+    expect(prepareReducer(paid, { type: 'failed', message: 'x' })).toMatchObject({ step: 'sheet', error: 'x' });
+  });
+
   it('submit moves to submitting once; a second submit is ignored', () => {
     const first = prepareReducer(sheetState(), { type: 'submit' });
     expect(first.step).toBe('submitting');

@@ -7,6 +7,7 @@ import { ConnectError } from './ConnectError';
 import { EmptyHome } from './EmptyHome';
 import { afterSheetClose, focusViewHeading } from '../focus';
 import { PrepareSheet } from './PrepareSheet';
+import { PlanStep } from '../plans/PlanStep';
 import { buildRequest, prepareReducer } from './prepare-flow';
 import { ProjectCard } from './ProjectCard';
 import { MissingBanner } from './MissingBanner';
@@ -285,7 +286,7 @@ export function Home({
   const submitting = useRef(false);
   const wasOpen = useRef(false);
 
-  const sheetOpen = flow.step === 'sheet' || flow.step === 'submitting';
+  const sheetOpen = flow.step === 'sheet' || flow.step === 'submitting' || flow.step === 'plan';
   useEffect(() => {
     onSheetOpen?.(sheetOpen);
     return () => onSheetOpen?.(false);
@@ -357,21 +358,34 @@ export function Home({
     void openSheet(projectId);
   };
 
-  const submit = async (): Promise<void> => {
-    if (flow.step !== 'sheet' || submitting.current) return;
-    const req = buildRequest(flow);
-    if (!req) return;
+  /** The agreement, sent. An account with no plan yet reads nothing: the plan step opens instead, and asks again once a plan is paid for. */
+  const runPrepare = async (req: ReturnType<typeof buildRequest>): Promise<void> => {
     submitting.current = true;
-    dispatch({ type: 'submit' });
     try {
-      await window.howdunnit.projectPrepare(req);
-      dispatch({ type: 'done' });
+      const outcome = await window.howdunnit.projectPrepare(req);
+      dispatch(outcome.ok ? { type: 'done' } : { type: 'needs-plan' });
     } catch (err) {
       dispatch({ type: 'failed', message: cleanIpcError(err) });
     } finally {
       submitting.current = false;
       await refresh();
     }
+  };
+
+  const submit = async (): Promise<void> => {
+    if (flow.step !== 'sheet' || submitting.current) return;
+    const req = buildRequest(flow);
+    if (!req) return;
+    dispatch({ type: 'submit' });
+    await runPrepare(req);
+  };
+
+  /** The plan is paid for: the prepare the person asked for goes on by itself, with the agreement they gave on the sheet. */
+  const planPaid = (): void => {
+    if (flow.step !== 'plan' || submitting.current) return;
+    const req = buildRequest(flow);
+    dispatch({ type: 'plan-paid' });
+    void runPrepare(req);
   };
 
   // Signing in from Home lands on what was there before: focus goes to the first card's Start meeting, or to the empty home's heading.
@@ -402,6 +416,8 @@ export function Home({
         onPrepare={() => void submit()}
         onCancel={() => dispatch({ type: 'close' })}
       />
+    ) : flow.step === 'plan' ? (
+      <PlanStep onFunded={planPaid} onCancel={() => dispatch({ type: 'close' })} />
     ) : null;
   return (
     <HomeView
