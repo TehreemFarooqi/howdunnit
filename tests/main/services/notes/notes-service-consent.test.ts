@@ -56,6 +56,7 @@ describe('consent', () => {
       reportProblem: () => svc.reportProblem('p1', 'A sentence.'),
       clearProblem: () => svc.clearProblem('p1'),
       build: () => svc.build('p1'),
+      planRefusal: () => svc.planRefusal(),
       planGate: () => svc.planGate('p1', { connecting: true }),
       onIndexed: () => svc.onIndexed('p1', { autoStart: true }),
       forget: () => svc.forget('p1'),

@@ -12,6 +12,7 @@ import {
   SETTINGS_NOT_WRITTEN,
   SETTINGS_REWRITTEN,
   finishedMessage,
+  HISTORY_BUSY,
   planPagesMessage,
 } from './messages';
 import { clampConcurrency, writePages } from './page-pool';
@@ -190,7 +191,11 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
         return run.ended('error');
       }
     }
-    if (run.reading.busy) return run.result('history-busy');
+    if (run.reading.busy)
+      return run.result(
+        'history-busy',
+        run.pagesCut > 0 ? `${HISTORY_BUSY} ${planPagesMessage(run.pagesCut)}` : undefined,
+      );
     if (run.pagesCut > 0) return run.result('plan-pages', planPagesMessage(run.pagesCut));
     if (bc.stages.length === 0 && run.reading.decisions === null && run.reading.history === null)
       return run.result('nothing-to-do');

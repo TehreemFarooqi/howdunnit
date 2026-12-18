@@ -22,6 +22,7 @@ import {
 } from '../../../../src/main/services/notes/decision-mining';
 import type { RunAgentOptions, RunAgentResult } from '../../../../src/main/services/llm/ai-sdk';
 import { buildNotes, HISTORY_BUSY } from '../../../../src/main/services/notes/build/orchestrator';
+import { planPagesMessage } from '../../../../src/main/services/notes/build/messages';
 import type { BuildProgress, NotesBuildDeps } from '../../../../src/main/services/notes/build/types';
 import { buildDeps, newStore, seedMap, stagedAgent } from '../../../helpers/staged-agent';
 import { estimateCost } from '../../../../src/main/services/llm/prices';
@@ -479,6 +480,18 @@ describe('the two passes of a build', () => {
     expect(res.historyRemaining).toBe(1);
     expect(res.pages).toEqual({ written: 5, planned: 5 });
     expect(new NoteTree(store).node('system')?.status).toBe('ok');
+  });
+
+  it('pages cut for the plan and a busy history both reach the message, with the number of pages waiting', async () => {
+    addCommits(store, 1);
+    addSession(store, 's1', T);
+    const r = rig();
+    const res = await buildNotes(
+      deps(r, { run: busyFor(r, ['discussion']), pageRoom: async () => ({ newPages: 3, pageUpdates: 0 }) }),
+    );
+    expect(res.reason).toBe('history-busy');
+    expect(res.message).toContain(HISTORY_BUSY);
+    expect(res.message).toContain(planPagesMessage(2)); // five pages, room for three
   });
 
   it('a first pass the provider was too busy for ends the build with the same reason and does not start the second pass', async () => {

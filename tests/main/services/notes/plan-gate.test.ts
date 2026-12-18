@@ -69,3 +69,17 @@ describe('build() asks the gate', () => {
     t.close();
   });
 });
+
+describe('the refusal asked before anything is read', () => {
+  it('is the sentence of a pending or stopped account, and null otherwise', async () => {
+    const stopped = setup({ plan: async () => ({ kind: 'refused', reason: 'account_stopped' }) });
+    expect(await stopped.svc.planRefusal()).toBe(ACCOUNT_SENTENCES.account_stopped);
+    stopped.close();
+    const funded = setup({ plan: async () => room(0, 0) });
+    expect(await funded.svc.planRefusal()).toBeNull();
+    funded.close();
+    const none = setup();
+    expect(await none.svc.planRefusal()).toBeNull();
+    none.close();
+  });
+});

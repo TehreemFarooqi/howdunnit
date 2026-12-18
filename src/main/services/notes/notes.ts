@@ -201,6 +201,12 @@ export class NotesService {
     return this.withStore(id, (s) => readConsent(s)?.on === true) === true;
   }
 
+  /** A sentence for an account that is pending or stopped, or null. Needs no project, so a caller can ask it before reading anything. */
+  async planRefusal(): Promise<string | null> {
+    const check = (await this.deps.plan?.()) ?? { kind: 'none' as const };
+    return check.kind === 'refused' ? ACCOUNT_SENTENCES[check.reason] : null;
+  }
+
   /**
    * A sentence to show instead of starting work the plan has no room for, or null. Called before a build, before a prepare reads, and
    * before a catch-up builds. No plan check (own keys, signed out, unreadable account) never refuses: the server decides.

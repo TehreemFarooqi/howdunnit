@@ -144,6 +144,7 @@ function realCatchUp(): CatchUp {
     build: (id) => notes.build(id),
     clearProblem: (id) => notes.clearProblem(id),
     planGate: (id) => notes.planGate(id, { connecting: false }),
+    planRefusal: () => notes.planRefusal(),
   });
 }
 

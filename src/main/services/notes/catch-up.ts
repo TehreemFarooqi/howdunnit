@@ -21,6 +21,8 @@ export interface CatchUpDeps {
   clearProblem(id: string): void;
   /** A sentence that blocks the build because the account's plan has no room for it, or null. Absent outside the account provider. */
   planGate?(id: string): Promise<string | null>;
+  /** The sentence for an account that is pending or stopped, or null. Asked before the folder is read: such an account can do nothing. */
+  planRefusal?(): Promise<string | null>;
 }
 
 export type { CatchUpResult };
@@ -47,6 +49,8 @@ export class CatchUp {
     if (this.busy) throw new UserFacingError('Already catching up.');
     this.busy = true;
     try {
+      const refused = await this.deps.planRefusal?.();
+      if (refused) return { changedFiles: 0, stalePages: 0, started: false, off: false, blocked: refused };
       this.deps.clearProblem(id);
       try {
         await this.deps.index(id, onProgress);

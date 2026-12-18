@@ -236,4 +236,15 @@ describe('CatchUp and the plan', () => {
     expect(res).toMatchObject({ started: false, blocked: 'No room.' });
     expect(t.deps.build).not.toHaveBeenCalled();
   });
+
+  it('a plan that is pending or stopped is refused before the folder is read', async () => {
+    const t = setup(
+      { planRefusal: vi.fn(async () => 'Stopped.') },
+      { notes: notes({ notes: stale }), report: { changedFiles: 1, stalePages: 1, droppedPages: 0 }, building: false },
+    );
+    const res = await t.svc.run('p1', noop);
+    expect(res).toMatchObject({ started: false, blocked: 'Stopped.' });
+    expect(t.deps.index).not.toHaveBeenCalled();
+    expect(t.deps.build).not.toHaveBeenCalled();
+  });
 });
