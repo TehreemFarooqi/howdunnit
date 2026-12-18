@@ -28,7 +28,7 @@ export function priceLine(plan: PlanOffer, period: BillingPeriod, currency: stri
   return `${money(Math.round(price / 12), currency)} a month, billed ${money(price, currency)} a year`;
 }
 
-const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+const plural = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 /** A plan's limits as plain lines, in the order the account's meters list them. */
 export function limitLines(l: AccountLimits): string[] {

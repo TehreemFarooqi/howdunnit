@@ -46,6 +46,18 @@ describe('the limits of a plan, as plain lines', () => {
     ]);
   });
 
+  it('writes large numbers with a thousands separator', () => {
+    const lines = limitLines({
+      meetingMinutes: 1200,
+      typedQuestions: 4000,
+      newPages: 200,
+      pageUpdates: 1000,
+      projects: 12,
+    });
+    expect(lines).toContain('4,000 typed questions a month');
+    expect(lines).toContain('1,000 page updates a month');
+  });
+
   it('reads right for one of a thing and for part hours', () => {
     expect(limitLines({ meetingMinutes: 90, typedQuestions: 1, newPages: 1, pageUpdates: 1, projects: 1 })).toEqual([
       '1 h 30 min of meetings a month',

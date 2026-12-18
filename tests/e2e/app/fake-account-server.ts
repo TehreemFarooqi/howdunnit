@@ -48,10 +48,45 @@ export interface FakeAccountServer {
   ): void;
   /** While set, /v1/messages refuses with this code (a plan refusal, status 402). */
   setMessagesRefusal(code: string | null): void;
+  /** While on (the default), a checkout is paid for at once: the account becomes active on the plan checked out, with a subscription. */
+  setAutoPay(on: boolean): void;
+  /** The payment of the last checkout lands now. */
+  pay(): void;
+  /** While set, /app/checkout refuses with this code (and its status). */
+  setCheckoutRefusal(code: string | null): void;
   /** Requests for one path. */
   to(path: string): RecordedRequest[];
   close(): Promise<void>;
 }
+
+/** The plans the fake offers, with the prices of the pricing sheet in cents (a year is the whole year's amount). */
+export const FAKE_PLANS = [
+  {
+    id: 'starter',
+    name: 'Starter',
+    limits: { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 },
+    prices: { month: 2400, year: 22800 },
+  },
+  {
+    id: 'pro',
+    name: 'Pro',
+    limits: { meetingMinutes: 600, typedQuestions: 1500, newPages: 90, pageUpdates: 180, projects: 5 },
+    prices: { month: 5900, year: 58800 },
+  },
+  {
+    id: 'power',
+    name: 'Power',
+    limits: { meetingMinutes: 1200, typedQuestions: 4000, newPages: 200, pageUpdates: 400, projects: 12 },
+    prices: { month: 11900, year: 118800 },
+  },
+];
+const REFUSAL_STATUS: Record<string, number> = {
+  already_subscribed: 409,
+  account_stopped: 403,
+  rate_limited: 429,
+  request_not_allowed: 400,
+  payments_unavailable: 503,
+};
 
 const sha256url = (s: string): string => createHash('sha256').update(s).digest('base64url');
 
@@ -182,6 +217,17 @@ export async function startFakeAccountServer(
   let messagesRefusal: string | null = null;
   const limits = { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 };
   const used = { meetingMinutes: 0, typedQuestions: 0, newPages: 0, pageUpdates: 0 };
+  let autoPay = true;
+  let checkoutRefusal: string | null = null;
+  let lastCheckout: { plan: (typeof FAKE_PLANS)[number]; period: 'month' | 'year' } | null = null;
+  /** The plan and subscription of an account that paid. */
+  let paid: { plan: (typeof FAKE_PLANS)[number]; period: 'month' | 'year' } | null = null;
+  const pay = (): void => {
+    if (!lastCheckout) return;
+    paid = lastCheckout;
+    accountStatus = 'active';
+    Object.assign(limits, paid.plan.limits);
+  };
 
   const server: Server = createServer((req, res) => {
     void (async () => {
@@ -230,12 +276,45 @@ export async function startFakeAccountServer(
         send(res, 200, {
           email,
           status: accountStatus,
-          plan: funded ? { id: 'starter', name: 'Starter' } : null,
+          plan: funded ? { id: paid?.plan.id ?? 'starter', name: paid?.plan.name ?? 'Starter' } : null,
           limits: funded ? limits : null,
           used,
           resetsAt: '2027-01-01T00:00:00.000Z',
+          billing: paid
+            ? { period: paid.period, status: 'active', renewsAt: '2027-01-14T09:00:00.000Z', endsAt: null }
+            : null,
         });
         return;
+      }
+      if (req.method === 'GET' && url.pathname === '/app/plans') {
+        if (!authed) return send(res, 401, { type: 'error', error: { type: 'not_signed_in', message: 'no' } });
+        return send(res, 200, { currency: 'USD', plans: FAKE_PLANS });
+      }
+      if (req.method === 'POST' && url.pathname === '/app/checkout') {
+        if (!authed) return send(res, 401, { type: 'error', error: { type: 'not_signed_in', message: 'no' } });
+        if (checkoutRefusal !== null)
+          return send(res, REFUSAL_STATUS[checkoutRefusal] ?? 400, {
+            type: 'error',
+            error: { type: checkoutRefusal, message: 'refused' },
+          });
+        let b: Record<string, unknown> = {};
+        try {
+          b = JSON.parse(body) as Record<string, unknown>;
+        } catch {
+          // refused below
+        }
+        const plan = FAKE_PLANS.find((p) => p.id === b.plan);
+        const period = b.period === 'month' || b.period === 'year' ? b.period : null;
+        if (Object.keys(b).sort().join() !== 'period,plan' || !plan || !period)
+          return send(res, 400, { type: 'error', error: { type: 'request_not_allowed', message: 'no' } });
+        lastCheckout = { plan, period };
+        if (autoPay) pay();
+        return send(res, 200, { url: `https://checkout.creem.io/test/${randomUUID()}` });
+      }
+      if (req.method === 'POST' && url.pathname === '/app/billing') {
+        if (!authed) return send(res, 401, { type: 'error', error: { type: 'not_signed_in', message: 'no' } });
+        if (!paid) return send(res, 404, { type: 'error', error: { type: 'no_subscription', message: 'none' } });
+        return send(res, 200, { url: 'https://www.creem.io/portal/test' });
       }
       if (req.method === 'POST' && url.pathname === '/app/sign-out') {
         if (!authed) return send(res, 401, { error: 'unauthorized' });
@@ -308,6 +387,13 @@ export async function startFakeAccountServer(
     },
     setMessagesRefusal(code) {
       messagesRefusal = code;
+    },
+    setAutoPay(on) {
+      autoPay = on;
+    },
+    pay,
+    setCheckoutRefusal(code) {
+      checkoutRefusal = code;
     },
     setAccountStatus(status) {
       accountStatus = status;
