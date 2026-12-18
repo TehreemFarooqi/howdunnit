@@ -1,6 +1,6 @@
 import type { SttTurn } from '../../../shared/types';
 import type { FluxTurnEvent } from './flux';
-import { FluxClient, type WebSocketCtor } from './flux-client';
+import { FluxClient, type FluxAuth, type WebSocketCtor } from './flux-client';
 import type { SttHandlers, SttSession } from './provider';
 
 // EagerEndOfTurn is the service's early sign that a turn is ending; the meeting service may start work on it and cancels it on TurnResumed.
@@ -12,9 +12,14 @@ const KIND: Partial<Record<FluxTurnEvent, SttTurn['kind']>> = {
   EndOfTurn: 'end',
 };
 
-export async function openFluxSession(key: string, handlers: SttHandlers, Socket?: WebSocketCtor): Promise<SttSession> {
+export async function openFluxSession(
+  auth: string | FluxAuth,
+  handlers: SttHandlers,
+  Socket?: WebSocketCtor,
+  tag: string | null = null,
+): Promise<SttSession> {
   const client = new FluxClient(
-    key,
+    auth,
     {
       onMessage: (m) => {
         if (m.kind !== 'turn') return;
@@ -24,6 +29,8 @@ export async function openFluxSession(key: string, handlers: SttHandlers, Socket
       onClose: (reason) => handlers.onClose(reason),
     },
     Socket,
+    undefined,
+    tag,
   );
   await client.open();
   return { sendAudio: (frame) => client.sendAudio(frame), close: () => client.close() };

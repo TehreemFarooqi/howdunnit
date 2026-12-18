@@ -26,4 +26,8 @@ export const deepgramProvider: SttProvider = {
     if (!key) return Promise.reject(new Error('no-key'));
     return openFluxSession(key, handlers);
   },
+
+  openWithGrant(grant, handlers) {
+    return openFluxSession({ scheme: 'bearer', secret: grant.token }, handlers, undefined, grant.tag);
+  },
 };

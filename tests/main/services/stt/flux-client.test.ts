@@ -5,6 +5,7 @@ import {
   FluxClient,
   MAX_BUFFERED_BYTES,
   fluxUrl,
+  taggedFluxUrl,
   type FluxHandlers,
   type WebSocketCtor,
 } from '../../../../src/main/services/stt/flux-client';
@@ -259,5 +260,102 @@ describe('FluxClient after open', () => {
     client.close();
     ws.serverSays(turnMsg);
     expect(handlers.onMessage).not.toHaveBeenCalled();
+  });
+});
+
+const PASS = 'account-pass-'.padEnd(40, 'p');
+
+describe('a pass from the account server', () => {
+  it('travels as bearer in the subprotocol, never in the address, and the tag is added to the fixed address', async () => {
+    const c = new FluxClient(
+      { scheme: 'bearer', secret: PASS },
+      { onMessage: vi.fn(), onClose: vi.fn() },
+      Socket,
+      1000,
+      'abc_DEF-1',
+    );
+    const opened = c.open();
+    const ws = FakeWs.instances.at(-1)!;
+    ws.accept();
+    await opened;
+    expect(ws.protocols).toEqual(['bearer', PASS]);
+    expect(ws.url).not.toContain(PASS);
+    const url = new URL(ws.url);
+    expect(`${url.protocol}//${url.host}${url.pathname}`).toBe(`wss://${FLUX_HOST}/v2/listen`);
+    expect(url.searchParams.get('tag')).toBe('abc_DEF-1');
+    expect(url.searchParams.get('model')).toBe(new URL(fluxUrl()).searchParams.get('model'));
+  });
+
+  it('a permanent key still travels as token, with no tag', async () => {
+    const c = new FluxClient(KEY, { onMessage: vi.fn(), onClose: vi.fn() }, Socket, 1000);
+    const opened = c.open();
+    const ws = FakeWs.instances.at(-1)!;
+    ws.accept();
+    await opened;
+    expect(ws.protocols).toEqual(['token', KEY]);
+    expect(ws.url).toBe(fluxUrl());
+  });
+
+  it('the pass appears in no error, close reason, log line or dump, on a failed open or a socket error', async () => {
+    const logs = [
+      vi.spyOn(console, 'log'),
+      vi.spyOn(console, 'warn'),
+      vi.spyOn(console, 'error'),
+      vi.spyOn(console, 'info'),
+    ];
+    const onClose = vi.fn();
+    const failing = new FluxClient(
+      { scheme: 'bearer', secret: PASS },
+      { onMessage: vi.fn(), onClose },
+      Socket,
+      1000,
+      'tag1',
+    );
+    const failed = failing.open();
+    FakeWs.instances.at(-1)!.serverErrors();
+    const err = await failed.catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(String((err as Error).message) + String((err as Error).stack)).not.toContain(PASS);
+
+    const live = new FluxClient(
+      { scheme: 'bearer', secret: PASS },
+      { onMessage: vi.fn(), onClose },
+      Socket,
+      1000,
+      'tag1',
+    );
+    const opened = live.open();
+    const ws = FakeWs.instances.at(-1)!;
+    ws.accept();
+    await opened;
+    ws.serverErrors();
+    expect(onClose).toHaveBeenCalledWith('error');
+    expect(JSON.stringify(onClose.mock.calls)).not.toContain(PASS);
+    expect(inspect(live, { showHidden: true, depth: 5 })).not.toContain(PASS);
+    for (const l of logs) expect(JSON.stringify(l.mock.calls)).not.toContain(PASS);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('a tag that is not plain is left out', () => {
+  it.each(['', 'a b', 'x&model=other', 'x#y', 'é', 'a'.repeat(129)])('%j gives the fixed address', (tag) => {
+    expect(taggedFluxUrl(tag)).toBe(fluxUrl());
+  });
+  it('no tag gives the fixed address', () => {
+    expect(taggedFluxUrl(null)).toBe(fluxUrl());
+  });
+  it('a client given a tag that is not plain opens at the fixed address and the meeting goes on', async () => {
+    const c = new FluxClient(
+      { scheme: 'bearer', secret: PASS },
+      { onMessage: vi.fn(), onClose: vi.fn() },
+      Socket,
+      1000,
+      'x&model=other',
+    );
+    const opened = c.open();
+    const ws = FakeWs.instances.at(-1)!;
+    ws.accept();
+    await opened;
+    expect(ws.url).toBe(fluxUrl());
   });
 });

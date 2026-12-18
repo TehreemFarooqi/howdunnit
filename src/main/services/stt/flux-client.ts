@@ -4,8 +4,8 @@ import { FLUX_HOST } from './hosts';
 export { FLUX_HOST };
 
 // The Deepgram Flux socket. The address is fixed here: the host and the model are not settings, so no setting and no
-// renderer can send audio (or the key) anywhere else. The key travels in the Sec-WebSocket-Protocol header
-// (`token, <key>`), never in the URL. Nothing here logs, and no error carries the key, the address or the cause.
+// renderer can send audio (or the key) anywhere else. The key or pass travels in the Sec-WebSocket-Protocol header
+// (`token, <key>` or `bearer, <pass>`), never in the URL. Nothing here logs, and no error carries the key, the pass, the address or the cause.
 
 export const FLUX_MODEL = 'flux-general-en';
 export const FLUX_SAMPLE_RATE = 16_000;
@@ -29,6 +29,21 @@ export function fluxUrl(): string {
   return `wss://${FLUX_HOST}/v2/listen?${q.toString()}`;
 }
 
+/** How the socket proves itself: a permanent key the user set (`token`), or a short-lived pass from the account server (`bearer`). */
+export interface FluxAuth {
+  scheme: 'token' | 'bearer';
+  secret: string;
+}
+
+/** The account's tag: plain characters only, so it can never change anything else in the address. */
+export const FLUX_TAG = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** The fixed address, with the account's tag when it is plain. Anything else about the address stays fixed (`fluxUrl` takes no argument). */
+export function taggedFluxUrl(tag: string | null): string {
+  const base = fluxUrl();
+  return tag !== null && FLUX_TAG.test(tag) ? `${base}&tag=${tag}` : base;
+}
+
 export interface WebSocketLike {
   binaryType: string;
   readyState: number;
@@ -49,7 +64,7 @@ export interface FluxHandlers {
 }
 
 export class FluxClient {
-  readonly #key: string; // an ECMAScript private field: it does not show in JSON.stringify or util.inspect
+  readonly #auth: FluxAuth; // an ECMAScript private field: it does not show in JSON.stringify or util.inspect
   readonly #Socket: WebSocketCtor;
   #ws: WebSocketLike | null = null;
   private ended = false;
@@ -57,12 +72,13 @@ export class FluxClient {
   private abortOpen: (() => void) | null = null;
 
   constructor(
-    key: string,
+    auth: string | FluxAuth,
     private readonly handlers: FluxHandlers,
     Socket: WebSocketCtor = globalThis.WebSocket as unknown as WebSocketCtor,
     private readonly openTimeoutMs: number = OPEN_TIMEOUT_MS,
+    private readonly tag: string | null = null,
   ) {
-    this.#key = key;
+    this.#auth = typeof auth === 'string' ? { scheme: 'token', secret: auth } : auth;
     this.#Socket = Socket;
   }
 
@@ -87,9 +103,9 @@ export class FluxClient {
       this.abortOpen = fail;
       let ws: WebSocketLike;
       try {
-        // undici publishes request headers (including Sec-WebSocket-Protocol with the key) on the diagnostics_channel
+        // undici publishes request headers (including Sec-WebSocket-Protocol with the key or pass) on the diagnostics_channel
         // 'undici:client:sendHeaders': never subscribe to it in main without redaction.
-        ws = new this.#Socket(fluxUrl(), ['token', this.#key]);
+        ws = new this.#Socket(taggedFluxUrl(this.tag), [this.#auth.scheme, this.#auth.secret]);
       } catch {
         fail();
         return;
