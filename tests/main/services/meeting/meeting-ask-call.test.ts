@@ -122,6 +122,16 @@ describe('the Answer key uses the question written out', () => {
     expect(d.stream.mock.calls[0][1]).toMatchObject({ question: 'We talked about retries For which one?' });
   });
 
+  it('tells the answer stream the question the card shows, so a rating carries that and not the turns before it', async () => {
+    const { meetingAsk } = await load();
+    const fallback = base({ writeOutAsk: vi.fn(async () => null) });
+    await meetingAsk(wc() as never, 1, fallback as never);
+    expect(fallback.stream.mock.calls[0][1]).toMatchObject({ shown: 'For which one?' });
+    const written = base();
+    await meetingAsk(wc() as never, 1, written as never);
+    expect(written.stream.mock.calls[0][1]).toMatchObject({ shown: 'Which retry limit does the worker use?' });
+  });
+
   it('does not answer when the meeting ended while the question was being written out', async () => {
     const { meetingAsk } = await load();
     const state = { now: 'listening' as 'listening' | 'idle' };

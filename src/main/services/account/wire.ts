@@ -1,6 +1,7 @@
 import { AccountService } from './account-service';
 import { accountHost } from '../config/account-host';
 import { clearAccountToken, readAccountToken, writeAccountToken } from './account-token';
+import { answerLog } from '../feedback/answer-log';
 import { onAccountSessionRefused } from '../llm/account-refusal-watch';
 import { findHandBackArg, registerAccountProtocol } from './protocol';
 
@@ -30,8 +31,15 @@ export function wireAccount(d: WireAccountDeps): AccountService | null {
     now: d.now,
     host: accountHost,
     readToken: () => readAccountToken(accountHost()),
-    writeToken: (t) => writeAccountToken(accountHost(), t),
-    clearToken: clearAccountToken,
+    // A session that ends or changes takes the answers kept for rating with it: an old answer is never rated under another account.
+    writeToken: async (t) => {
+      answerLog.clear();
+      await writeAccountToken(accountHost(), t);
+    },
+    clearToken: async () => {
+      answerLog.clear();
+      await clearAccountToken();
+    },
     meetingActive: d.meetingActive,
     onChange: d.onChange,
   });

@@ -102,6 +102,7 @@ describe('meetingAsk', () => {
     expect(o).toEqual({
       projectId: 'abc123',
       question: 'we need the queue where is claimJobs',
+      shown: 'where is claimJobs',
       heard: ['we need the queue', 'where is claimJobs'],
       requestId: 41,
     });
@@ -130,6 +131,7 @@ describe('meetingAsk', () => {
     expect(o).toEqual({
       projectId: 'abc123',
       question: 'how does claimJobs retry',
+      shown: 'how does claimJobs retry',
       heard: ['we need the queue', 'how does claimJobs retry'],
       written: true,
       requestId: 51,

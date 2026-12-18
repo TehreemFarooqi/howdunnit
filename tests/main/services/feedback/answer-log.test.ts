@@ -32,4 +32,12 @@ describe('the answer log', () => {
   it('does not know an id it never issued', () => {
     expect(createAnswerLog().get('00000000-0000-4000-8000-000000000000')).toBeUndefined();
   });
+
+  it('forgets everything when cleared', () => {
+    const log = createAnswerLog();
+    const id = log.record(entry(1));
+    log.clear();
+    expect(log.get(id)).toBeUndefined();
+    expect(log.size()).toBe(0);
+  });
 });

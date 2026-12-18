@@ -2,7 +2,7 @@ import type { AnswerDone, AskOutcome } from '../../../shared/types';
 import { IPC } from '../../../shared/ipc-contract';
 import { cancelAnswer } from './answer-runner';
 import { askQuestion } from './ask';
-import { recordAnswer } from '../feedback/record';
+import { startRecording } from '../feedback/record';
 import { askTracker, type AskTarget, type AskTracker } from './ask-tracker';
 
 export const ASK_FAILED = 'Something went wrong answering this question.';
@@ -19,6 +19,8 @@ export async function streamAsk(
   o: {
     projectId: string;
     question: string;
+    /** The question as the window shows it, when that differs from the lookup text (a meeting answer that fell back on the turn as heard). */
+    shown?: string;
     heard?: string[];
     written?: boolean;
     workingContext?: string[];
@@ -28,18 +30,19 @@ export async function streamAsk(
     tracker: AskTracker;
     ask: typeof askQuestion;
     cancel?: () => void;
-    /** Keeps a finished answer so it can be rated and returns its id, or null (Store build with the account only). */
-    feedback?: (question: string, done: AnswerDone) => string | null;
+    /** Called as the answer starts with the question the card shows; returns what keeps the finished answer so it can be rated (Store build with the account only). */
+    feedback?: (question: string) => (done: AnswerDone) => string | null;
   } = {
     tracker: askTracker,
     ask: askQuestion,
   },
 ): Promise<AskOutcome> {
-  const { requestId, ...question } = o;
+  const { requestId, shown, ...question } = o;
   const token = deps.tracker.begin(wc, IPC.evAnswerError, (message) => ({ requestId, message }), requestId);
   const send = (channel: string, payload: Record<string, unknown>): void => {
     if (deps.tracker.isCurrent(token) && !wc.isDestroyed()) wc.send(channel, { requestId, ...payload });
   };
+  const keep = (deps.feedback ?? startRecording)(shown ?? question.question);
   let outcome: AskOutcome | null = null;
   let stillCurrent: boolean;
   // A closed window can never show the answer, so stop spending on it (React cleanup does not run on unload).
@@ -54,7 +57,7 @@ export async function streamAsk(
         delta: (text) => send(IPC.evAnswerDelta, { text }),
         reference: (reference) => send(IPC.evAnswerReference, { reference }),
         done: (answer) => {
-          const feedbackId = (deps.feedback ?? recordAnswer)(question.question, answer);
+          const feedbackId = keep(answer);
           const done = feedbackId ? { ...answer, feedbackId } : answer;
           outcome ??= { kind: 'done', done };
           send(IPC.evAnswerDone, { done });

@@ -18,6 +18,8 @@ export interface AnswerLog {
   record(entry: Omit<LoggedAnswer, 'id'>): string;
   get(id: string): LoggedAnswer | undefined;
   size(): number;
+  /** Forgets every answer: after the account signs out or changes, nothing kept can be rated. */
+  clear(): void;
 }
 
 /**
@@ -35,6 +37,7 @@ export function createAnswerLog(limit: number = ANSWER_LOG_SIZE): AnswerLog {
     },
     get: (id) => entries.get(id),
     size: () => entries.size,
+    clear: () => entries.clear(),
   };
 }
 

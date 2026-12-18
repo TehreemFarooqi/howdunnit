@@ -176,6 +176,7 @@ export async function meetingAsk(
       {
         projectId,
         question: lookup,
+        shown,
         heard: heard.heard,
         ...(isWritten ? { written: true } : {}),
         requestId,

@@ -1,4 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
+import { answerLog } from '../../../../src/main/services/feedback/answer-log';
+
+vi.mock('electron', () => ({ app: { isPackaged: true, getPath: () => '' }, safeStorage: {} }));
+vi.mock('../../../../src/main/services/account/account-token', () => ({
+  readAccountToken: () => 'tok',
+  writeAccountToken: vi.fn(async () => undefined),
+  clearAccountToken: vi.fn(async () => undefined),
+}));
 import { wireAccount } from '../../../../src/main/services/account/wire';
 import { AccountService } from '../../../../src/main/services/account/account-service';
 
@@ -34,5 +42,12 @@ describe('wireAccount', () => {
     const t = deps(true);
     expect(wireAccount(t.d)).toBeInstanceOf(AccountService);
     expect(t.app.setAsDefaultProtocolClient).toHaveBeenCalledWith('howdunnit');
+  });
+
+  it('signing out forgets the answers kept for rating, so an old answer is never rated under another account', async () => {
+    const service = wireAccount(deps(true).d)!;
+    const id = answerLog.record({ question: 'q', answer: 'a', notFound: false, model: 'm', answeredAt: 1 });
+    await service.signOut();
+    expect(answerLog.get(id)).toBeUndefined();
   });
 });
