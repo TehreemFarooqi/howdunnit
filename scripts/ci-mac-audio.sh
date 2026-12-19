@@ -31,6 +31,8 @@ SwitchAudioSource -t input -s 'BlackHole 16ch'
 test "$(SwitchAudioSource -c -t output)" = 'BlackHole 2ch'
 test "$(SwitchAudioSource -c -t input)" = 'BlackHole 16ch'
 
+# The electron package fetches its binary on first use (install scripts are off), so fetch it before granting it.
+node -e "require('electron')" >/dev/null
 electron_app="$PWD/node_modules/electron/dist/Electron.app"
 electron_id=$(defaults read "$electron_app/Contents/Info" CFBundleIdentifier)
 runner_agent=$(ps -axo comm= | grep -m1 'hosted-compute-agent' || true)
