@@ -68,13 +68,35 @@ const windowsArm64Vectors = [
   'e2ca89586e99881619718e0d3f1adc82f894d22401c2365eca5ba60cc7325de2',
   '80135137decc43e85d8eab52ddf49864ac94c964b993e31a1aff931300e9fa9c',
 ];
+const macArm64Vectors = [
+  '0da5aa34629a57894c1341b9450424dcb71bf353372f07a6c43cfa6356518d33',
+  'b61feb2120e3b6d60c7b69853e1f080a8f57a9c7b62ac6e5e8d52b38d97d5783',
+  '2a8c9c5f380ea9bd11dfba2d3a43caa1aac3dbbcc4e37e20d7940fbfeea8a2cb',
+  '8081feec445f6aec934779b7f7b75c27d78336436f2f1217576d7ed341835372',
+  '31741702e2af397c3f122b92361d5ebc7fa5a51866be822518c488c5bfd5d628',
+  '02196510cecf7e22542251e23f4e0dc59012264959cd0a039f2763a4f77f7165',
+  '0d6e8bbc8c3cd9862931ce7c786300337deaf296fd88f014ea1fb397a048c0c2',
+  '8b25835187ee3ffdacb72943a1fb95219c8de258f2316e440cbe7a9a60d471ba',
+  '501fb65f7722fc7b893c11e9720995612521c45ed13d285c96c9e422a2e4a340',
+  '7d89b5d0e294640e621ecd1cc20da835995300032054b8d6f43491c5224e07dc',
+  '2433293eb16702ac7282c04e5383a6fa4cfa41f305ab66ec7ff50c9696070898',
+  '6b68f3c0ada8986c453618f87a03a4ad5f109d81919b1156d4ec2993e5dc6fd2',
+  'a8aa62558e78036667da7788d155d033245f25bd0cbe5b3eefc2d3282fbff41f',
+  'd57ad4f26108431a6740ab96ac3f6e86f0eefe819cba7fe3dd988925097a0e22',
+  '06c4627053c20d73a44243f6c35798853a5dc8437b9e8212a16cd53fa308c959',
+  '39c200951e0ba8580050dffb3119066471b7cac4547726b6a69aecccb08561c6',
+  'fff722d3be33e2f462dd9911725439b7dcc1ee29d5c3baa21c17e1324af5eef3',
+  'e9ac1a1944471efacbb941e8af3f9e2fc16aecdb50cfb56bfca7c58589615f16',
+  'a4d7bc3e0a494933de36f5fac46e60cc0de72d4baf8c08d2c05449a283268abc',
+  'd47f765b560ea70173236776e93e24d7f7a748b19bfa0400d3614e31b1797818',
+];
 // One saved list per platform and architecture. Linux x64 matches the Windows x64 list; Windows arm64 differs.
 // An empty list is a placeholder: the test fails and prints the hashes this platform computed, to copy from a CI log.
 const savedVectorsByPlatform: Record<string, string[]> = {
   'win32-x64': windowsX64Vectors,
   'linux-x64': windowsX64Vectors,
   'win32-arm64': windowsArm64Vectors,
-  'darwin-arm64': [],
+  'darwin-arm64': macArm64Vectors,
   'linux-arm64': [],
 };
 const platformKey = `${process.platform}-${process.arch}`;

@@ -187,6 +187,9 @@ jobs:
           eval "$(echo 'keyring' | gnome-keyring-daemon --replace --unlock --components=secrets --daemonize)"
           export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-GNOME}"
           export DESKTOP_SESSION="${DESKTOP_SESSION:-gnome}"
+          # pipewire-pulse checks for this folder and then creates it; the pactl poll below also creates it, and a poll
+          # that lands between the two makes pipewire-pulse exit with "File exists". Made here first, it is never raced.
+          mkdir -m 700 "$XDG_RUNTIME_DIR/pulse"
           pipewire >/tmp/pipewire.log 2>&1 &
           pw_pid=$!
           wireplumber >/tmp/wireplumber.log 2>&1 &
@@ -258,7 +261,39 @@ jobs:
       - run: npm ci
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
+      - name: Unit tests
+        run: |
+          report="${RUNNER_TEMP}/vitest-report.json"
+          rm -f "$report"
+          set +e
+          xvfb-run -a npx vitest run --reporter=default --reporter=json --outputFile="$report"
+          rc=$?
+          set -e
+          node scripts/check-known-failures.mjs --report "$report" --list tests/known-failures/linux.json --vitest-exit "$rc"
       - run: npm run build
+      - run: xvfb-run -a npm run test:built
+      - name: Install a session keyring and a window manager
+        run: sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11 libsecret-1-0 openbox
+      - name: End to end
+        run: |
+          report="${RUNNER_TEMP}/playwright-report.json"
+          rm -f "$report"
+          export XDG_RUNTIME_DIR="/tmp/howdunnit-runtime-$(id -u)"
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          unset DBUS_SESSION_BUS_ADDRESS
+          unset DBUS_SESSION_BUS_PID
+          eval "$(dbus-launch --sh-syntax)"
+          eval "$(echo 'keyring' | gnome-keyring-daemon --replace --unlock --components=secrets --daemonize)"
+          export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-GNOME}"
+          export DESKTOP_SESSION="${DESKTOP_SESSION:-gnome}"
+          set +e
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$report" xvfb-run -a sh -c 'openbox --sm-disable & exec npm run test:e2e -- --reporter=list,json'
+          set -e
+          node scripts/check-known-failures.mjs --report "$report" --list tests/known-failures/linux-e2e.json
+        env:
+          HOWDUNNIT_REQUIRE_KEYSTORE: '1'
+          HOWDUNNIT_PASSWORD_STORE: gnome-libsecret
       - name: Install packaging tools
         run: sudo apt-get update && sudo apt-get install -y libfuse2 gnome-keyring dbus-x11 libsecret-1-0
       - name: Pack arm64 AppImage and deb
