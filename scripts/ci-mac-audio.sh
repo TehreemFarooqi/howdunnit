@@ -16,7 +16,7 @@ if [ "${GITHUB_ACTIONS:-}" != "true" ]; then
 fi
 
 brew install --cask blackhole-2ch blackhole-16ch
-brew install switchaudio-osx sox
+brew install switchaudio-osx
 # A new audio driver is loaded when Core Audio restarts.
 sudo killall coreaudiod || true
 for _ in $(seq 1 40); do

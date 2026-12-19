@@ -77,9 +77,41 @@ function writeSpeech(base: string): string {
   return file;
 }
 
+/**
+ * Apple's own player, run by `osascript`: plays a file into the one output device whose Core Audio UID it is given, and fails
+ * rather than play anywhere else. Not `sox`: its Core Audio output (14.4.2, and sox_ng) starts the device while holding the
+ * lock its playback callback takes, so now and then the two wait on each other for good and nothing plays.
+ */
+const PLAY_INTO_DEVICE = `ObjC.import('AVFoundation');
+function run(argv) {
+  const player = $.AVAudioPlayer.alloc.initWithContentsOfURLError($.NSURL.fileURLWithPath(argv[0]), null);
+  if (player.isNil()) throw new Error('cannot open ' + argv[0]);
+  player.setCurrentDevice(argv[1]);
+  if (ObjC.unwrap(player.currentDevice) !== argv[1]) throw new Error('cannot play into ' + argv[1]);
+  if (!player.play) throw new Error('playback did not start');
+  delay(player.duration + 0.3);
+}`;
+
+/** The Core Audio UID of the macOS output device with this name, as SwitchAudioSource (installed by CI) lists it. */
+function macOutputUid(name: string): string {
+  const listed = execFileSync('SwitchAudioSource', ['-a', '-t', 'output', '-f', 'json'], { encoding: 'utf8' });
+  const devices = listed
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line) as { name?: string; uid?: string });
+  const uid = devices.find((d) => d.name === name)?.uid;
+  if (!uid) throw new Error(`no output device named ${name}`);
+  return uid;
+}
+
 /** Plays the speech three times into the virtual microphone only, not into the output the PC audio capture hears. */
-function speakIntoMic(file: string): ChildProcess {
-  const once = mac ? `sox "${file}" -t coreaudio "${micDevice}"` : `paplay --device="${micDevice}" "${file}"`;
+function speakIntoMic(base: string, file: string): ChildProcess {
+  let once = `paplay --device="${micDevice}" "${file}"`;
+  if (mac) {
+    const player = join(base, 'play-into-device.js');
+    writeFileSync(player, PLAY_INTO_DEVICE);
+    once = `osascript -l JavaScript "${player}" "${file}" "${macOutputUid(micDevice)}"`;
+  }
   return spawn('sh', ['-c', `${once} && ${once} && ${once}`], { stdio: 'ignore' });
 }
 
@@ -234,7 +266,7 @@ test.describe('real loopback (needs a sound device)', () => {
       const overlay = await agreeAndListen(app, main);
       await expect(overlay.getByTestId('mic-control')).toHaveAttribute('data-state', 'on');
 
-      const play = speakIntoMic(writeSpeech(base));
+      const play = speakIntoMic(base, writeSpeech(base));
       try {
         await expect(overlay.locator('[data-testid="turn"][data-speaker="you"]').first()).toContainText(
           FAKE_STT_MIC_SCRIPT[0]!,
