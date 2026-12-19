@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, win32 } from 'node:path';
 import type * as NodePath from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -20,7 +20,7 @@ import type { Decision } from '../../../../src/main/brain/model/decision';
 import { buildEvidence } from '../../../../src/main/brain/retrieve/evidence';
 import { retrieve } from '../../../../src/main/brain/retrieve/retrieve';
 import { settingsPatchSchema } from '../../../../src/shared/settings-schema';
-import { writeCursorHome } from '../../../helpers/cursor-db';
+import { posixFolderUri, writeCursorHome } from '../../../helpers/cursor-db';
 import { fakeGit } from '../../../helpers/fake-git';
 import { tempDir } from '../../../helpers/temp';
 
@@ -77,6 +77,29 @@ function home(): Home {
     claude: join(scratch, 'claude'),
     db: join(scratch, 'i.db'),
   };
+}
+
+/**
+ * A project folder that really exists at the path the host gives it, with no faked drive path:
+ * `C:\\...` on Windows, `/tmp/...` or `/var/...` elsewhere. Cursor records the real path of the folder it opened.
+ */
+function realHome(): Home {
+  const scratch = realpathSync(tempDir('c1-real-'));
+  const project = join(scratch, 'projectA');
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, 'src.ts'), 'export const name = "project-A";\n');
+  return {
+    scratch,
+    project,
+    user: join(scratch, 'cursor'),
+    claude: join(scratch, 'claude'),
+    db: join(scratch, 'i.db'),
+  };
+}
+
+/** The URI Cursor records for a folder on this host: a drive URI on Windows, `file:///home/...` elsewhere. */
+function hostFolderUri(folder: string): string {
+  return process.platform === 'win32' ? folderUri(folder) : posixFolderUri(folder);
 }
 
 function folderUri(folder: string): string {
@@ -693,20 +716,49 @@ describe('Cursor history on by default', () => {
     expect(textsOf(h.db).join('\n')).toContain('old folder');
   });
 
-  it.skipIf(process.platform !== 'win32')('excludes a Cursor chat recorded in a nested git repository', async () => {
-    const h = home();
+  it('excludes a Cursor chat recorded in a nested git repository', async () => {
+    const h = realHome();
     const nested = join(h.project, 'vendor');
     mkdirSync(join(nested, '.git'), { recursive: true });
     writeCursorHome(h.user, {
       headers: [{ composerId: 'chat-nested', workspaceId: 'w', lastUpdatedAt: 10 }],
       data: [composer('chat-nested', [{ bubbleId: 'u1', type: 1 }])],
       extraKv: [bubble('chat-nested', 'u1', 'nested repo text', T1)],
-      workspaces: [{ id: 'w', json: { folder: folderUri(nested) } }],
+      workspaces: [{ id: 'w', json: { folder: hostFolderUri(nested) } }],
     });
     const cov = await sync(h);
     expect(cov.sessions.included).toBe(0);
     expect(infoOf(h.db, 'chat-nested')?.info.reason).toBe('nested-repo');
     expect(textsOf(h.db).join('\n')).not.toContain('nested repo text');
+  });
+
+  it('includes a chat recorded for the real project folder and leaves out one for another folder', async () => {
+    const h = realHome();
+    const other = join(h.scratch, 'elsewhere');
+    mkdirSync(other, { recursive: true });
+    writeCursorHome(h.user, {
+      headers: [
+        { composerId: 'chat-here', workspaceId: 'w1', lastUpdatedAt: 10 },
+        { composerId: 'chat-away', workspaceId: 'w2', lastUpdatedAt: 10 },
+      ],
+      data: [
+        composer('chat-here', [{ bubbleId: 'u1', type: 1 }], undefined, 'w1'),
+        composer('chat-away', [{ bubbleId: 'u1', type: 1 }], undefined, 'w2'),
+      ],
+      extraKv: [
+        bubble('chat-here', 'u1', 'text from this project', T1),
+        bubble('chat-away', 'u1', 'text from another folder', T1),
+      ],
+      workspaces: [
+        { id: 'w1', json: { folder: hostFolderUri(h.project) } },
+        { id: 'w2', json: { folder: hostFolderUri(other) } },
+      ],
+    });
+    const cov = await sync(h);
+    expect(cov.sessions.included).toBe(1);
+    const texts = textsOf(h.db).join('\n');
+    expect(texts).toContain('text from this project');
+    expect(texts).not.toContain('text from another folder');
   });
 
   it('keeps a Cursor chat from a retired worktree and does not read its new text', async () => {

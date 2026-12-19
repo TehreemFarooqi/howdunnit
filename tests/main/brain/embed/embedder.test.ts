@@ -68,14 +68,17 @@ const windowsArm64Vectors = [
   'e2ca89586e99881619718e0d3f1adc82f894d22401c2365eca5ba60cc7325de2',
   '80135137decc43e85d8eab52ddf49864ac94c964b993e31a1aff931300e9fa9c',
 ];
-// No saved list on macOS or linux/arm64: those vectors were not recorded, and they can differ the way Windows arm64 does.
-// The determinism tests above still run there. This skip is only the hash comparison.
-const savedVectors =
-  process.platform === 'win32' && process.arch === 'arm64'
-    ? windowsArm64Vectors
-    : process.arch === 'x64' && (process.platform === 'win32' || process.platform === 'linux')
-      ? windowsX64Vectors
-      : null;
+// One saved list per platform and architecture. Linux x64 matches the Windows x64 list; Windows arm64 differs.
+// An empty list is a placeholder: the test fails and prints the hashes this platform computed, to copy from a CI log.
+const savedVectorsByPlatform: Record<string, string[]> = {
+  'win32-x64': windowsX64Vectors,
+  'linux-x64': windowsX64Vectors,
+  'win32-arm64': windowsArm64Vectors,
+  'darwin-arm64': [],
+  'linux-arm64': [],
+};
+const platformKey = `${process.platform}-${process.arch}`;
+const savedVectors: string[] | undefined = savedVectorsByPlatform[platformKey];
 const sha256 = (file: string): string =>
   createHash('sha256')
     .update(readFileSync(join(modelDir, file)))
@@ -239,15 +242,17 @@ describe('embedder', () => {
     }
   }, 60_000);
 
-  it.skipIf(savedVectors === null)(
-    'matches the saved v0.3.0 vectors for the twenty fixed passages',
-    async () => {
-      const hashes = [];
-      for (const passage of fixedPassages) hashes.push(vectorSha(await embedder.embed(passage, 'passage')));
-      expect(hashes).toEqual(savedVectors);
-    },
-    30_000,
-  );
+  it('matches the saved v0.3.0 vectors for the twenty fixed passages', async () => {
+    const hashes = [];
+    for (const passage of fixedPassages) hashes.push(vectorSha(await embedder.embed(passage, 'passage')));
+    if (!savedVectors || savedVectors.length === 0) {
+      const lines = hashes.map((h) => `  '${h}',`).join('\n');
+      expect.fail(
+        `No saved vectors for ${platformKey}. Computed on this platform; save them as its list:\n[\n${lines}\n]`,
+      );
+    }
+    expect(hashes).toEqual(savedVectors);
+  }, 30_000);
 
   it('rejects when the model folder does not exist', async () => {
     await expect(loadEmbedder(join(modelDir, 'no-such-folder'))).rejects.toThrow();

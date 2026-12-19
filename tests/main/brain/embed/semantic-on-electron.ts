@@ -39,10 +39,13 @@ app
       const next = await embedder.embed(text, 'passage');
       if (next.length !== first.length || next.some((value, index) => value !== first[index])) identical = false;
     }
+    // Linux only: whether a seccomp filter is active in the process.
     const seccomp =
-      readFileSync('/proc/self/status', 'utf8')
-        .split('\n')
-        .find((line) => line.startsWith('Seccomp:')) ?? 'Seccomp: 0';
+      process.platform === 'linux'
+        ? (readFileSync('/proc/self/status', 'utf8')
+            .split('\n')
+            .find((line) => line.startsWith('Seccomp:')) ?? 'Seccomp: 0')
+        : 'Seccomp: n/a';
     console.log(first.length === 384 ? 'semantic-search:on' : 'semantic-search:off');
     console.log(seccomp);
     console.log(identical ? 'repeats-identical:yes' : 'repeats-identical:no');

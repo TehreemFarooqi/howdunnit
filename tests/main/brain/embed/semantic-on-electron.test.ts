@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ROOT, fromRoot } from '../../../helpers/paths';
@@ -11,7 +12,10 @@ function electronOutput(cwd: string): string {
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   env.HOWDUNNIT_MODEL_DIR = join(ROOT, 'resources', 'models', 'snowflake-arctic-embed-s');
-  const result = spawnSync('xvfb-run', ['-a', electronPath, '--no-sandbox', '--disable-gpu', script], {
+  // Linux CI has no display and runs as a user without the sandbox helper; Windows and macOS need neither.
+  const linux = process.platform === 'linux';
+  const args = linux ? ['-a', electronPath, '--no-sandbox', '--disable-gpu', script] : [script];
+  const result = spawnSync(linux ? 'xvfb-run' : electronPath, args, {
     cwd,
     env,
     encoding: 'utf8',
@@ -27,19 +31,11 @@ function expectEmbedderLoaded(output: string): void {
 }
 
 describe('semantic search under Electron', () => {
-  it.skipIf(process.platform !== 'linux' || process.arch !== 'x64')(
-    'loads the embedder so semantic search is on',
-    () => {
-      expectEmbedderLoaded(electronOutput(ROOT));
-    },
-    90_000,
-  );
+  it('loads the embedder so semantic search is on', () => {
+    expectEmbedderLoaded(electronOutput(ROOT));
+  }, 90_000);
 
-  it.skipIf(process.platform !== 'linux' || process.arch !== 'x64')(
-    'loads when the working directory is outside the repo',
-    () => {
-      expectEmbedderLoaded(electronOutput('/tmp'));
-    },
-    90_000,
-  );
+  it('loads when the working directory is outside the repo', () => {
+    expectEmbedderLoaded(electronOutput(tmpdir()));
+  }, 90_000);
 });
