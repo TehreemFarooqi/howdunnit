@@ -51,7 +51,9 @@ case "${1:-}" in
     test -x "$app"
     exec_line=$(sed -n 's/^Exec=//p' "$desktop")
     echo "Exec=$exec_line"
-    test "$exec_line" = "$app"
+    # A desktop entry quotes the program path and escapes " ` $ and \ inside the quotes.
+    exec_path=$(printf '%s' "$exec_line" | sed -E 's/^"(.*)"$/\1/; s/\\(["`$\\])/\1/g')
+    test "$exec_path" = "$app"
 
     export XDG_RUNTIME_DIR="/tmp/runtime-$(id -u)"
     mkdir -p "$XDG_RUNTIME_DIR"
@@ -65,7 +67,7 @@ case "${1:-}" in
     unset APPIMAGE_EXTRACT_AND_RUN ELECTRON_RUN_AS_NODE ELECTRON_DISABLE_SANDBOX
 
     # Opened as the desktop entry opens it.
-    "$exec_line" >/tmp/howdunnit.out 2>/tmp/howdunnit.err &
+    "$exec_path" >/tmp/howdunnit.out 2>/tmp/howdunnit.err &
     app_pid=$!
     scan() {
       python3 - << 'PY'
