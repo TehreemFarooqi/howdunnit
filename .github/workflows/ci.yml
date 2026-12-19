@@ -239,8 +239,9 @@ jobs:
           report="${RUNNER_TEMP}/loopback-report.json"
           rm -f "$report"
           mkdir -p "${RUNNER_TEMP}/evidence"
-          # Electron's own output goes to a file the artifact keeps when the job fails.
-          PLAYWRIGHT_JSON_OUTPUT_FILE="$report" xvfb-run -a sh -c 'openbox --sm-disable & exec npx playwright test tests/e2e/loopback.spec.ts --reporter=list,json' 2>"${RUNNER_TEMP}/evidence/electron-output.log"
+          # Electron's own output goes to a file the artifact keeps when the job fails. xvfb-run sends its command's
+          # stderr to stdout, so the redirect is made inside the command.
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$report" xvfb-run -a sh -c 'openbox --sm-disable & exec npx playwright test tests/e2e/loopback.spec.ts --reporter=list,json 2>"$1"' sh "${RUNNER_TEMP}/evidence/electron-output.log"
           # Playwright exits 0 when every test is skipped. This job exists to run them, so a skip fails it.
           node -e 'const s = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).stats; if (s.expected === 0 || s.skipped > 0 || s.unexpected > 0 || s.flaky > 0) { console.error("every loopback test must run and pass: " + JSON.stringify(s)); process.exit(1); }' "$report"
         env:
