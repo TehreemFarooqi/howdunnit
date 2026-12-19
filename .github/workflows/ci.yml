@@ -238,7 +238,9 @@ jobs:
           export WAYLAND_DISPLAY=wayland-0
           report="${RUNNER_TEMP}/loopback-report.json"
           rm -f "$report"
-          PLAYWRIGHT_JSON_OUTPUT_FILE="$report" xvfb-run -a sh -c 'openbox --sm-disable & exec npx playwright test tests/e2e/loopback.spec.ts --reporter=list,json'
+          mkdir -p "${RUNNER_TEMP}/evidence"
+          # Electron's own output goes to a file the artifact keeps when the job fails.
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$report" xvfb-run -a sh -c 'openbox --sm-disable & exec npx playwright test tests/e2e/loopback.spec.ts --reporter=list,json' 2>"${RUNNER_TEMP}/evidence/electron-output.log"
           # Playwright exits 0 when every test is skipped. This job exists to run them, so a skip fails it.
           node -e 'const s = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).stats; if (s.expected === 0 || s.skipped > 0 || s.unexpected > 0 || s.flaky > 0) { console.error("every loopback test must run and pass: " + JSON.stringify(s)); process.exit(1); }' "$report"
         env:
@@ -246,6 +248,17 @@ jobs:
           HOWDUNNIT_LOOPBACK_MIC: howdunnit_mic
           HOWDUNNIT_REQUIRE_KEYSTORE: '1'
           HOWDUNNIT_PASSWORD_STORE: gnome-libsecret
+          DEBUG: pw:browser*
+          ELECTRON_ENABLE_LOGGING: '1'
+      - name: Evidence of a failure
+        if: failure()
+        run: scripts/ci-audio-evidence.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ubuntu-audio-evidence
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14
 
   # Real macOS audio: Mac audio through the system audio tap, the microphone, and the Answer shortcut through the OS.
   macos-audio:
@@ -265,12 +278,25 @@ jobs:
         run: |
           report="${RUNNER_TEMP}/loopback-report.json"
           rm -f "$report"
-          PLAYWRIGHT_JSON_OUTPUT_FILE="$report" npx playwright test tests/e2e/loopback.spec.ts --reporter=list,json
+          mkdir -p "${RUNNER_TEMP}/evidence"
+          # Electron's own output goes to a file the artifact keeps when the job fails.
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$report" npx playwright test tests/e2e/loopback.spec.ts --reporter=list,json 2>"${RUNNER_TEMP}/evidence/electron-output.log"
           # Playwright exits 0 when every test is skipped. This job exists to run them, so a skip fails it.
           node -e 'const s = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).stats; if (s.expected === 0 || s.skipped > 0 || s.unexpected > 0 || s.flaky > 0) { console.error("every loopback test must run and pass: " + JSON.stringify(s)); process.exit(1); }' "$report"
         env:
           HOWDUNNIT_LOOPBACK: '1'
           HOWDUNNIT_LOOPBACK_MIC: BlackHole 16ch
+          DEBUG: pw:browser*
+          ELECTRON_ENABLE_LOGGING: '1'
+      - name: Evidence of a failure
+        if: failure()
+        run: scripts/ci-audio-evidence.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: macos-audio-evidence
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14
 
   ubuntu-arm64:
     runs-on: ubuntu-24.04-arm
