@@ -6,7 +6,7 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 
 | Asset | Where it lives |
 |---|---|
-| Provider keys (AI providers, Deepgram) and the Howdunnit account session token | Main process memory; encrypted on disk with `safeStorage` (Windows DPAPI) |
+| Provider keys (AI providers, Deepgram) and the Howdunnit account session token | Main process memory; encrypted on disk with `safeStorage` (Windows DPAPI, the macOS login Keychain, a Linux desktop keyring) |
 | The user's source code, configuration and any secrets in them | The user's repository; redacted copies in the project index |
 | Claude Code history: prompts, commands, command output | `~/.claude/projects`; redacted excerpts in the project index |
 | Cursor history: chat text, titles and dates, and the workspace folder links | The Cursor user folder's global database and `workspaceStorage`, opened read-only; redacted excerpts in the project index |
@@ -106,7 +106,7 @@ No file: enforced by an ESLint rule that keeps file system modules out of the me
 
 Capture runs only while a meeting listens; the socket, the audio channel and the capture grant refuse otherwise. The bar, with End, cannot be hidden, minimised or closed without ending the meeting, and its tile stays on top, wholly on screen, one press from End. Every end of a meeting closes the bar.
 
-The microphone is off until switched on. A green dot shows while any source is on. A source switched off sends nothing (T27). A PC audio capture that cannot start leaves the meeting running without that source: main closes its stream and tells the bar. On macOS the handler asks for loopback only for Apple silicon on macOS 14.2 or later (`pcAudioMode`); every other Darwin host is refused, and so is Linux. A loopback track that ends is the same failure: the meeting keeps running and the bar shows `pc-unavailable`. Quiet audio is not that failure.
+The microphone is off until switched on. A green dot shows while any source is on. A source switched off sends nothing (T27). A PC audio capture that cannot start leaves the meeting running without that source: main closes its stream and tells the bar. The handler asks for loopback on Windows and Linux, and on macOS only for Apple silicon on macOS 14.2 or later (`pcAudioMode`); every other Darwin host is refused. A loopback track that ends is the same failure: the meeting keeps running and the bar shows `pc-unavailable`. Quiet audio is not that failure.
 
 Enforced in `src/main/services/meeting/meeting.ts`, `src/main/services/meeting/meeting-audio.ts`, `src/main/ipc/meeting.ts`, `src/main/windows/permissions.ts` and `src/main/windows/overlay.ts`.
 
@@ -116,7 +116,7 @@ Hiding the bar from screen shares is the user's switch, off by default. What it 
 
 On Windows the switch is offered. Main sets content protection before the window's first frame; it asks Windows to leave the bar out of captures that honour Windows capture exclusion.
 
-On macOS the switch is offered and main still sets content protection before the first frame, but the promise is partial: newer apps that capture with ScreenCaptureKit can include the bar anyway. The screen says so. Whether a recorder on Apple Silicon does so was not checked.
+On macOS the switch is offered and main still sets content protection before the first frame, but the promise is partial: newer apps that capture with ScreenCaptureKit can include the bar anyway. The screen says so.
 
 On Linux the switch is not offered and content protection is not set. A stored choice of hidden is turned into shown before the bar is made, and the screen says hiding is not available. No Linux capture-exclusion call is made.
 
@@ -140,7 +140,7 @@ Enforced in `src/main/brain/index/scope.ts`, `src/main/brain/index/sources/claud
 
 Stages bound a build: each run has a step ceiling and each step an output ceiling, the map holds at most `MAX_TOPICS` functionalities, each page is handed in once and never sent back, and the decision pass reads at most `DEFAULT_MAX_EPISODES` pieces per build and ends after three failed calls in a row. Tool results are size-capped.
 
-The prepare sheet names who bills the user (the provider, or says the cost is included for an account) and estimates build time; the card shows the spend so far as an estimate, and nothing for a model with no known price or for the account (`src/renderer/app/home/progress-rows.ts`); Stop ends a build and keeps what was written. A meeting start stops a build. Only Prepare project, Continue preparing or Catch up on changes starts one.
+The prepare sheet names who bills the user (the provider, or says the cost is included for an account) and gives a typical build time; the app shows no dollar figure, and the card shows the time left (`src/renderer/app/home/progress-rows.ts`); Stop ends a build and keeps what was written. A meeting start stops a build. Only Prepare project, Continue preparing or Catch up on changes starts one.
 
 Enforced in `src/main/services/notes/build/` and `src/main/services/notes/decision-mining.ts`.
 
@@ -304,4 +304,4 @@ Enforced in `src/main/services/account/listen-client.ts`, `src/main/services/stt
 
 ## Out of scope
 
-An attacker with administrator rights or physical access to the machine, a compromised operating system, and the security of the AI providers and Deepgram themselves. The index is not encrypted at rest; it holds redacted text and is protected by the user's Windows account, and the [data layout](data-layout.md) page says so.
+An attacker with administrator rights or physical access to the machine, a compromised operating system, and the security of the AI providers and Deepgram themselves. The index is not encrypted at rest; it holds redacted text and is protected by the user's operating system account, and the [data layout](data-layout.md) page says so.

@@ -16,11 +16,11 @@ While answers use the Howdunnit account, every screen follows its state. Signed 
 
 In the cloned `howdunnit` folder, run:
 
-```powershell
+```bash
 npm run sample
 ```
 
-This creates **Howdunnit Billing Sample** in `..\howdunnit-sample`, beside the clone. On Home, select **Connect a project** (or **Connect new project** if Home already lists projects), choose that folder, read the sheet, and select **Prepare project**. Preparing uses the provider you set up and may cost money. [Provider costs](providers.md#costs)
+This creates **Howdunnit Billing Sample** in a `howdunnit-sample` folder beside the clone. On Home, select **Connect a project** (or **Connect new project** if Home already lists projects), choose that folder, read the sheet, and select **Prepare project**. Preparing uses the provider you set up and may cost money. [Provider costs](providers.md#costs)
 
 ![The prepare sheet shows what Howdunnit reads and what it sends to the answer provider.](media/prepare.png)
 
@@ -38,7 +38,7 @@ Under **Sources** are the code files behind the answer, including the files a ci
 
 ## Use your own project
 
-Select **Connect new project**, choose a folder, read the sheet and select **Prepare project**. Preparing has no spending cap. The card shows progress and, for models with a known price, the spend so far; with the Howdunnit account it shows no spend, because the cost is included in your account. **Stop** keeps the pages already written, and **Continue preparing** picks up where the build left off, also after a restart.
+Select **Connect new project**, choose a folder, read the sheet and select **Prepare project**. Preparing has no spending cap. The sheet says who bills you for the build and gives a typical time; your provider's bill is the real figure. The card shows progress and the time left, and no dollar amount. **Stop** keeps the pages already written, and **Continue preparing** picks up where the build left off, also after a restart.
 
 After you change the code, **Catch up on changes** rewrites the pages that are out of date or missing. **Remove project**, in the card's menu, deletes the project's index, project notes and agreement from your PC. [Privacy and consent](privacy-and-consent.md) says what each action sends.
 
@@ -53,12 +53,14 @@ After you change the code, **Catch up on changes** rewrites the pages that are o
 
 ### During the call
 
-- **Auto-answer** listens only to the other people on the call, heard through your PC audio, never to your microphone. When one of their turns sounds like a question, Howdunnit writes the question out from the last six turns and answers it. The app asks for that PC audio on Windows, and on Apple Silicon when macOS is 14.2 or later. It does not ask on Linux, or on a Mac before 14.2, and the meeting keeps running without that source.
-- **Answer** (`Ctrl+Shift+Space` by default) forms a question from the last six turns even when the last one was not a question. Use it for your own questions or anything auto-answer skipped, or type a question on the bar.
+- **Auto-answer** listens only to the other people on the call, heard through your PC audio, never to your microphone. When one of their turns sounds like a question, Howdunnit writes the question out from the last six turns and answers it. PC audio is what the computer plays on its default output (Mac audio on a Mac). On Linux it goes through PulseAudio, or PipeWire with its PulseAudio service. On a Mac, macOS asks whether howdunnit may record system audio the first time it opens. If you refuse, the meeting keeps running without that source.
+- **Answer** (`Ctrl+Shift+Space` by default, `Cmd+Shift+Space` on a Mac) forms a question from the last six turns even when the last one was not a question. Use it for your own questions or anything auto-answer skipped, or type a question on the bar.
 - The bar switches the PC audio, the microphone and **Auto answer** on and off. A dot on the bar and on its collapsed tile shows that a source is on; with every source off the bar says **Paused**.
-- Collapse the bar with its collapse button or `Ctrl+Shift+\`. Select the tile to expand it. **Settings → Shortcuts** lists both shortcuts.
+- Collapse the bar with its collapse button or `Ctrl+Shift+\` (`Cmd+Shift+\` on a Mac). Select the tile to expand it. **Settings → Shortcuts** lists both shortcuts.
 - While a meeting runs, Settings shows only **Meeting bar**: the bar's look and auto-answer. Other settings and keys wait until the meeting ends.
 - Press **End** to stop listening and return to the main window.
+
+The bar stays above other windows. On a Wayland session on Linux, the installed app restarts itself under XWayland to do this.
 
 On Windows, **Hide the meeting bar from screen shares** asks Windows to leave the bar out of captures that honour that exclusion. On macOS the same switch is offered, but a capture that uses ScreenCaptureKit can still include the bar. On Linux the switch is not offered. Turn it on before the meeting; the choice holds for the whole meeting. [Screen sharing](privacy-and-consent.md#screen-sharing)
 
@@ -66,7 +68,7 @@ On Windows, **Hide the meeting bar from screen shares** asks Windows to leave th
 
 - **Update.** In the clone, run `git fetch --tags`, check out the new release tag, then run `npm ci` and `npm run setup`. Setup replaces the previous install.
 - **Uninstall on Windows.** Find Howdunnit under **Apps** in Windows Settings and select **Uninstall**. Your settings, keys and project indexes stay in `%APPDATA%\howdunnit`. To remove them too, quit the app and delete that folder. [Data layout](data-layout.md)
-- **Uninstall on Linux.** Delete `~/.local/bin/howdunnit.AppImage` and `~/.local/share/applications/howdunnit.desktop`. Your settings, keys and project indexes stay in `$XDG_CONFIG_HOME/howdunnit`, or `~/.config/howdunnit` when that variable is unset. Quit the app before deleting that folder.
+- **Uninstall on Linux.** On Debian and Ubuntu, setup installs a deb: run `sudo apt remove howdunnit`. On other distributions, delete `~/.local/bin/howdunnit.AppImage` and `~/.local/share/applications/howdunnit.desktop`. Your settings, keys and project indexes stay in `$XDG_CONFIG_HOME/howdunnit`, or `~/.config/howdunnit` when that variable is unset. Quit the app before deleting that folder.
 - **Uninstall on macOS.** Move `~/Applications/howdunnit.app` to the Trash. Your settings, keys and project indexes stay in `~/Library/Application Support/howdunnit`. Quit the app before deleting that folder.
 
 ## Troubleshooting
@@ -84,6 +86,8 @@ On Windows, **Hide the meeting bar from screen shares** asks Windows to leave th
 | An answer says the allowance for this month is used up, or that requests are paused | The Howdunnit account refused the request. The allowance starts again next month; for a pause, try again later. |
 | The provider reports no credit | Top up the provider's balance or quota, then choose **Continue preparing**. |
 | Ollama cannot be reached | Start Ollama and check the endpoint in **Settings → Answers**. |
-| The audio check hears nothing | Play sound on the PC. If the microphone is missing, allow desktop apps to use it in Windows' microphone privacy settings. |
+| The audio check hears nothing | Play sound on the computer. If the microphone is missing, allow desktop apps to use it in Windows' microphone privacy settings. On a Mac, if you refused the permission macOS asked for, turn it back on in **System Settings → Privacy & Security**, where Microphone is a list of apps. On Linux, PC audio follows the default output in the sound settings. |
+| After an update on a Mac, a prompt asks about "howdunnit Safe Storage" in your keychain | Enter your login keychain password and choose **Always Allow**. Your saved keys stay, and the prompt does not return until the next update. The app opens its window after you answer. A fresh install does not show it. |
+| On Linux, "Secure key storage is unavailable on this system, so the key was not saved." | Keys are saved only in a desktop keyring (GNOME Keyring or KWallet). Install and unlock one, then enter the key again. |
 
 To run from source with hot reload, or to run the tests, see [Contributing](../CONTRIBUTING.md).

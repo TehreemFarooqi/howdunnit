@@ -4,7 +4,7 @@ Rules for coding agents and people changing this repository.
 
 ## Project
 
-Howdunnit is a local-first Windows Electron app. It answers questions about a developer's project, typed or heard live in a meeting, from project notes it writes ahead of time, the code index and the development history (Git, Claude Code sessions and Cursor chats). It started as a fork of [repowise-dev/unseen](https://github.com/repowise-dev/unseen) (MIT).
+Howdunnit is a local-first Electron app for Windows, Linux and macOS. It answers questions about a developer's project, typed or heard live in a meeting, from project notes it writes ahead of time, the code index and the development history (Git, Claude Code sessions and Cursor chats). It started as a fork of [repowise-dev/unseen](https://github.com/repowise-dev/unseen) (MIT).
 
 Before changing behaviour, read `docs/architecture.md` (binding), `docs/threat-model.md`, `docs/privacy-and-consent.md` and `docs/providers.md`; for UI, [Contributing](CONTRIBUTING.md#ui-changes). A change that lets a window, channel or provider do more needs its threat-model row first.
 

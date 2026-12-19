@@ -1,6 +1,6 @@
 # Roadmap
 
-Howdunnit answers typed questions about a project and questions heard live in meetings, on Windows. These are the improvements planned next.
+Howdunnit answers typed questions about a project and questions heard live in meetings, on Windows, Linux and macOS. These are the improvements planned next.
 
 ## Top priority
 
@@ -10,7 +10,6 @@ These come first, right after the launch, in this order.
 2. **A signed installer.** A downloadable, signed `.exe` on the releases page, so installing no longer means building from source.
 3. **History from other coding assistants.** Read the conversations of coding assistants besides Claude Code and Cursor.
 4. **Use your coding tool's subscription.** Answer and prepare through the subscription of an AI coding tool you already pay for, instead of an API key.
-5. **Other operating systems.** macOS and Linux.
 
 ## Planned next
 

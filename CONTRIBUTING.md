@@ -4,9 +4,9 @@ Thanks for helping. Check [open issues](https://github.com/TehreemFarooqi/howdun
 
 ## Set up
 
-Use Windows 10 or 11 (x64 or arm64), Git and Node 24. CI uses the exact version in `.nvmrc` (24.22.1, the Node inside Electron 45); any Node 24 from 24.22.1 works locally, and `npm ci` refuses an older Node or Node 25 and newer. In PowerShell:
+Use Windows 10 or 11 (x64 or arm64), Linux (x64 or arm64) or macOS 14.2 or later on Apple Silicon, with Git and Node 24. CI uses the exact version in `.nvmrc` (24.22.1, the Node inside Electron 45); any Node 24 from 24.22.1 works locally, and `npm ci` refuses an older Node or Node 25 and newer. In a terminal (PowerShell on Windows):
 
-```powershell
+```bash
 git clone https://github.com/TehreemFarooqi/howdunnit
 cd howdunnit
 npm ci
@@ -15,7 +15,7 @@ npm run dev
 
 `npm run sample` makes the synthetic Billing Sample project used in the docs and the demo. `npm run setup` builds the app and installs it for your user, as the README does. For test keys during development, copy `.env.example` to `.env`; it is read only by an unpackaged app, and keys stored in Settings take precedence.
 
-The `allowScripts` list in `package.json` turns off every dependency's install script, because none is needed on Windows. If a package ever needs one, allow it there and give the reason in the commit.
+The `allowScripts` list in `package.json` turns off every dependency's install script, because none is needed to build or run the app on Windows, Linux or macOS. If a package ever needs one, allow it there and give the reason in the commit.
 
 ### Windows quirks
 
@@ -35,7 +35,7 @@ npm run build
 npm run test:built
 ```
 
-Run `npm run test:e2e` (after `npm run build`) when your change touches an app flow (it first builds the Store flavour into `out-store/`, beside `out/`, for the account tests, and fails if that build wrote into `out/`), and `npm run check:licenses` when dependencies change. CI runs all of these on x64, and the tests, the build and the arm64 installer on a Windows 11 Arm runner.
+Run `npm run test:e2e` (after `npm run build`) when your change touches an app flow (it first builds the Store flavour into `out-store/`, beside `out/`, for the account tests, and fails if that build wrote into `out/`), and `npm run check:licenses` when dependencies change. CI runs these on Windows, Linux and macOS runners, and packs the arm64 installers on Windows and Linux Arm runners.
 
 Keep the pull request focused and say how you verified it. Test fixtures are synthetic. Keep keys, transcripts and private project data out of commits and reports. Ask in an issue before adding a dependency or a provider integration. Packages whose output ships or whose API we call directly (the AI SDK, the tokenizer, onnxruntime, tree-sitter) are pinned to exact versions; the rest take compatible updates (`^`).
 

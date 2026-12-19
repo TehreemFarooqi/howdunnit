@@ -20,7 +20,7 @@ Howdunnit reads the code, the local Git commit messages and the names of the fil
 
 A project prepared before Howdunnit read Cursor chats takes them in the next time you catch up on changes, under the agreement it already has: the agreement covers the project's history. Its card then says how many Cursor chats were added.
 
-A project is always prepared in full, with no limit on what the build spends. It runs until it is done or you press **Stop**. For priced models the card shows the spend as the build runs; your provider's bill is the final figure. [Provider costs](providers.md#costs)
+A project is always prepared in full, with no limit on what the build spends. It runs until it is done or you press **Stop**. The app shows no dollar amount: the sheet says who bills you and gives a typical time, and your provider's bill is the real figure. [Provider costs](providers.md#costs)
 
 Howdunnit checks the provider, the model that writes the notes and the endpoint when you press **Prepare project**, and again after reading the folder. If any of them changed in between, nothing is sent; press **Prepare project** again to see the new destination.
 
@@ -51,7 +51,7 @@ When the answer provider is at an address you typed that is not this PC, both an
 
 Pressing **Start meeting** on that screen is your agreement to listen, and no audio is sent before it. The agreement names the project, and the meeting's answers use that project until the meeting ends. A meeting cannot start while a settings or key change is still being saved.
 
-PC audio is everything your PC plays, including other apps and notifications. The microphone is a second stream. During the meeting, the bar switches each source and auto-answer on or off at once; switching a source off stops its capture and its stream. A dot on the bar and on its collapsed tile shows while a source is on, and the bar says **Paused** when none is.
+PC audio is everything your computer plays on its default output, including other apps and notifications. On a Mac, the first time Howdunnit opens it, macOS asks whether howdunnit may record system audio; the microphone has its own macOS permission. The microphone is a second stream. During the meeting, the bar switches each source and auto-answer on or off at once; switching a source off stops its capture and its stream. A dot on the bar and on its collapsed tile shows while a source is on, and the bar says **Paused** when none is.
 
 While a meeting runs, Settings shows only the bar's look and auto-answer, and Howdunnit refuses any other change of settings or keys until the meeting ends. Deepgram is the only transcription service. The transcript lives in memory and is dropped when the meeting ends.
 
@@ -67,7 +67,7 @@ Tell the people in the meeting that an assistant is listening, and get any conse
 
 ### Screen sharing
 
-The **Hide the meeting bar from screen shares** switch decides whether Howdunnit asks Windows to leave the bar out of screen captures. It is off by default. Switched on, the bar and its collapsed tile are left out of captures that respect Windows capture exclusion.
+The **Hide the meeting bar from screen shares** switch decides whether Howdunnit asks the operating system to leave the bar out of screen captures. It is off by default, and it is offered on Windows and macOS. Switched on, the bar and its collapsed tile are left out of captures that respect Windows capture exclusion. On macOS this is partial: a capture that uses ScreenCaptureKit can still include the bar. Linux gives apps no way to ask for it, so the switch is not offered and the **Start a meeting** screen says hiding is not available.
 
 That is not a guarantee against every capture method, and what viewers see also depends on whether you share a screen or a window.
 
@@ -93,4 +93,4 @@ Signing in, pasting a sign-in code, signing out and switching to the account pro
 
 There is no switch that turns the project notes off. To remove them, choose **Remove project** in the project card's menu. It deletes the project's index from your PC, and with it the project notes and the agreement. Your project folder and your Claude Code and Cursor history are not touched.
 
-Keys and the Howdunnit session token are stored encrypted by Windows. See [data layout](data-layout.md) for the app's files and [the architecture](architecture.md) for the technical data flow.
+Keys and the Howdunnit session token are stored encrypted with the operating system's key store: Windows DPAPI, the login Keychain on macOS, or a desktop keyring on Linux. See [data layout](data-layout.md) for the app's files and [the architecture](architecture.md) for the technical data flow.

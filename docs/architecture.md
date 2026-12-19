@@ -4,7 +4,7 @@ How Howdunnit is put together: the pieces, how a question becomes an answer, whe
 
 ## What it is
 
-Howdunnit is a Windows desktop app built with Electron and TypeScript. You connect a local repository you built with Claude Code or Cursor, and it answers questions about that project, typed or heard live in a meeting. Answers come from project notes a model wrote ahead of time, from the project's commit messages and Claude Code and Cursor conversations, and from decision records read out of them.
+Howdunnit is a desktop app for Windows, Linux and macOS, built with Electron and TypeScript. You connect a local repository you built with Claude Code or Cursor, and it answers questions about that project, typed or heard live in a meeting. Answers come from project notes a model wrote ahead of time, from the project's commit messages and Claude Code and Cursor conversations, and from decision records read out of them.
 
 ## How an answer is made
 

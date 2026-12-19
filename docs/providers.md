@@ -37,9 +37,7 @@ A build without the account does not use it. If settings saved by a Store build 
 
 ## Costs
 
-The prepare sheet names who bills you (or says the cost is included, for the account) and gives a typical time. It gives no dollar total in advance, because the cost grows with the number of features, which is known only once the project is mapped. For priced models, the card shows the spend as the build runs. Preparing has no spending cap, and your provider's bill is the final figure. With the Howdunnit account the sheet says the cost is included in your account, and the card and the answers show no spend.
-
-Spend for Anthropic, OpenAI and Gemini is estimated from the [price table](../src/main/services/llm/prices.ts). Gemini's thinking tokens count at the output rate. An OpenAI-compatible endpoint's prices are unknown to Howdunnit, so no spend is shown; ask its operator. Ollama on your PC has no model charge.
+The prepare sheet names who bills you (or says the cost is included, for the account) and gives a typical time. It gives no dollar total in advance, because the cost grows with the number of features, which is known only once the project is mapped. The app shows no dollar figure: not before a build, not on the card while it runs, and not under an answer. The card shows the time left. Preparing has no spending cap, and your provider's bill is the real figure. With the Howdunnit account the sheet says the cost is included in your account. Ollama on your PC has no model charge.
 
 ## Transcription
 
@@ -47,4 +45,4 @@ Live meetings use **Deepgram Flux**, English only. With your own keys, add a Dee
 
 ## Keys
 
-Enter keys in Settings. Windows encrypts them, and the app's pages never receive them. For running from source, see [Contributing](../CONTRIBUTING.md#set-up).
+Enter keys in Settings. The operating system's key store encrypts them (Windows DPAPI, the login Keychain on macOS, a desktop keyring such as GNOME Keyring or KWallet on Linux), and the app's pages never receive them. On Linux without a keyring, a key is not saved and the app says so. For running from source, see [Contributing](../CONTRIBUTING.md#set-up).

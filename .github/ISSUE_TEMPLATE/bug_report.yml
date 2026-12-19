@@ -12,21 +12,21 @@ body:
     attributes:
       label: Howdunnit version
       description: Shown in Settings, About, and as `version` in package.json.
-      placeholder: e.g. 0.3.0
+      placeholder: e.g. 0.4.0
     validations:
       required: true
   - type: input
-    id: windows
+    id: os
     attributes:
-      label: Windows version and edition
-      placeholder: e.g. Windows 11 Home 24H2
+      label: Operating system and version
+      placeholder: e.g. Windows 11 Home 24H2, Ubuntu 24.04, macOS 15.2
     validations:
       required: true
   - type: dropdown
     id: cpu
     attributes:
       label: CPU
-      description: Howdunnit packs for x64 and arm64. Pick the one your PC has.
+      description: Howdunnit packs for x64 and arm64. Pick the one your computer has.
       options:
         - x64 (Intel or AMD)
         - arm64

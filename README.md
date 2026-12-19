@@ -47,9 +47,9 @@ Type a question about how a feature works or why a decision was made. Get an ans
 
 ## Install
 
-**0.3.0** installs from source. You’ll need [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/dist/latest-v24.x/), version 24.22.1 or later. Node 25 and newer are refused, because Electron 45 runs on Node 24.
+**0.4.0** installs from source. You’ll need [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/dist/latest-v24.x/), version 24.22.1 or later. Node 25 and newer are refused, because Electron 45 runs on Node 24.
 
-`npm run setup` builds an unsigned package on your computer and installs it for your user. It does not sign the Windows installer, notarize the macOS app, or sign the Linux AppImage. It does not publish to Homebrew, apt, or any other package manager, and it does not auto-update. Running it again replaces the previous install.
+`npm run setup` builds an unsigned package on your computer and installs it for your user. The one exception is Debian and Ubuntu, where it installs a system package. It does not sign the Windows installer, notarize the macOS app, or sign the Linux AppImage. It does not publish to Homebrew, apt, or any other package manager, and it does not auto-update. Running it again replaces the previous install.
 
 ### Windows
 
@@ -58,7 +58,7 @@ Windows 10 or 11, x64 or arm64. In PowerShell, run these one at a time, and stop
 ```powershell
 git clone https://github.com/TehreemFarooqi/howdunnit
 cd howdunnit
-git checkout v0.3.0
+git checkout v0.4.0
 npm ci
 npm run setup
 ```
@@ -74,38 +74,42 @@ x64 or arm64. In a terminal:
 ```bash
 git clone https://github.com/TehreemFarooqi/howdunnit
 cd howdunnit
-git checkout v0.3.0
+git checkout v0.4.0
 npm ci
 npm run setup
 ```
 
-Setup packs an AppImage and copies it to `~/.local/bin/howdunnit.AppImage`. It also writes `~/.local/share/applications/howdunnit.desktop`, so the app shows in the application menu. Open Howdunnit from that menu after installation. The AppImage uses a runtime that does not need `libfuse2`.
+On Debian and Ubuntu, and systems based on them, setup packs a deb and installs it with `sudo apt-get install`, so it asks for your password. The package adds the AppArmor profile that keeps the sandbox on. On other distributions, setup packs an AppImage and copies it to `~/.local/bin/howdunnit.AppImage`. It also writes `~/.local/share/applications/howdunnit.desktop`. The AppImage uses a runtime that does not need `libfuse2`. Either way, open Howdunnit from the application menu after installation.
 
-PC audio is not available on Linux. A meeting still runs; that source stays off.
+PC audio is what the computer plays on its default output. It goes through PulseAudio, or PipeWire with its PulseAudio service, which is the default on current Ubuntu and Fedora. On a Wayland session the app restarts itself under XWayland so the meeting bar can stay above other windows; that needs XWayland, which standard Wayland desktops have. Keys are encrypted with a desktop keyring (GNOME Keyring or KWallet). Without one, Howdunnit does not save a key and says so.
 
-**Update** from the clone with `git fetch --tags`, `git checkout <new version tag>`, `npm ci`, `npm run setup`. **Uninstall** by deleting `~/.local/bin/howdunnit.AppImage` and `~/.local/share/applications/howdunnit.desktop`. App data remains in `$XDG_CONFIG_HOME/howdunnit`, or `~/.config/howdunnit` when that variable is unset.
+**Update** from the clone with `git fetch --tags`, `git checkout <new version tag>`, `npm ci`, `npm run setup`. **Uninstall** a deb with `sudo apt remove howdunnit`, or an AppImage by deleting `~/.local/bin/howdunnit.AppImage` and `~/.local/share/applications/howdunnit.desktop`. App data remains in `$XDG_CONFIG_HOME/howdunnit`, or `~/.config/howdunnit` when that variable is unset.
 
 ### macOS
 
-Apple Silicon (arm64) only, on macOS 13.0 or later. Intel Macs are not supported. `node -p "process.arch"` must print `arm64` before you run setup. The app asks to listen to audio playing on the Mac only on Apple Silicon with macOS 14.2 or later. On an earlier macOS that source stays off.
+Apple Silicon (arm64) only, on macOS 14.2 or later. Intel Macs are not supported, and an older macOS cannot open the app. `node -p "process.arch"` must print `arm64` before you run setup.
 
 ```bash
 git clone https://github.com/TehreemFarooqi/howdunnit
 cd howdunnit
-git checkout v0.3.0
+git checkout v0.4.0
 npm ci
 npm run setup
 ```
 
 Setup packs the app and copies `howdunnit.app` to `~/Applications`. Open it from Applications. macOS may ask you to confirm an unsigned app the first time it opens.
 
-**Update** from the clone with `git fetch --tags`, `git checkout <new version tag>`, `npm ci`, `npm run setup`. **Uninstall** by moving `~/Applications/howdunnit.app` to the Trash. App data remains in `~/Library/Application Support/howdunnit`.
+Mac audio is what the Mac plays on its default output. The first time Howdunnit opens it, in the audio check or in a meeting, macOS asks whether howdunnit may record system audio. If the microphone is switched on, macOS asks for microphone access the first time too. If you refused either, turn it back on in **System Settings → Privacy & Security**. Keys are encrypted with your login Keychain.
+
+**Update** from the clone with `git fetch --tags`, `git checkout <new version tag>`, `npm ci`, `npm run setup`. After an update, the first launch shows a macOS prompt saying howdunnit wants to use the "howdunnit Safe Storage" item in your keychain, and asks for your login keychain password. Choose **Always Allow** to keep your saved keys and stop the prompt until the next update. A fresh install does not show it.
+
+**Uninstall** by moving `~/Applications/howdunnit.app` to the Trash. App data remains in `~/Library/Application Support/howdunnit`.
 
 [Setup and data removal](docs/getting-started.md#update-or-uninstall)
 
 ## Open an unsigned Mac build
 
-The Mac package is an unsigned disk image and zip for Apple silicon (arm64) only. Intel Macs are not supported. The package names macOS 13 as its minimum. Listening to audio playing on the Mac is not available before macOS 14.2. Gatekeeper blocks an unsigned app that came from another computer until you allow it.
+The Mac package is an unsigned disk image and zip for Apple silicon (arm64) only. Intel Macs are not supported. The package names macOS 14.2 as its minimum. Gatekeeper blocks an unsigned app that came from another computer until you allow it.
 
 1. Open the `.dmg` and drag howdunnit to Applications, or unzip the `.zip`.
 2. The first open is refused. Control-click howdunnit, choose **Open**, then **Open**. If that choice is not offered, open **System Settings → Privacy & Security** and choose **Open Anyway**.
@@ -122,7 +126,7 @@ For live meetings, add a [Deepgram](https://deepgram.com/pricing) key. Deepgram 
 
 The build you install from source has no account, telemetry or backend of its own. The project index and project notes are stored on your PC. You choose the answer provider and pay it directly.
 
-- **Prepare:** Project files and development history are redacted before being sent to your chosen provider. Redaction can miss secrets. There is no spending cap; the app estimates costs when rates are known, and you can stop and resume preparation.
+- **Prepare:** Project files and development history are redacted before being sent to your chosen provider. Redaction can miss secrets. There is no spending cap. The prepare sheet says who bills you and gives a typical time, and your provider's bill is the real figure. You can stop and resume preparation.
 - **Ask:** Questions, relevant project notes and history go to the answer provider. For local-only typed Q&A, use Ollama running on your PC.
 - **Meetings:** System audio and the microphone, if enabled, go to Deepgram. Recent speech can also go to the answer provider. Questions and meeting speech are not redacted.
 
@@ -142,7 +146,7 @@ Changing your answer provider also changes where existing projects send data. Ch
 - Project notes reflect the last preparation. After editing the repo, select **Catch up on changes**.
 - Git history includes commit messages and changed file names, not diffs. Information found only in a README or runbook can be missed.
 - Cursor chats are matched to a project by their folder. A chat opened in a multi-root or remote workspace is not used.
-- Howdunnit runs on Windows 10 and 11 (x64 or arm64), Linux (x64 or arm64), and macOS 13 or later on Apple Silicon (arm64). Intel Macs are not supported. The app asks for PC audio on Windows, and on Apple Silicon when macOS is 14.2 or later. It does not ask on Linux. The package setup builds is unsigned. An unsigned Mac app from another computer stays blocked until Gatekeeper is allowed to open it. See the [roadmap](docs/roadmap.md) for planned features.
+- Howdunnit runs on Windows 10 and 11 (x64 or arm64), Linux (x64 or arm64), and macOS 14.2 or later on Apple Silicon (arm64). Intel Macs are not supported. The app asks the operating system for PC audio on all three, and hiding the meeting bar from screen shares is not available on Linux. The package setup builds is unsigned. An unsigned Mac app from another computer stays blocked until Gatekeeper is allowed to open it. See the [roadmap](docs/roadmap.md) for planned features.
 
 ## How it works
 

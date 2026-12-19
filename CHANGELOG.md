@@ -2,6 +2,25 @@
 
 All notable changes to Howdunnit are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-19 · Linux and macOS
+
+### Added
+
+- **Linux, x64 and arm64.** `npm run setup` builds the app and installs it. On Debian and Ubuntu it installs a deb with `sudo apt-get install`; on other distributions it builds an AppImage, copies it to `~/.local/bin/howdunnit.AppImage` and adds the app to the application menu. PC audio, the microphone and the Answer shortcut work as on Windows. PC audio is what the computer plays on its default output, through PulseAudio or PipeWire with its PulseAudio service. Keys are encrypted with the desktop keyring (GNOME Keyring or KWallet); without one, a key is not saved and the app says so. On a Wayland session the app restarts itself under XWayland so the bar stays on top.
+- **macOS 14.2 or later on Apple Silicon.** `npm run setup` builds `howdunnit.app` and copies it to `~/Applications`. Mac audio asks macOS for permission to record system audio the first time it opens, and the microphone asks for its own permission. Keys are encrypted with your login Keychain.
+
+### Changed
+
+- **Typed answers start sooner,** and the model always answers from the project notes and history it was given. "Not found" appears only when the lookup found nothing.
+- **The first run opens on a new first page,** with the key fields on it.
+- **A finished answer shows only the question and the answer.** The time taken, the "Dunnit" label and the cost line are gone. The preparing card no longer shows spend; it still shows the time left.
+
+### Known limitations
+
+- Intel Macs and macOS before 14.2 are not supported. After each update on macOS, macOS asks once for your login keychain password before the app can read its saved keys. Choose **Always Allow**.
+- Hiding the meeting bar from screen shares is not available on Linux.
+- The packages are built on your computer and are unsigned.
+
 ## [0.3.0] - 2026-12-14 · Cursor chats
 
 ### Added
