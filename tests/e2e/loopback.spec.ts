@@ -149,31 +149,24 @@ test.describe('real loopback (needs a sound device)', () => {
     }
   });
 
-  test('the audio check hears a sound played on this PC through its hidden window', async () => {
+  test('the audio check hears its own chime through the hidden window on this PC', async () => {
     test.skip(
       process.platform !== 'linux',
-      'plays its sound into a PipeWire sink; elsewhere a person checks it with speakers',
+      'needs the chime to come back through a real sink; elsewhere a person checks it with speakers',
     );
     test.setTimeout(120_000);
     const base = tempDir('howdunnit-loopback-check-');
     const app = await launchLoopbackApp(base);
-    let play: ReturnType<typeof spawn> | null = null;
     try {
       const main = await mainPage(app);
       await indexFixture(main);
       await openStartScreen(main);
+      // The check plays a chime as soon as PC audio is open. Hearing it means the chime went out through the default
+      // sink (the PipeWire null sink here) and came back in through the hidden window's capture; nothing else plays.
       await main.getByTestId('audio-test-toggle').click();
-      // Silence on the sink is not reported as heard.
-      await main.waitForTimeout(3_000);
-      await expect(main.getByTestId('audio-heard-pc')).toHaveCount(0);
-
-      const wavPath = join(base, 'tone.wav');
-      writeToneWav(wavPath, 10);
-      play = spawn('paplay', [wavPath], { stdio: 'ignore' });
       await expect(main.getByTestId('audio-heard-pc')).toBeVisible({ timeout: 30_000 });
       await main.getByTestId('audio-test-toggle').click();
     } finally {
-      play?.kill();
       await app.close();
       removeTempDir(base);
     }
