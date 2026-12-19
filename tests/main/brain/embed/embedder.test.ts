@@ -90,14 +90,36 @@ const macArm64Vectors = [
   'a4d7bc3e0a494933de36f5fac46e60cc0de72d4baf8c08d2c05449a283268abc',
   'd47f765b560ea70173236776e93e24d7f7a748b19bfa0400d3614e31b1797818',
 ];
-// One saved list per platform and architecture. Linux x64 matches the Windows x64 list; Windows arm64 differs.
-// An empty list is a placeholder: the test fails and prints the hashes this platform computed, to copy from a CI log.
+const linuxArm64Vectors = [
+  '555d96a17feb099bb5751b95abbfba0ec4f3a510f261e3e3592e633506e9f7c1',
+  '3e1fd966997bfee0a964e5ad9e99ae816fbe0ed37bfbcda699e1019b2caf7691',
+  '4ceb303bf173a4bd5520cd6106b19102783ea527d19da03d76f8a811b3045c75',
+  '82188abc2c452c4050e67194736169356331799e2e20b95ce5a2b1550f59db94',
+  '7d39cabbd5f1ffc1fa056d50434f00cbe274062690daf7b1a3ad12a7679512b2',
+  '0fadd100f2debd760a12ba04e0b5dc90fa2391e165d2f8cd54aa7a7bfd8fcf0e',
+  'ebb670170795216ada70bdad51095be4f67a808a6cb8c45ed98d666dd8aa034e',
+  '026956068399479eaa02592be2363363964a457eed8bf63cec81ac6f37d1b642',
+  '1c1c85700d326068a0b9254d9aac50d28111a83c86c54cf793eacc271178418e',
+  '14808b516fdabbce6c8a61e96eec96df0465b03ae841df9a20277751d169e406',
+  'c81b35266c4a758d1f6f78a1f4168e7eb095dd5695e3630a3c31ac448c22a002',
+  '5f3ff85e0d5e3a3ba7d139b7c3c6ce0d31da71812a3c6ae2a7843082d35b3fc9',
+  'eade55d7abc8e8a5f282559e7a2da5e3de2a99479a78082b05eb6db52bff2d2c',
+  '1920cd61a86d384c9de92dbc812c05c8784ad00014a04b778b7689f03113493a',
+  'c59f5a79fe1940055186c84ee9a0b5b556c771614765c3e95959b92c744d381e',
+  'a06bb2fc3f66f6bc4412605cdce9113a8fc999a4c649517ec1d343e838c325e9',
+  '6e945e658bd392eeedc069901f0aff0f5c7f74f2ed2399b1a631d71e8b3d196c',
+  'e3b5bbc0f4bb1dd84da3da4efb686b3f5c0224fe2c8d21863456f65f8a2fc485',
+  '74c67677366e94414b7d455452989bc50ce61827ada1ac2ef49907e0555c38e3',
+  'f8c02dcafe6b807f8cfdbfa48d8374d7d41593eb81d4b0936ff45536bbb344a0',
+];
+// One saved list per platform and architecture. Linux x64 matches the Windows x64 list; the three arm64 lists all differ.
+// A platform missing from this map fails the test, which prints the hashes it computed, to copy from a CI log.
 const savedVectorsByPlatform: Record<string, string[]> = {
   'win32-x64': windowsX64Vectors,
   'linux-x64': windowsX64Vectors,
   'win32-arm64': windowsArm64Vectors,
   'darwin-arm64': macArm64Vectors,
-  'linux-arm64': [],
+  'linux-arm64': linuxArm64Vectors,
 };
 const platformKey = `${process.platform}-${process.arch}`;
 const savedVectors: string[] | undefined = savedVectorsByPlatform[platformKey];
