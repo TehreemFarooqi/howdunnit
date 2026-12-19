@@ -169,8 +169,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - name: Install PipeWire, Xvfb, and session keyring
-        run: sudo apt-get update && sudo apt-get install -y xvfb gnome-keyring dbus-x11 libsecret-1-0 pipewire pipewire-pulse wireplumber pulseaudio-utils
+      - name: Install PipeWire, Xvfb, a window manager, key sender, speech maker, and session keyring
+        run: sudo apt-get update && sudo apt-get install -y xvfb openbox xdotool espeak-ng gnome-keyring dbus-x11 libsecret-1-0 pipewire pipewire-pulse wireplumber pulseaudio-utils
       - run: npm ci
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
@@ -228,6 +228,23 @@ jobs:
             cat /tmp/pipewire.log /tmp/wireplumber.log /tmp/pipewire-pulse.log || true
             exit 1
           fi
+          # A second null sink stands in for a microphone: its monitor, remapped so Chromium lists it as an input, is the
+          # default source. Sound played into it reaches the app's microphone and not its PC audio capture.
+          pactl load-module module-null-sink sink_name=howdunnit_mic sink_properties=device.description=HowdunnitMic
+          pactl load-module module-remap-source master=howdunnit_mic.monitor source_name=howdunnit_mic_in source_properties=device.description=HowdunnitMicIn
+          mic=0
+          for _ in $(seq 1 40); do
+            if pactl set-default-source howdunnit_mic_in >/dev/null 2>&1 && \
+               [ "$(pactl get-default-source 2>/dev/null || true)" = "howdunnit_mic_in" ]; then
+              mic=1
+              break
+            fi
+            sleep 0.25
+          done
+          if [ "$mic" != 1 ]; then
+            pactl list short sources || true
+            exit 1
+          fi
           pactl info
           pactl list short sources
           # Mirror a packaged Wayland session relaunched on XWayland so display-media cannot rely on a desktop portal.
@@ -235,13 +252,39 @@ jobs:
           export WAYLAND_DISPLAY=wayland-0
           report="${RUNNER_TEMP}/loopback-report.json"
           rm -f "$report"
-          PLAYWRIGHT_JSON_OUTPUT_FILE="$report" xvfb-run -a npx playwright test tests/e2e/loopback.spec.ts --reporter=list,json
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$report" xvfb-run -a sh -c 'openbox --sm-disable & exec npx playwright test tests/e2e/loopback.spec.ts --reporter=list,json'
           # Playwright exits 0 when every test is skipped. This job exists to run them, so a skip fails it.
           node -e 'const s = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).stats; if (s.expected === 0 || s.skipped > 0 || s.unexpected > 0 || s.flaky > 0) { console.error("every loopback test must run and pass: " + JSON.stringify(s)); process.exit(1); }' "$report"
         env:
           HOWDUNNIT_LOOPBACK: '1'
+          HOWDUNNIT_LOOPBACK_MIC: howdunnit_mic
           HOWDUNNIT_REQUIRE_KEYSTORE: '1'
           HOWDUNNIT_PASSWORD_STORE: gnome-libsecret
+
+  # Real macOS audio: Mac audio through the system audio tap, the microphone, and the Answer shortcut through the OS.
+  macos-audio:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Virtual sound devices and privacy grants
+        run: scripts/ci-mac-audio.sh
+      - name: Real macOS PC audio, microphone and Answer shortcut
+        run: |
+          report="${RUNNER_TEMP}/loopback-report.json"
+          rm -f "$report"
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$report" npx playwright test tests/e2e/loopback.spec.ts --reporter=list,json
+          # Playwright exits 0 when every test is skipped. This job exists to run them, so a skip fails it.
+          node -e 'const s = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).stats; if (s.expected === 0 || s.skipped > 0 || s.unexpected > 0 || s.flaky > 0) { console.error("every loopback test must run and pass: " + JSON.stringify(s)); process.exit(1); }' "$report"
+        env:
+          HOWDUNNIT_LOOPBACK: '1'
+          HOWDUNNIT_LOOPBACK_MIC: BlackHole 16ch
 
   ubuntu-arm64:
     runs-on: ubuntu-24.04-arm

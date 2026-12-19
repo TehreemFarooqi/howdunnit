@@ -1,14 +1,17 @@
-// The real loopback path: system audio played on this PC -> display-capture grant in the sandboxed overlay -> video track
+// The real loopback path: system audio played on this computer -> display-capture grant in the sandboxed overlay -> video track
 // removed -> worklet -> audio channel -> main -> answer in the overlay. The speech service is the fake (it hears "loud audio"
-// and returns scripted turns), so this costs nothing. On Linux CI it runs against a real PipeWire null sink with a tone played
-// through `paplay` (and verifies silence produces no turn); on Windows it needs speakers and runs only when HOWDUNNIT_LOOPBACK=1.
+// and returns scripted turns), so this costs nothing. On Linux CI it runs against a real PipeWire null sink, and on macOS CI
+// against the BlackHole virtual device, with a tone played into the default output (and checks that silence produces no
+// turn). On Windows it needs speakers and runs only when HOWDUNNIT_LOOPBACK=1. The Answer shortcut is pressed through the
+// operating system on every platform, so the real global shortcut is what asks.
 import { expect, test, type ElectronApplication } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FAKE_STT_SCRIPT } from './app/fake-stt';
+import { FAKE_STT_MIC_SCRIPT, FAKE_STT_SCRIPT } from './app/fake-stt';
 import { createFixtureProject } from '../helpers/fixture-project';
 import {
+  agreeAndListen,
   appRoot,
   built,
   expectMeetingOver,
@@ -23,7 +26,17 @@ import {
 } from './helpers';
 import { tempDir } from '../helpers/temp';
 
-/** Writes a 16-bit mono PCM WAV file containing a sine tone, for playing into PipeWire via `paplay`. */
+const linux = process.platform === 'linux';
+const mac = process.platform === 'darwin';
+/** Where CI sends sound to a virtual sink rather than speakers: silence can be checked there, and the chime comes back. */
+const virtualSink = linux || mac;
+/**
+ * The virtual microphone a sound can be played into: a PipeWire sink whose monitor is the default source on Linux, the
+ * BlackHole device set as the default input on macOS. Unset on a PC with a real microphone, where the test is skipped.
+ */
+const micDevice = process.env.HOWDUNNIT_LOOPBACK_MIC ?? '';
+
+/** Writes a 16-bit mono PCM WAV file containing a sine tone, for playing into the default output. */
 function writeToneWav(filePath: string, seconds = 4, freqHz = 440, sampleRate = 48_000): void {
   const numSamples = Math.floor(sampleRate * seconds);
   const dataSize = numSamples * 2;
@@ -48,12 +61,55 @@ function writeToneWav(filePath: string, seconds = 4, freqHz = 440, sampleRate = 
   writeFileSync(filePath, buf);
 }
 
+/** Plays a sound file into the default output: `paplay` on Linux, `afplay` on macOS. */
+function playOut(file: string): ChildProcess {
+  return spawn(mac ? 'afplay' : 'paplay', [file], { stdio: 'ignore' });
+}
+
+/**
+ * Spoken words, made on this computer (`say` on macOS, `espeak-ng` on Linux). The microphone runs with noise suppression,
+ * which removes a steady tone, so the microphone is checked with speech.
+ */
+function writeSpeech(base: string): string {
+  const file = join(base, mac ? 'speech.aiff' : 'speech.wav');
+  const text = 'I would check the lease timeout first, and then the backoff before we ship it.';
+  execFileSync(mac ? 'say' : 'espeak-ng', mac ? ['-o', file, text] : ['-w', file, text], { stdio: 'ignore' });
+  return file;
+}
+
+/** Plays the speech three times into the virtual microphone only, not into the output the PC audio capture hears. */
+function speakIntoMic(file: string): ChildProcess {
+  const once = mac ? `sox "${file}" -t coreaudio "${micDevice}"` : `paplay --device="${micDevice}" "${file}"`;
+  return spawn('sh', ['-c', `${once} && ${once} && ${once}`], { stdio: 'ignore' });
+}
+
+/** Presses the Answer shortcut through the operating system, so the registered global shortcut is what fires. */
+function pressAnswerShortcut(): Promise<void> {
+  const [cmd, args]: [string, string[]] = mac
+    ? ['osascript', ['-e', 'tell application "System Events" to keystroke " " using {command down, shift down}']]
+    : linux
+      ? ['xdotool', ['key', 'ctrl+shift+space']]
+      : [
+          'powershell',
+          [
+            '-NoProfile',
+            '-Command',
+            "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^+ ')",
+          ],
+        ];
+  return new Promise<void>((resolve, reject) => {
+    const keys = spawn(cmd, args);
+    keys.on('error', reject);
+    keys.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('could not send the Answer shortcut'))));
+  });
+}
+
 /** The built app with the real loopback grant. On Linux under Xvfb or XWayland it runs on X11 even when WAYLAND_DISPLAY is set, as a packaged Wayland launch does after its relaunch. */
 async function launchLoopbackApp(base: string): Promise<ElectronApplication> {
   const fx = createFixtureProject(join(base, 'fixture'));
   const userData = join(base, 'userData');
   mkdirSync(userData, { recursive: true });
-  const extraArgs = process.platform === 'linux' && process.env.DISPLAY ? ['--ozone-platform=x11'] : [];
+  const extraArgs = linux && process.env.DISPLAY ? ['--ozone-platform=x11'] : [];
   return launchApp(
     userData,
     {
@@ -68,10 +124,10 @@ async function launchLoopbackApp(base: string): Promise<ElectronApplication> {
 }
 
 test.describe('real loopback (needs a sound device)', () => {
-  test.skip(process.env.HOWDUNNIT_LOOPBACK !== '1', 'set HOWDUNNIT_LOOPBACK=1 on a PC with a sound device');
+  test.skip(process.env.HOWDUNNIT_LOOPBACK !== '1', 'set HOWDUNNIT_LOOPBACK=1 on a computer with a sound device');
   test.skip(!built, 'run `npm run build` first');
 
-  test('a sound played on this PC reaches main through the sandboxed bar, and Answer answers', async () => {
+  test('a sound played on this computer reaches main through the sandboxed bar, and the Answer shortcut answers', async () => {
     test.setTimeout(180_000);
     const base = tempDir('howdunnit-loopback-');
     const app = await launchLoopbackApp(base);
@@ -85,8 +141,8 @@ test.describe('real loopback (needs a sound device)', () => {
 
       const scripted = new RegExp(FAKE_STT_SCRIPT.map((line) => line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'));
 
-      if (process.platform === 'linux') {
-        // With nothing playing on the PipeWire null sink, no turn may appear.
+      if (virtualSink) {
+        // With nothing playing on the virtual sink, no turn may appear.
         await overlay.waitForTimeout(5_000);
         await expect(overlay.getByTestId('turn')).toHaveCount(0);
         await expect(overlay.getByTestId('meeting-status')).toHaveText('Listening');
@@ -94,9 +150,9 @@ test.describe('real loopback (needs a sound device)', () => {
 
         const wavPath = join(base, 'tone.wav');
         writeToneWav(wavPath);
-        const play = spawn('paplay', [wavPath], { stdio: 'ignore' });
+        const play = playOut(wavPath);
         try {
-          // Wait for the final scripted turn so no partial turn can replace it before Ask is pressed.
+          // Wait for the final scripted turn so no partial turn can replace it before the shortcut is pressed.
           await expect(overlay.locator('[data-testid="turn"][data-speaker="others"]').first()).toContainText(
             FAKE_STT_SCRIPT[FAKE_STT_SCRIPT.length - 1]!,
             { timeout: 30_000 },
@@ -105,7 +161,8 @@ test.describe('real loopback (needs a sound device)', () => {
           play.kill();
         }
 
-        await overlay.getByTestId('ask-heard').click();
+        // The real global shortcut: the OS delivers it to the registered shortcut, main tells the overlay, the overlay asks.
+        await pressAnswerShortcut();
         // The final scripted turn asks "Why ...", which fake-llm answers from history alone (no source-file).
         await expect(overlay.getByTestId('answer-text')).toContainText('Fake answer from', { timeout: 30_000 });
         await expect(overlay.getByTestId('answer-card')).toContainText(scripted);
@@ -124,18 +181,9 @@ test.describe('real loopback (needs a sound device)', () => {
           play.kill();
         }
 
-        // The real global hotkey: the OS delivers Ctrl+Shift+Space to the registered shortcut, main tells the overlay, the overlay asks.
         // The fake emits both scripted turns from the first loud frames, so which turn is latest when the key lands is not fixed;
         // the check is that a streamed answer with a reference appears, not what it says.
-        await new Promise<void>((resolve, reject) => {
-          const keys = spawn('powershell', [
-            '-NoProfile',
-            '-Command',
-            "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^+ ')",
-          ]);
-          keys.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('could not send the hotkey'))));
-        });
-
+        await pressAnswerShortcut();
         await expect(overlay.getByTestId('answer-text')).toBeVisible({ timeout: 30_000 });
         await expect(overlay.getByTestId('source-file').first()).toBeVisible({ timeout: 30_000 });
       }
@@ -149,10 +197,10 @@ test.describe('real loopback (needs a sound device)', () => {
     }
   });
 
-  test('the audio check hears its own chime through the hidden window on this PC', async () => {
+  test('the audio check hears its own chime through the hidden window on this computer', async () => {
     test.skip(
-      process.platform !== 'linux',
-      'needs the chime to come back through a real sink; elsewhere a person checks it with speakers',
+      !virtualSink,
+      'needs the chime to come back through a virtual sink; elsewhere a person checks it with speakers',
     );
     test.setTimeout(120_000);
     const base = tempDir('howdunnit-loopback-check-');
@@ -162,10 +210,42 @@ test.describe('real loopback (needs a sound device)', () => {
       await indexFixture(main);
       await openStartScreen(main);
       // The check plays a chime as soon as PC audio is open. Hearing it means the chime went out through the default
-      // sink (the PipeWire null sink here) and came back in through the hidden window's capture; nothing else plays.
+      // output (the virtual sink here) and came back in through the hidden window's capture; nothing else plays.
       await main.getByTestId('audio-test-toggle').click();
       await expect(main.getByTestId('audio-heard-pc')).toBeVisible({ timeout: 30_000 });
       await main.getByTestId('audio-test-toggle').click();
+    } finally {
+      await app.close();
+      removeTempDir(base);
+    }
+  });
+
+  test('speech into the microphone becomes the person’s own turn on the bar', async () => {
+    test.skip(micDevice === '', 'set HOWDUNNIT_LOOPBACK_MIC to a virtual microphone that sound can be played into');
+    test.setTimeout(180_000);
+    const base = tempDir('howdunnit-loopback-mic-');
+    const app = await launchLoopbackApp(base);
+    try {
+      const main = await mainPage(app);
+      await indexFixture(main);
+      await openStartScreen(main);
+      await main.getByTestId('meeting-microphone').click();
+      await expect(main.getByTestId('meeting-microphone')).toHaveAttribute('aria-checked', 'true');
+      const overlay = await agreeAndListen(app, main);
+      await expect(overlay.getByTestId('mic-control')).toHaveAttribute('data-state', 'on');
+
+      const play = speakIntoMic(writeSpeech(base));
+      try {
+        await expect(overlay.locator('[data-testid="turn"][data-speaker="you"]').first()).toContainText(
+          FAKE_STT_MIC_SCRIPT[0]!,
+          { timeout: 60_000 },
+        );
+      } finally {
+        play.kill();
+      }
+
+      await pressEnd(overlay);
+      await expectMeetingOver(app, main);
     } finally {
       await app.close();
       removeTempDir(base);
