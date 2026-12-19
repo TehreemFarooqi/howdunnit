@@ -37,8 +37,13 @@ jobs:
           RELEASE_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: node scripts/release-guard.mjs
 
-  windows:
+  # Every CI job, on every OS, on the tagged commit: the same tests, real audio, packing and installs a pull request runs.
+  ci:
     needs: [guard]
+    uses: ./.github/workflows/ci.yml
+
+  windows:
+    needs: [guard, ci]
     runs-on: windows-latest
     permissions:
       contents: read
@@ -51,21 +56,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .nvmrc, cache: npm }
       - run: npm ci
-      # The committed stylesheets must be what the sources generate.
-      - run: npm run design:tokens
-      - run: git diff --exit-code -- src/renderer/common/design
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm run format:check
-      - run: npm test
-      - run: npm run check:licenses
-      - run: npm audit --omit=dev --audit-level=high
       - run: npm run build
-      # The tests of the built output (out/): npm test leaves them out, so they run here, after the build.
-      - run: npm run test:built
-      - run: npm run test:e2e
-        env:
-          HOWDUNNIT_REQUIRE_KEYSTORE: '1'
       # Packs the x64 installer as npm run setup does on an x64 PC, to prove it still packs. It is not attached to the release:
       # users build and install from source, so there is no downloaded exe for SmartScreen to warn about.
       - run: npx electron-builder --win nsis --x64 --publish never
@@ -77,7 +68,7 @@ jobs:
       - run: node scripts/check-package.mjs --arch=arm64 release/win-arm64-unpacked
 
   linux:
-    needs: [guard]
+    needs: [guard, ci]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -111,7 +102,7 @@ jobs:
         run: scripts/ci-linux-smoke.sh release/linux-unpacked
 
   linux-arm64:
-    needs: [guard]
+    needs: [guard, ci]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     permissions:
@@ -144,7 +135,7 @@ jobs:
         run: scripts/ci-linux-smoke.sh release/linux-arm64-unpacked
 
   macos:
-    needs: [guard]
+    needs: [guard, ci]
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
@@ -174,6 +165,11 @@ jobs:
           test "$#" -eq 1
           test -d "$1"
           node scripts/check-package.mjs --platform=darwin "$1"
+      - name: Smoke packed native modules
+        run: |
+          set -- release/mac*/howdunnit.app/Contents
+          test "$#" -eq 1
+          npx electron scripts/smoke-native-modules.mjs --unpacked="$1"
       - run: node scripts/mac-package.mjs release
       - name: An x64 or universal Mac build fails and adds no artifact
         run: |
@@ -194,7 +190,7 @@ jobs:
           CSC_FOR_PULL_REQUEST: true
 
   draft:
-    needs: [guard, windows, linux, linux-arm64, macos]
+    needs: [guard, ci, windows, linux, linux-arm64, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write

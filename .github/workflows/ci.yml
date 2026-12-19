@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # The release workflow runs every job here on the tag before it packs.
+  workflow_call:
 
 permissions:
   contents: read
@@ -83,8 +85,7 @@ jobs:
         with:
           fail-on-severity: high
 
-  # Fork-only Linux check. Not a required check upstream until the maintainer answers
-  # TehreemFarooqi/howdunnit#27 question 8. Known failures are gated by the checker, not ignored.
+  # Linux x64: every check the windows job runs, then the AppImage and deb, the installed deb, and setup on Debian's path.
   ubuntu:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -108,25 +109,13 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check
-      # Vitest exits non-zero when a listed test fails. The checker keeps that status:
-      # listed failures still pass, and a non-zero status with no failing test does not.
-      - name: Unit tests
-        run: |
-          report="${RUNNER_TEMP}/vitest-report.json"
-          rm -f "$report"
-          set +e
-          xvfb-run -a npx vitest run --reporter=default --reporter=json --outputFile="$report"
-          rc=$?
-          set -e
-          node scripts/check-known-failures.mjs --report "$report" --list tests/known-failures/linux.json --vitest-exit "$rc"
+      - run: xvfb-run -a npm test
       - run: npm run build
       - run: xvfb-run -a npm run test:built
       - name: Install a session keyring and a window manager
         run: sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11 libsecret-1-0 openbox
       - name: End to end
         run: |
-          report="${RUNNER_TEMP}/playwright-report.json"
-          rm -f "$report"
           # The account token is stored only when Linux safeStorage is a keyring. The runner's own
           # session bus has a locked keyring: encrypt then waits for a prompt and the sign-in never finishes.
           # A private bus with an unlocked keyring is the same idea as the package smoke, and it does not reuse that lock.
@@ -139,11 +128,8 @@ jobs:
           eval "$(echo 'keyring' | gnome-keyring-daemon --replace --unlock --components=secrets --daemonize)"
           export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-GNOME}"
           export DESKTOP_SESSION="${DESKTOP_SESSION:-gnome}"
-          set +e
           # Under a window manager, as on a Linux desktop: a bare Xvfb ignores a minimise, so the bar's comeback would go untested.
-          PLAYWRIGHT_JSON_OUTPUT_FILE="$report" xvfb-run -a sh -c 'openbox --sm-disable & exec npm run test:e2e -- --reporter=list,json'
-          set -e
-          node scripts/check-known-failures.mjs --report "$report" --list tests/known-failures/linux-e2e.json
+          xvfb-run -a sh -c 'openbox --sm-disable & exec npm run test:e2e'
         env:
           HOWDUNNIT_REQUIRE_KEYSTORE: '1'
           HOWDUNNIT_PASSWORD_STORE: gnome-libsecret
@@ -304,23 +290,13 @@ jobs:
       - run: npm ci
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
-      - name: Unit tests
-        run: |
-          report="${RUNNER_TEMP}/vitest-report.json"
-          rm -f "$report"
-          set +e
-          xvfb-run -a npx vitest run --reporter=default --reporter=json --outputFile="$report"
-          rc=$?
-          set -e
-          node scripts/check-known-failures.mjs --report "$report" --list tests/known-failures/linux.json --vitest-exit "$rc"
+      - run: xvfb-run -a npm test
       - run: npm run build
       - run: xvfb-run -a npm run test:built
       - name: Install a session keyring and a window manager
         run: sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11 libsecret-1-0 openbox
       - name: End to end
         run: |
-          report="${RUNNER_TEMP}/playwright-report.json"
-          rm -f "$report"
           export XDG_RUNTIME_DIR="/tmp/howdunnit-runtime-$(id -u)"
           mkdir -p "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
@@ -330,10 +306,7 @@ jobs:
           eval "$(echo 'keyring' | gnome-keyring-daemon --replace --unlock --components=secrets --daemonize)"
           export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-GNOME}"
           export DESKTOP_SESSION="${DESKTOP_SESSION:-gnome}"
-          set +e
-          PLAYWRIGHT_JSON_OUTPUT_FILE="$report" xvfb-run -a sh -c 'openbox --sm-disable & exec npm run test:e2e -- --reporter=list,json'
-          set -e
-          node scripts/check-known-failures.mjs --report "$report" --list tests/known-failures/linux-e2e.json
+          xvfb-run -a sh -c 'openbox --sm-disable & exec npm run test:e2e'
         env:
           HOWDUNNIT_REQUIRE_KEYSTORE: '1'
           HOWDUNNIT_PASSWORD_STORE: gnome-libsecret
@@ -344,10 +317,12 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
       - run: node scripts/check-package.mjs --platform=linux --arch=arm64 release/linux-arm64-unpacked
+      - name: Smoke packed native modules
+        run: scripts/ci-linux-smoke.sh release/linux-arm64-unpacked
       - name: The installed deb keeps the sandbox on
         run: scripts/ci-linux-installed-sandbox.sh
 
-  # Fork-only macOS check, arm64 only. Same upstream gate as the ubuntu job.
+  # macOS on Apple Silicon: every check the windows job runs, then the dmg and zip, and the app setup installs, opened.
   # The icon is the SVG in package.json. No resized PNG is passed on the command line.
   macos:
     runs-on: macos-15
@@ -373,29 +348,20 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check
-      - name: Unit tests
-        run: |
-          report="${RUNNER_TEMP}/vitest-report.json"
-          rm -f "$report"
-          set +e
-          npx vitest run --reporter=default --reporter=json --outputFile="$report"
-          rc=$?
-          set -e
-          node scripts/check-known-failures.mjs --report "$report" --list tests/known-failures/macos.json --vitest-exit "$rc"
+      - run: npm test
       - run: npm run build
       - run: npm run test:built
-      - name: End to end
-        run: |
-          report="${RUNNER_TEMP}/playwright-report.json"
-          rm -f "$report"
-          set +e
-          PLAYWRIGHT_JSON_OUTPUT_FILE="$report" npm run test:e2e -- --reporter=list,json
-          set -e
-          node scripts/check-known-failures.mjs --report "$report" --list tests/known-failures/macos-e2e.json
+      # The runner has a key store, so a test that needs it must run, not be skipped.
+      - run: npm run test:e2e
         env:
           HOWDUNNIT_REQUIRE_KEYSTORE: '1'
       - name: Pack the arm64 dmg and zip
         run: npx electron-builder --mac dmg zip --arm64 --publish never
+      - name: Smoke packed native modules
+        run: |
+          set -- release/mac*/howdunnit.app/Contents
+          test "$#" -eq 1
+          npx electron scripts/smoke-native-modules.mjs --unpacked="$1"
       - name: The packed app is ad-hoc signed
         run: |
           set -- release/mac/howdunnit.app
@@ -424,3 +390,18 @@ jobs:
           codesign --verify --deep --strict "$HOME/Applications/howdunnit.app"
         env:
           HOWDUNNIT_SETUP_NO_OPEN: '1'
+      - name: The installed app opens with the sandbox on
+        run: scripts/ci-mac-installed.sh
+
+  # Setup on a Linux that is not Debian or Ubuntu: Fedora, in a container. Setup packs the AppImage and installs it for
+  # the user; the installed AppImage opens from its desktop entry through FUSE, with no libfuse2, and the sandbox on.
+  fedora:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Setup installs the AppImage on Fedora, and it opens
+        run: scripts/ci-fedora-setup.sh
