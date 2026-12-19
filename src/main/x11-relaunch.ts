@@ -24,12 +24,23 @@ function onWayland(env: NodeJS.ProcessEnv): boolean {
   return (env.WAYLAND_DISPLAY ?? '') !== '' || env.XDG_SESSION_TYPE === 'wayland';
 }
 
-function isInsideAppDir(execPath: string | undefined, appDir: string | undefined): boolean {
+/** Compares real paths: `execPath` arrives with its links resolved, `APPDIR` as the AppImage runtime built it. */
+function isInsideAppDir(
+  execPath: string | undefined,
+  appDir: string | undefined,
+  realpath: (path: string) => string,
+): boolean {
   if (!execPath || !appDir) return false;
   if (!posix.isAbsolute(execPath) || !posix.isAbsolute(appDir)) return false;
-  const root = posix.resolve(appDir);
+  let root: string;
+  let exe: string;
+  try {
+    root = posix.resolve(realpath(appDir));
+    exe = posix.resolve(realpath(execPath));
+  } catch {
+    return false;
+  }
   if (root === '/') return false;
-  const exe = posix.resolve(execPath);
   const rel = posix.relative(root, exe);
   return rel !== '' && !rel.startsWith('..') && !posix.isAbsolute(rel);
 }
@@ -49,13 +60,19 @@ export function x11RelaunchPlan(input: {
   argv: readonly string[];
   env: NodeJS.ProcessEnv;
   execPath?: string;
+  /** Resolves links in a path (`fs.realpathSync`); throws when the path cannot be read. */
+  realpath?: (path: string) => string;
 }): X11RelaunchPlan {
   if (input.platform !== 'linux' || !input.packaged || input.e2e) return { relaunch: false };
   if (!onWayland(input.env) || (input.env.DISPLAY ?? '') === '') return { relaunch: false };
   if (ozoneRequested(input.argv) || (input.env.HOWDUNNIT_X11_RELAUNCHED ?? '') !== '') return { relaunch: false };
   const args = [...input.argv.slice(1), '--ozone-platform=x11'];
   const image = input.env.APPIMAGE;
-  if (typeof image === 'string' && image !== '' && isInsideAppDir(input.execPath, input.env.APPDIR)) {
+  if (
+    typeof image === 'string' &&
+    image !== '' &&
+    isInsideAppDir(input.execPath, input.env.APPDIR, input.realpath ?? ((path) => path))
+  ) {
     return { relaunch: true, mode: 'spawn', execPath: image, args };
   }
   return { relaunch: true, mode: 'relaunch', args };

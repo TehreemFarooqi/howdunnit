@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { enforceSandbox, sandboxOffReason, type SandboxOffReason } from '../../src/main/sandbox-guard';
+import { enforceSandbox, SANDBOX_OFF_FIX, sandboxOffReason, type SandboxOffReason } from '../../src/main/sandbox-guard';
 
 const base = {
   platform: 'linux',
@@ -68,10 +68,7 @@ describe('enforceSandbox', () => {
       const dialogText = result.shown[0]!;
       expect(dialogText).not.toContain('sandbox-off');
       expect(dialogText).not.toContain(reason);
-      const debPos = dialogText.toLowerCase().indexOf('deb');
-      const flagPos = dialogText.indexOf('--no-sandbox');
-      expect(debPos).toBeGreaterThan(-1);
-      expect(flagPos).toBeGreaterThan(debPos);
+      expect(dialogText).toContain(SANDBOX_OFF_FIX); // the same remedy the log gives
       expect(result.code).toBe(1);
     },
   );

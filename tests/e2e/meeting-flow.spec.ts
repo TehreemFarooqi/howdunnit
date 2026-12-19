@@ -116,7 +116,21 @@ test.describe('meeting path', () => {
         expect(facts).not.toBeNull();
         expect(facts!.onTop).toBe(true);
         if (process.platform === 'linux') {
-          await onBarWindow(app, (win) => win.minimize());
+          // Only a window manager minimises a window: under a bare Xvfb the call does nothing, and the comeback below would
+          // hold whatever the app does. The minimize event shows that the bar really went down.
+          await onBarWindow(app, (win) => {
+            const seen = globalThis as { barMinimizeSeen?: boolean };
+            seen.barMinimizeSeen = false;
+            win.once('minimize', () => {
+              seen.barMinimizeSeen = true;
+            });
+            win.minimize();
+          });
+          await expect
+            .poll(() => app.evaluate(() => (globalThis as { barMinimizeSeen?: boolean }).barMinimizeSeen === true), {
+              timeout: 5_000,
+            })
+            .toBe(true);
           await expect
             .poll(
               () =>
@@ -171,24 +185,33 @@ test.describe('meeting path', () => {
                 { timeout: 15_000 },
               )
               .toBe(true);
+            // isFullScreen() turns true when the change starts. The switch to the other app's own Space is over only when
+            // its window covers the whole display, so the window list is read after that.
+            const display = await otherApp.evaluate(({ BrowserWindow, screen }) => {
+              const win = BrowserWindow.getAllWindows()[0]!;
+              return screen.getDisplayMatching(win.getBounds()).bounds;
+            });
+            const coversDisplay = (w: { width: number; height: number }): boolean =>
+              w.width >= display.width - 2 && w.height >= display.height - 2;
             await expect
-              .poll(
-                () => macOnScreenWindows(fsDir).some((w) => w.pid === otherPid && w.width >= 600 && w.height >= 400),
-                { timeout: 15_000 },
-              )
+              .poll(() => macOnScreenWindows(fsDir).some((w) => w.pid === otherPid && coversDisplay(w)), {
+                timeout: 15_000,
+              })
               .toBe(true);
-            await bar.waitForTimeout(500);
-            const onScreen = macOnScreenWindows(fsDir);
-            expect(onScreen.some((w) => w.pid === otherPid && w.width >= 600 && w.height >= 400)).toBe(true);
-            expect(
-              onScreen.some(
-                (w) =>
-                  w.pid === appPid &&
-                  w.layer > 0 &&
-                  Math.abs(w.width - barBounds.width) <= 4 &&
-                  Math.abs(w.height - barBounds.height) <= 4,
-              ),
-            ).toBe(true);
+            const barOnScreen = (): boolean => {
+              const onScreen = macOnScreenWindows(fsDir);
+              return (
+                onScreen.some((w) => w.pid === otherPid && coversDisplay(w)) &&
+                onScreen.some(
+                  (w) =>
+                    w.pid === appPid &&
+                    w.layer > 0 &&
+                    Math.abs(w.width - barBounds.width) <= 4 &&
+                    Math.abs(w.height - barBounds.height) <= 4,
+                )
+              );
+            };
+            await expect.poll(barOnScreen, { timeout: 5_000 }).toBe(true);
           } finally {
             await otherApp.close();
             if (otherPid > 0) {

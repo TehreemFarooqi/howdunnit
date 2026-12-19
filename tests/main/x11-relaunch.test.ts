@@ -98,6 +98,48 @@ describe('x11RelaunchPlan', () => {
       execPath: '/home/me/howdunnit.AppImage',
       args: ['--some-flag', '--ozone-platform=x11'],
     });
+    // execPath has its links resolved; APPDIR is the mount path as the runtime built it, which may run through a link
+    // (TMPDIR behind a symlink). Both are compared as real paths.
+    const links: Record<string, string> = { '/home/me/tmp/.mount_howdun123': '/var/scratch/.mount_howdun123' };
+    const throughLink = x11RelaunchPlan({
+      platform: 'linux',
+      packaged: true,
+      e2e: false,
+      argv,
+      env: {
+        WAYLAND_DISPLAY: 'wayland-0',
+        DISPLAY: ':0',
+        APPIMAGE: '/home/me/howdunnit.AppImage',
+        APPDIR: '/home/me/tmp/.mount_howdun123',
+      },
+      execPath: '/var/scratch/.mount_howdun123/howdunnit',
+      realpath: (p) => links[p] ?? p,
+    });
+    expect(throughLink).toEqual({
+      relaunch: true,
+      mode: 'spawn',
+      execPath: '/home/me/howdunnit.AppImage',
+      args: ['--some-flag', '--ozone-platform=x11'],
+    });
+    // A path that cannot be resolved (gone, or unreadable) never counts as inside.
+    expect(
+      x11RelaunchPlan({
+        platform: 'linux',
+        packaged: true,
+        e2e: false,
+        argv,
+        env: {
+          WAYLAND_DISPLAY: 'wayland-0',
+          DISPLAY: ':0',
+          APPIMAGE: '/home/me/howdunnit.AppImage',
+          APPDIR: '/tmp/.mount_howdun123',
+        },
+        execPath: '/tmp/.mount_howdun123/howdunnit',
+        realpath: () => {
+          throw new Error('ENOENT');
+        },
+      }),
+    ).toEqual({ relaunch: true, mode: 'relaunch', args: ['--some-flag', '--ozone-platform=x11'] });
     // A .deb started from a terminal inside an AppImage editor inherits APPIMAGE and APPDIR from the editor.
     const fromEditor = x11RelaunchPlan({
       platform: 'linux',

@@ -15,7 +15,7 @@ import {
   provideAccount,
   serviceOverrides,
 } from './services/registry';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { registerLlmProvider } from './services/llm/registry';
 import { registerSttProvider } from './services/stt/registry';
@@ -80,6 +80,7 @@ const x11 = x11RelaunchPlan({
   argv: process.argv,
   env: process.env,
   execPath: process.execPath,
+  realpath: realpathSync,
 });
 if (!sandboxOff && x11.relaunch) {
   runX11Relaunch(x11, {

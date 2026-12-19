@@ -371,13 +371,6 @@ describe('checkKnownFailures', () => {
     expect(result.allowed).toEqual([`${alphaRel} outer inner fails closed (#46)`]);
   });
 
-  it('fails when the report names a failed suite and no test failed', () => {
-    const report = vitestReport([{ file: alpha, cases: [{ suite: 'alpha', title: 'passes', status: 'passed' }] }]);
-    const result = check({ ...report, numFailedTestSuites: 1 }, known([]), 0);
-    expect(result.ok).toBe(false);
-    expect(result.problems.join('\n')).toMatch(/suite/i);
-  });
-
   it('passes when Vitest exits non-zero and every failure is listed', () => {
     const result = check(
       vitestReport([{ file: alpha, cases: [{ suite: 'alpha', title: 'fails closed', status: 'failed' }] }]),

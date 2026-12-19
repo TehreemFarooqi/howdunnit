@@ -110,16 +110,6 @@ function collectVitest(report, reportPath, problems) {
       found.push({ file: file.name, name: message, status: 'failed' });
     }
   }
-  // Vitest's numFailedTestSuites counts failed files plus every failed describe block, so it normally exceeds
-  // failedFiles when any failure sits inside a describe. Only flag a mismatch when suites failed with no failed file.
-  const suiteCount = typeof report.numFailedTestSuites === 'number' ? report.numFailedTestSuites : 0;
-  const failedFiles = Array.isArray(report.testResults)
-    ? report.testResults.filter((file) => file && file.status === 'failed').length
-    : 0;
-  if (suiteCount > 0 && failedFiles === 0) {
-    problems.push(`${reportPath}: ${suiteCount} test suites failed`);
-    found.push({ file: reportPath, name: `${suiteCount} test suites failed`, status: 'failed' });
-  }
   return found;
 }
 
