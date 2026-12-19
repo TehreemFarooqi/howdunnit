@@ -73,7 +73,11 @@ function playOut(file: string): ChildProcess {
 function writeSpeech(base: string): string {
   const file = join(base, mac ? 'speech.aiff' : 'speech.wav');
   const text = 'I would check the lease timeout first, and then the backoff before we ship it.';
-  execFileSync(mac ? 'say' : 'espeak-ng', mac ? ['-o', file, text] : ['-w', file, text], { stdio: 'ignore' });
+  // Stereo on macOS: the player puts a mono file on the centre channel (3) of the 16-channel virtual microphone, and the
+  // microphone is read from channels 1 and 2. A stereo file lands on those two.
+  execFileSync(mac ? 'say' : 'espeak-ng', mac ? ['--channels=2', '-o', file, text] : ['-w', file, text], {
+    stdio: 'ignore',
+  });
   return file;
 }
 
