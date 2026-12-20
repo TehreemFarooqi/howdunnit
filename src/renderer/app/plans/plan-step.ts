@@ -65,3 +65,32 @@ export function watchForPlan(w: WatchPlan): () => void {
     clearTimeout(timer);
   };
 }
+
+export interface PricingOpenerHandlers {
+  onStart(): void;
+  onOpened(): void;
+  onError(err: unknown): void;
+}
+
+/**
+ * The action that opens the pricing page. It is in flight from the moment it is called until the open settles, and a call made meanwhile
+ * does nothing. The flag is held here, not in a render, so two clicks before the screen redraws still open the page once.
+ */
+export function createPricingOpener(open: () => Promise<void>, h: PricingOpenerHandlers): () => void {
+  let inFlight = false;
+  return () => {
+    if (inFlight) return;
+    inFlight = true;
+    h.onStart();
+    open().then(
+      () => {
+        inFlight = false;
+        h.onOpened();
+      },
+      (err: unknown) => {
+        inFlight = false;
+        h.onError(err);
+      },
+    );
+  };
+}

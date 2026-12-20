@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Mark } from '../../common/design/Icon';
 import { cleanIpcError } from '../../common/format';
 import { cycleIndex } from '../home/prepare-flow';
-import { blocksCheckout, fundedStatus, watchForPlan } from './plan-step';
+import { blocksCheckout, createPricingOpener, fundedStatus, watchForPlan } from './plan-step';
 
 const FOCUSABLE = 'button:not(:disabled), [tabindex="0"]';
 
@@ -191,21 +191,22 @@ export function PlanStep({ onFunded, onCancel }: { onFunded: () => void; onCance
     });
   }, [phase]);
 
-  const openPricing = (): void => {
-    if (latest.current.opening) return;
-    setError(null);
-    setOpening(true);
-    window.howdunnit.accountOpenWeb('pricing').then(
-      () => {
+  const openPricing = useRef(
+    createPricingOpener(() => window.howdunnit.accountOpenWeb('pricing'), {
+      onStart: () => {
+        setError(null);
+        setOpening(true);
+      },
+      onOpened: () => {
         setOpening(false);
         setPhase('waiting');
       },
-      (err: unknown) => {
+      onError: (err) => {
         setOpening(false);
         setError(cleanIpcError(err));
       },
-    );
-  };
+    }),
+  ).current;
 
   return (
     <PlanStepView

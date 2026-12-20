@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   blocksCheckout,
+  createPricingOpener,
   fundedStatus,
   WAIT_MAX_MS,
   WAIT_POLL_MS,
@@ -136,5 +137,62 @@ describe('waiting for the payment', () => {
     await vi.advanceTimersByTimeAsync(WAIT_POLL_MS);
     expect(onFunded).not.toHaveBeenCalled();
     vi.useRealTimers();
+  });
+});
+
+describe('opening the pricing page', () => {
+  const deferred = (): { promise: Promise<void>; resolve: () => void; reject: (e: unknown) => void } => {
+    let resolve!: () => void;
+    let reject!: (e: unknown) => void;
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+  const setup = (open: () => Promise<void>) => {
+    const events: string[] = [];
+    const click = createPricingOpener(open, {
+      onStart: () => events.push('start'),
+      onOpened: () => events.push('opened'),
+      onError: (e) => events.push(`error:${String(e)}`),
+    });
+    return { click, events };
+  };
+
+  it('opens once and then reports it opened', async () => {
+    const d = deferred();
+    const open = vi.fn(() => d.promise);
+    const { click, events } = setup(open);
+    click();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(events).toEqual(['start']);
+    d.resolve();
+    await d.promise;
+    await Promise.resolve();
+    expect(events).toEqual(['start', 'opened']);
+  });
+
+  it('a second click before the first finishes opens nothing more', async () => {
+    const d = deferred();
+    const open = vi.fn(() => d.promise);
+    const { click } = setup(open);
+    click();
+    click();
+    expect(open).toHaveBeenCalledTimes(1);
+    d.resolve();
+    await d.promise;
+  });
+
+  it('a failed open reports the error and can be tried again', async () => {
+    const open = vi.fn().mockRejectedValueOnce(new Error('no browser')).mockResolvedValueOnce(undefined);
+    const { click, events } = setup(open);
+    click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(events).toEqual(['start', 'error:Error: no browser']);
+    click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(events.at(-1)).toBe('opened');
   });
 });
