@@ -6,18 +6,13 @@ import { settings } from '../services/config/settings';
 import { getNotes } from '../services/registry';
 import type { AccountSignInStarted, AccountStatus, AccountUseResult } from '../../shared/types';
 import type { AccountService, ServerAccountStatus } from '../services/account/account-service';
-import { PaymentError } from '../services/account/payments';
-import { PAYMENT_SENTENCES, type PlanList } from '../../shared/payments';
 import { MEETING_RUNNING } from '../services/project/consent-text';
 import { mainWindowId } from '../windows/main-window';
 import { handle } from './handle';
 import { UserFacingError } from './user-facing-error';
 
 export interface AccountIpcDeps {
-  service: Pick<
-    AccountService,
-    'status' | 'startSignIn' | 'acceptPastedCode' | 'signOut' | 'hasToken' | 'plans' | 'checkout' | 'openBilling'
-  >;
+  service: Pick<AccountService, 'status' | 'startSignIn' | 'acceptPastedCode' | 'signOut' | 'hasToken' | 'openWeb'>;
   /** A meeting is starting or listening, or a bar exists (T26). */
   meetingActive(): boolean;
   /** The projects whose agreement to send them to the AI provider is on record, by id and name, as they are now. */
@@ -61,21 +56,11 @@ export function registerAccountIpc(d: AccountIpcDeps): void {
     await d.service.signOut();
   });
   handle(IPC.accountHostedProjects, INVOKE_ARGS[IPC.accountHostedProjects], () => d.preparedProjects());
-  // A payment call that fails reaches the window as the sentence for the server's code, and as nothing else of the failure.
-  const sentence = async <T>(run: () => Promise<T>): Promise<T> => {
-    try {
-      return await run();
-    } catch (err) {
-      if (err instanceof PaymentError) throw new UserFacingError(PAYMENT_SENTENCES[err.reason]);
-      throw err;
-    }
-  };
-  handle(IPC.accountPlans, INVOKE_ARGS[IPC.accountPlans], (): Promise<PlanList> => sentence(() => d.service.plans()));
-  handle(IPC.accountCheckout, INVOKE_ARGS[IPC.accountCheckout], (_e, req) => {
-    notDuringMeeting();
-    return sentence(() => d.service.checkout(req));
+  // The pricing page is where a plan is bought, so it is refused while a meeting runs as a checkout was; the account page is not.
+  handle(IPC.accountOpenWeb, INVOKE_ARGS[IPC.accountOpenWeb], (_e, page) => {
+    if (page === 'pricing') notDuringMeeting();
+    return d.service.openWeb(page);
   });
-  handle(IPC.accountBilling, INVOKE_ARGS[IPC.accountBilling], () => sentence(() => d.service.openBilling()));
   handle(
     IPC.accountUse,
     INVOKE_ARGS[IPC.accountUse],

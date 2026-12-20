@@ -1,7 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { AUDIO_FORMAT, type AudioSourceTag } from '../shared/audio';
 import { IPC } from '../shared/ipc-channels';
-import type { BillingPeriod, PlanList, PrepareOutcome } from '../shared/payments';
+import type { PrepareOutcome } from '../shared/payments';
+import type { WebPage } from '../shared/web-pages';
 import type {
   AccountResult,
   AccountStatus,
@@ -135,13 +136,8 @@ const api = {
   accountUse: (confirmedProjectIds: string[]): Promise<AccountUseResult> =>
     ipcRenderer.invoke(IPC.accountUse, { confirmedProjectIds }),
   accountHostedProjects: (): Promise<{ id: string; name: string }[]> => ipcRenderer.invoke(IPC.accountHostedProjects),
-  /** The plans the account server offers, with their prices (Store build only). */
-  accountPlans: (): Promise<PlanList> => ipcRenderer.invoke(IPC.accountPlans),
-  /** Starts a checkout for a plan from the list; main opens Creem's page in the browser. Resolves when it has. */
-  accountCheckout: (plan: string, period: BillingPeriod): Promise<void> =>
-    ipcRenderer.invoke(IPC.accountCheckout, { plan, period }),
-  /** Opens Creem's billing page for the account's plan in the browser. */
-  accountBilling: (): Promise<void> => ipcRenderer.invoke(IPC.accountBilling),
+  /** Opens the website's pricing or account page in the browser; main builds the address (Store build only). */
+  accountOpenWeb: (page: WebPage): Promise<void> => ipcRenderer.invoke(IPC.accountOpenWeb, page),
   /** The account state changed (signed in or out, or a token the server no longer knows was cleared). Carries no payload: ask again. */
   onAccountChanged: (cb: () => void) => listen<void>(IPC.evAccountChanged, () => cb()),
 

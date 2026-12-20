@@ -3,8 +3,7 @@ import { newSignIn, type PendingSignIn } from './pkce';
 import { accountReasonOfResponse } from '../../../shared/account-reasons';
 import type { AccountResult, ServerAccountStatus } from '../../../shared/types';
 import { normalisePastedCode, parseHandBack } from './hand-back';
-import { fetchPlans, openBilling, PaymentError, startCheckout, type PaymentsDeps } from './payments';
-import type { CheckoutRequest, PlanList } from '../../../shared/payments';
+import type { WebPage } from '../../../shared/web-pages';
 
 export const SIGN_IN_WINDOW_MS = 5 * 60_000;
 /** How long a revoke waits for the server. It is best effort: the local sign-out never waits for it. */
@@ -159,38 +158,9 @@ export class AccountService {
 
   private rechecking: Promise<void> | null = null;
 
-  private get payments(): PaymentsDeps {
-    return {
-      host: this.deps.host,
-      readToken: this.deps.readToken,
-      fetch: this.deps.fetch,
-      openExternal: this.deps.openExternal,
-    };
-  }
-
-  /** A payment call that the server refused as signed out has the account state read again, as every other refused call does. */
-  private async paymentCall<T>(run: () => Promise<T>): Promise<T> {
-    try {
-      return await run();
-    } catch (e) {
-      if (e instanceof PaymentError && e.reason === 'not_signed_in') void this.recheckAfterRefusal();
-      throw e;
-    }
-  }
-
-  /** The plans the server offers, with their prices. Rejects with a PaymentError. */
-  plans(): Promise<PlanList> {
-    return this.paymentCall(() => fetchPlans(this.payments));
-  }
-
-  /** Starts a checkout for a plan from the list and opens Creem's page for it in the browser. Rejects with a PaymentError. */
-  checkout(req: CheckoutRequest): Promise<void> {
-    return this.paymentCall(() => startCheckout(this.payments, req));
-  }
-
-  /** Opens Creem's billing page for the account's plan in the browser. Rejects with a PaymentError. */
-  openBilling(): Promise<void> {
-    return this.paymentCall(() => openBilling(this.payments));
+  /** Opens one of the website's two pages in the browser, on the account server's origin (the server sends a browser on to the website). No request is made and no token is sent. */
+  openWeb(page: WebPage): Promise<void> {
+    return this.deps.openExternal(new URL(`/${page}`, this.deps.host()).toString());
   }
 
   /**

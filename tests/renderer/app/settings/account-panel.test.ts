@@ -722,7 +722,7 @@ describe('the plan and the billing in the account panel', () => {
     const m = panel({ status: signedIn('pending'), onChoosePlan: noop });
     expect(strip(m)).not.toMatch(/Account: Active/);
     expect(buttonNamed(m, 'Choose a plan')).toBeDefined();
-    expect(buttonNamed(m, 'Manage billing')).toBeUndefined();
+    expect(buttonNamed(m, 'Manage account')).toBeUndefined();
   });
 
   it('Choose a plan is drawn only where the caller can open the plan step, and never for an active or stopped account', () => {
@@ -731,57 +731,57 @@ describe('the plan and the billing in the account panel', () => {
     expect(buttonNamed(panel({ status: signedIn('stopped'), onChoosePlan: noop }), 'Choose a plan')).toBeUndefined();
   });
 
-  it('a busy panel keeps focus on Choose a plan and Manage billing: they are aria-disabled, not disabled', () => {
+  it('a busy panel keeps focus on Choose a plan and Manage account: they are aria-disabled, not disabled', () => {
     const pending = panel({ status: signedIn('pending'), onChoosePlan: noop, busy: true });
     expect(isBusyGrey(buttonNamed(pending, 'Choose a plan'))).toBe(true);
-    const active = panel({ status: withBilling(signedIn('active'), yearly), onManageBilling: noop, busy: true });
-    expect(isBusyGrey(buttonNamed(active, 'Manage billing'))).toBe(true);
+    const active = panel({ status: withBilling(signedIn('active'), yearly), onManageAccount: noop, busy: true });
+    expect(isBusyGrey(buttonNamed(active, 'Manage account'))).toBe(true);
   });
 
-  it('an account with a plan and a subscription says when it renews and offers Manage billing', () => {
-    const m = panel({ status: withBilling(signedIn('active'), yearly), onManageBilling: noop });
+  it('an account with a plan and a subscription says when it renews and offers Manage account', () => {
+    const m = panel({ status: withBilling(signedIn('active'), yearly), onManageAccount: noop });
     expect(strip(m)).toContain('Renews on 18 December 2027');
-    expect(buttonNamed(m, 'Manage billing')).toBeDefined();
+    expect(buttonNamed(m, 'Manage account')).toBeDefined();
     expect(buttonNamed(m, 'Choose a plan')).toBeUndefined();
   });
 
   it('a subscription set to end says when it ends, not when it renews', () => {
     const ending = { period: 'month', status: 'scheduled_cancel', renewsAt: null, endsAt: '2027-01-14T09:00:00.000Z' };
-    const m = panel({ status: withBilling(signedIn('active'), ending), onManageBilling: noop });
+    const m = panel({ status: withBilling(signedIn('active'), ending), onManageAccount: noop });
     expect(strip(m)).toContain('Ends on 14 January 2027');
     expect(strip(m)).not.toContain('Renews on');
   });
 
-  it('an account with a plan and no subscription has no renewal line and no Manage billing', () => {
+  it('an account with a plan and no subscription has no renewal line and no Manage account', () => {
     for (const billing of [null, undefined]) {
-      const m = panel({ status: withBilling(signedIn('active'), billing), onManageBilling: noop });
+      const m = panel({ status: withBilling(signedIn('active'), billing), onManageAccount: noop });
       expect(strip(m)).not.toMatch(/Renews on|Ends on/);
-      expect(buttonNamed(m, 'Manage billing')).toBeUndefined();
+      expect(buttonNamed(m, 'Manage account')).toBeUndefined();
     }
   });
 
   it.each(['active', 'trialing', 'past_due', 'scheduled_cancel', 'paused'])(
-    'a pending account whose subscription is %s is offered Manage billing, a line that names it, and no Choose a plan',
+    'a pending account whose subscription is %s is offered Manage account, a line that names it, and no Choose a plan',
     (st) => {
       const m = panel({
         status: withBilling(signedIn('pending'), { period: 'month', status: st, renewsAt: null, endsAt: null }),
         onChoosePlan: noop,
-        onManageBilling: noop,
+        onManageAccount: noop,
       });
-      expect(buttonNamed(m, 'Manage billing')).toBeDefined();
+      expect(buttonNamed(m, 'Manage account')).toBeDefined();
       expect(buttonNamed(m, 'Choose a plan')).toBeUndefined();
-      expect(strip(m)).toContain('Use Manage billing');
+      expect(strip(m)).toContain('Use Manage account');
     },
   );
 
-  it('a subscription that has ended does not block Choose a plan, and Manage billing stays', () => {
+  it('a subscription that has ended does not block Choose a plan, and Manage account stays', () => {
     const m = panel({
       status: withBilling(signedIn('pending'), { period: 'month', status: 'canceled', renewsAt: null, endsAt: null }),
       onChoosePlan: noop,
-      onManageBilling: noop,
+      onManageAccount: noop,
     });
     expect(buttonNamed(m, 'Choose a plan')).toBeDefined();
-    expect(buttonNamed(m, 'Manage billing')).toBeDefined();
+    expect(buttonNamed(m, 'Manage account')).toBeDefined();
   });
 
   it('the plan step stays open only while somebody is signed in, so a new sign-in never finds it open', () => {

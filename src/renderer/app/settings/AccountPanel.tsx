@@ -83,12 +83,12 @@ export interface AccountPanelViewProps {
   onOwnKeys?: () => void;
   /** Opens the plan step. Given, a pending account is offered Choose a plan. */
   onChoosePlan?: () => void;
-  /** Opens the billing page. Given, an account with a subscription is offered Manage billing. */
-  onManageBilling?: () => void;
+  /** Opens the account page on the website. Given, an account with a subscription is offered Manage account. */
+  onManageAccount?: () => void;
   /** The plan step, drawn in the panel while it is open. */
   planStep?: React.ReactNode;
   choosePlanRef?: React.Ref<HTMLButtonElement>;
-  manageBillingRef?: React.Ref<HTMLButtonElement>;
+  manageAccountRef?: React.Ref<HTMLButtonElement>;
   /** Leaves out the line that tells a signed-out person what signing in does, where the page already says it (the welcome page). */
   hideIntro?: boolean;
 }
@@ -327,7 +327,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
       {status.status === 'active' ? <PlanMeters status={status} /> : null}
       {status.status === 'pending' && blocksCheckout({ ...status }) && (
         <p className="body-s" data-testid="plan-subscribed">
-          This account has a subscription. Use Manage billing to manage it.
+          This account has a subscription. Use Manage account to manage it.
         </p>
       )}
       {billing && (
@@ -358,13 +358,13 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
                 Choose a plan
               </button>
             )}
-            {status.billing && p.onManageBilling && (
+            {status.billing && p.onManageAccount && (
               <button
-                ref={p.manageBillingRef}
+                ref={p.manageAccountRef}
                 className="hd-btn hd-btn--secondary hd-btn--sm"
-                {...busyProps(p.busy, p.onManageBilling)}
+                {...busyProps(p.busy, p.onManageAccount)}
               >
-                Manage billing
+                Manage account
               </button>
             )}
             <button
@@ -442,7 +442,7 @@ export function AccountPanel({
   const signInButton = useRef<HTMLButtonElement>(null);
   const openAgainButton = useRef<HTMLButtonElement>(null);
   const choosePlanButton = useRef<HTMLButtonElement>(null);
-  const manageBillingButton = useRef<HTMLButtonElement>(null);
+  const manageAccountButton = useRef<HTMLButtonElement>(null);
   const [planOpen, setPlanOpen] = useState(false);
   const label = signInLabel(startIntent);
   const [pendingFocus, setPendingFocus] = useState<FocusRequest | null>(null);
@@ -616,7 +616,7 @@ export function AccountPanel({
   const closePlan = async (paid: boolean): Promise<void> => {
     setPlanOpen(false);
     if (paid) await refresh();
-    requestAnimationFrame(() => (choosePlanButton.current ?? manageBillingButton.current)?.focus());
+    requestAnimationFrame(() => (choosePlanButton.current ?? manageAccountButton.current)?.focus());
   };
 
   const closeConfirm = (): void => {
@@ -684,9 +684,9 @@ export function AccountPanel({
           ? {}
           : {
               onChoosePlan: () => setPlanOpen(true),
-              onManageBilling: () => void act(() => window.howdunnit.accountBilling()),
+              onManageAccount: () => void act(() => window.howdunnit.accountOpenWeb('account')),
               choosePlanRef: choosePlanButton,
-              manageBillingRef: manageBillingButton,
+              manageAccountRef: manageAccountButton,
               planStep: planStepOpen(planOpen, status) ? (
                 <PlanStep onFunded={() => void closePlan(true)} onCancel={() => void closePlan(false)} />
               ) : null,

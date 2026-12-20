@@ -2,6 +2,12 @@
 
 All notable changes to Howdunnit are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- **Store build: plans are bought on the website.** The plan step has one button that opens the pricing page in your browser, where you buy a plan with the same account, and then waits for the payment. Settings shows **Manage account**, which opens the account page on the website, in place of **Manage billing**. Usage meters stay in Settings.
+
 ## [0.4.0] - 2026-12-19 · Linux and macOS
 
 ### Added

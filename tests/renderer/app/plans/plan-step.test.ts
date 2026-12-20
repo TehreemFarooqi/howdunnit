@@ -2,73 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   blocksCheckout,
   fundedStatus,
-  limitLines,
-  priceLine,
   WAIT_MAX_MS,
   WAIT_POLL_MS,
   watchForPlan,
 } from '../../../../src/renderer/app/plans/plan-step';
-import type { PlanOffer } from '../../../../src/shared/payments';
 import type { AccountStatus } from '../../../../src/shared/types';
 
-const starter: PlanOffer = {
-  id: 'starter',
-  name: 'Starter',
-  limits: { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 },
-  prices: { month: 2400, year: 22800 },
-};
-
-describe('the price of a plan', () => {
-  it('monthly is the monthly price; yearly is the price per month with the year beside it', () => {
-    expect(priceLine(starter, 'month', 'USD')).toBe('$24 a month');
-    expect(priceLine(starter, 'year', 'USD')).toBe('$19 a month, billed $228 a year');
-  });
-
-  it('keeps the cents when a yearly price does not divide into whole currency units', () => {
-    const odd = { ...starter, prices: { month: 2450, year: 24900 } };
-    expect(priceLine(odd, 'month', 'USD')).toBe('$24.50 a month');
-    expect(priceLine(odd, 'year', 'USD')).toBe('$20.75 a month, billed $249 a year');
-  });
-
-  it('is null for a period the plan is not offered in', () => {
-    expect(priceLine({ ...starter, prices: { month: 2400, year: null } }, 'year', 'USD')).toBeNull();
-    expect(priceLine({ ...starter, prices: { month: null, year: 22800 } }, 'month', 'USD')).toBeNull();
-  });
-});
-
-describe('the limits of a plan, as plain lines', () => {
-  it('names every limit with its number', () => {
-    expect(limitLines(starter.limits)).toEqual([
-      '4 hours of meetings a month',
-      '500 typed questions a month',
-      '30 new pages a month',
-      '60 page updates a month',
-      '2 projects',
-    ]);
-  });
-
-  it('writes large numbers with a thousands separator', () => {
-    const lines = limitLines({
-      meetingMinutes: 1200,
-      typedQuestions: 4000,
-      newPages: 200,
-      pageUpdates: 1000,
-      projects: 12,
-    });
-    expect(lines).toContain('4,000 typed questions a month');
-    expect(lines).toContain('1,000 page updates a month');
-  });
-
-  it('reads right for one of a thing and for part hours', () => {
-    expect(limitLines({ meetingMinutes: 90, typedQuestions: 1, newPages: 1, pageUpdates: 1, projects: 1 })).toEqual([
-      '1 h 30 min of meetings a month',
-      '1 typed question a month',
-      '1 new page a month',
-      '1 page update a month',
-      '1 project',
-    ]);
-  });
-});
+const limits = { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 };
 
 describe('when an account counts as funded', () => {
   const readable = (over: Record<string, unknown>): AccountStatus =>
@@ -78,7 +18,7 @@ describe('when an account counts as funded', () => {
       email: 'a@b.test',
       status: 'active',
       plan: { id: 'starter', name: 'Starter' },
-      limits: starter.limits,
+      limits,
       used: { meetingMinutes: 0, typedQuestions: 0, newPages: 0, pageUpdates: 0 },
       resetsAt: '2027-01-01T00:00:00.000Z',
       ...over,

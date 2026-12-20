@@ -137,7 +137,7 @@ const SAMPLE_ARGS: Record<string, unknown[][]> = {
   // `accountUse` takes the ids (the preload wraps them as { confirmedProjectIds } for the wire): one list that is not the prepared one, and an empty one.
   accountPasteCode: [['abc']],
   accountUse: [[['abc123']], [[]]],
-  accountCheckout: [['starter', 'month']],
+  accountOpenWeb: [['pricing']],
 };
 const NO_ARGS = new Set([
   'settingsGet',
@@ -155,8 +155,6 @@ const NO_ARGS = new Set([
   'accountSignIn',
   'accountSignOut',
   'accountHostedProjects',
-  'accountPlans',
-  'accountBilling',
 ]);
 const NO_DATA = new Set(['meetingStop', 'sendMeetingAudio']);
 

@@ -476,30 +476,19 @@ describe('the billing of an account with a plan', () => {
   });
 });
 
-describe('payment calls through the service', () => {
-  it('a checkout sends the stored token to the account host and opens the page the server named', async () => {
-    const fetch = vi.fn(async () => Response.json({ url: 'https://checkout.creem.io/pay/1' }));
-    const t = setup({ readToken: () => 'tok', fetch: fetch as unknown as typeof globalThis.fetch });
-    await t.svc.checkout({ plan: 'pro', period: 'month' });
-    expect(t.opened).toEqual(['https://checkout.creem.io/pay/1']);
-    const [url, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
-    expect(String(url)).toBe('https://api.howdunnit.com/app/checkout');
-    expect((init!.headers as Record<string, string>)['x-api-key']).toBe('tok');
+describe('opening the website', () => {
+  it('opens the pricing page and the account page on the account host, and nothing else', async () => {
+    const t = setup();
+    await t.svc.openWeb('pricing');
+    await t.svc.openWeb('account');
+    expect(t.opened).toEqual(['https://api.howdunnit.com/pricing', 'https://api.howdunnit.com/account']);
+    expect(t.calls).toHaveLength(0); // no request is made and no token is sent
   });
 
-  it('a refusal as signed out has the account state read again, so every screen learns the session is gone', async () => {
-    let token: string | null = 'tok';
-    const t = setup({
-      readToken: () => token,
-      clearToken: async () => void (token = null),
-      fetch: (async () =>
-        new Response(JSON.stringify({ type: 'error', error: { type: 'not_signed_in' } }), {
-          status: 401,
-        })) as unknown as typeof fetch,
-    });
-    await expect(t.svc.plans()).rejects.toMatchObject({ reason: 'not_signed_in' });
-    await vi.waitFor(() => expect(t.deps.onChange).toHaveBeenCalled());
-    expect(token).toBeNull();
+  it('follows the host the account is configured for', async () => {
+    const t = setup({ host: () => 'http://127.0.0.1:4010' });
+    await t.svc.openWeb('pricing');
+    expect(t.opened).toEqual(['http://127.0.0.1:4010/pricing']);
   });
 });
 

@@ -54,70 +54,26 @@ describe('the fake account server', () => {
     expect(await get()).toMatchObject({ limits: { projects: 3 }, used: { typedQuestions: 7 } });
   });
 
-  describe('plans, checkout and billing', () => {
-    const asApp = (s: FakeAccountServer, path: string, body?: unknown): Promise<Response> =>
-      fetch(`${s.url}${path}`, {
-        method: body === undefined && path === '/app/plans' ? 'GET' : 'POST',
-        headers: { 'x-api-key': s.token, 'content-type': 'application/json' },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-    const account = async (s: FakeAccountServer) =>
-      (await fetch(`${s.url}/app/account`, { headers: { 'x-api-key': s.token } })).json();
-
-    it('offers three plans with their prices, and only to the session it issued', async () => {
-      server = await startFakeAccountServer();
-      expect((await fetch(`${server.url}/app/plans`)).status).toBe(401);
-      const list = (await (await asApp(server, '/app/plans')).json()) as { currency: string; plans: { id: string }[] };
-      expect(list.currency).toBe('USD');
-      expect(list.plans.map((p) => p.id)).toEqual(['starter', 'pro', 'power']);
+  it('a payment made on the website pays for the account with a subscription behind the plan, and no plan or checkout route is served', async () => {
+    server = await startFakeAccountServer('a@b.test', 'pending');
+    const account = async () =>
+      (await fetch(`${server!.url}/app/account`, { headers: { 'x-api-key': server!.token } })).json();
+    expect(await account()).toMatchObject({ status: 'pending', plan: null, billing: null });
+    server.pay('starter', 'month');
+    expect(await account()).toMatchObject({
+      status: 'active',
+      plan: { id: 'starter', name: 'Starter' },
+      billing: { period: 'month', status: 'active', endsAt: null },
     });
-
-    it('a checkout for a plan and period pays for the account at once, with a subscription behind the plan', async () => {
-      server = await startFakeAccountServer('a@b.test', 'pending');
-      expect(await account(server)).toMatchObject({ status: 'pending', plan: null, billing: null });
-      const res = await asApp(server, '/app/checkout', { plan: 'pro', period: 'year' });
-      expect(((await res.json()) as { url: string }).url).toMatch(/^https:\/\/checkout\.creem\.io\//);
-      expect(await account(server)).toMatchObject({
-        status: 'active',
-        plan: { id: 'pro', name: 'Pro' },
-        limits: { projects: 5 },
-        billing: { period: 'year', status: 'active', endsAt: null },
-      });
+    server.pay();
+    expect(await account()).toMatchObject({
+      plan: { id: 'pro' },
+      limits: { projects: 5 },
+      billing: { period: 'year' },
     });
-
-    it('with auto-pay off the account stays pending until the payment lands', async () => {
-      server = await startFakeAccountServer('a@b.test', 'pending');
-      server.setAutoPay(false);
-      await asApp(server, '/app/checkout', { plan: 'starter', period: 'month' });
-      expect(await account(server)).toMatchObject({ status: 'pending', plan: null });
-      server.pay();
-      expect(await account(server)).toMatchObject({ status: 'active', plan: { id: 'starter' } });
-    });
-
-    it('refuses a body that is not exactly a known plan and a period, and a refusal it was told to give', async () => {
-      server = await startFakeAccountServer('a@b.test', 'pending');
-      for (const bad of [
-        {},
-        { plan: 'pro' },
-        { plan: 'nope', period: 'month' },
-        { plan: 'pro', period: 'week' },
-        { plan: 'pro', period: 'month', x: 1 },
-      ])
-        expect((await asApp(server, '/app/checkout', bad)).status).toBe(400);
-      server.setCheckoutRefusal('already_subscribed');
-      const r = await asApp(server, '/app/checkout', { plan: 'pro', period: 'month' });
-      expect(r.status).toBe(409);
-      expect(await r.json()).toMatchObject({ error: { type: 'already_subscribed' } });
-      expect(await account(server)).toMatchObject({ status: 'pending' });
-    });
-
-    it('opens the billing page only for an account that paid', async () => {
-      server = await startFakeAccountServer('a@b.test', 'pending');
-      expect((await asApp(server, '/app/billing')).status).toBe(404);
-      await asApp(server, '/app/checkout', { plan: 'pro', period: 'month' });
-      const r = await asApp(server, '/app/billing');
-      expect(((await r.json()) as { url: string }).url).toMatch(/^https:\/\/www\.creem\.io\//);
-    });
+    const opts = { method: 'POST', headers: { 'x-api-key': server.token } };
+    for (const path of ['/app/plans', '/app/checkout', '/app/billing'])
+      expect((await fetch(`${server.url}${path}`, opts)).status).toBe(404);
   });
 
   it('answers a message request with a plan refusal when told to', async () => {

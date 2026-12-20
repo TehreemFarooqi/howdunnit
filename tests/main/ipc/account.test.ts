@@ -8,7 +8,6 @@ import { ACCOUNT_CHANNELS, CHANNEL_AUDIENCE, INVOKE_ARGS, IPC } from '../../../s
 import { settingsPatchSchema } from '../../../src/shared/settings-schema';
 import { NOT_FROM_THIS_WINDOW } from '../../../src/main/ipc/handle';
 import { MEETING_RUNNING } from '../../../src/main/services/project/consent-text';
-import { PAYMENT_SENTENCES } from '../../../src/shared/payments';
 
 const h = vi.hoisted(() => ({
   handle: new Map<string, (e: unknown, ...a: unknown[]) => Promise<unknown>>(),
@@ -53,9 +52,7 @@ function fakeService(token = true) {
     acceptPastedCode: vi.fn(async () => ({ ok: true as const })),
     signOut: vi.fn(async () => undefined),
     hasToken: vi.fn(() => token),
-    plans: vi.fn(async () => ({ currency: 'USD', plans: [] })),
-    checkout: vi.fn(async () => undefined),
-    openBilling: vi.fn(async () => undefined),
+    openWeb: vi.fn(async () => undefined),
   };
 }
 
@@ -93,9 +90,7 @@ const ARGS_OK: Record<string, unknown[]> = {
   [IPC.accountSignOut]: [],
   [IPC.accountUse]: [{ confirmedProjectIds: [] }],
   [IPC.accountHostedProjects]: [],
-  [IPC.accountPlans]: [],
-  [IPC.accountCheckout]: [{ plan: 'starter', period: 'month' }],
-  [IPC.accountBilling]: [],
+  [IPC.accountOpenWeb]: ['pricing'],
 };
 
 const summaryBody = (status: 'pending' | 'active' | 'stopped') => ({
@@ -138,17 +133,16 @@ describe('the account channels: who may call and with what', () => {
       [IPC.accountSignIn, [{ intent: 'sign-up' }, 'x']],
       [IPC.accountSignOut, [1]],
       [IPC.accountHostedProjects, ['x']],
-      [IPC.accountPlans, ['x']],
-      [IPC.accountBilling, ['x']],
-      [IPC.accountCheckout, []],
-      [IPC.accountCheckout, ['starter']],
-      [IPC.accountCheckout, [{ plan: 'starter' }]],
-      [IPC.accountCheckout, [{ period: 'month' }]],
-      [IPC.accountCheckout, [{ plan: 'starter', period: 'week' }]],
-      [IPC.accountCheckout, [{ plan: 'sta rter', period: 'month' }]],
-      [IPC.accountCheckout, [{ plan: '', period: 'month' }]],
-      [IPC.accountCheckout, [{ plan: 'a'.repeat(65), period: 'month' }]],
-      [IPC.accountCheckout, [{ plan: 'starter', period: 'month', url: 'https://evil.example/' }]],
+      [IPC.accountOpenWeb, []],
+      [IPC.accountOpenWeb, ['billing']],
+      [IPC.accountOpenWeb, ['Pricing']],
+      [IPC.accountOpenWeb, ['/pricing']],
+      [IPC.accountOpenWeb, ['https://evil.example/']],
+      [IPC.accountOpenWeb, ['pricing?x=1']],
+      [IPC.accountOpenWeb, [5]],
+      [IPC.accountOpenWeb, [{ page: 'pricing' }]],
+      [IPC.accountOpenWeb, ['pricing', 'account']],
+      [IPC.accountOpenWeb, ['pricing', 'https://evil.example/']],
       [IPC.accountPasteCode, []],
       [IPC.accountPasteCode, [5]],
       [IPC.accountPasteCode, ['a'.repeat(201)]],
@@ -187,7 +181,7 @@ describe('the account channels: who may call and with what', () => {
 });
 
 describe('a meeting running (T26)', () => {
-  it.each([[IPC.accountSignIn], [IPC.accountPasteCode], [IPC.accountSignOut], [IPC.accountUse], [IPC.accountCheckout]])(
+  it.each([[IPC.accountSignIn], [IPC.accountPasteCode], [IPC.accountSignOut], [IPC.accountUse], [IPC.accountOpenWeb]])(
     '%s is refused and the service is not called',
     async (channel) => {
       await registerReal([{ id: 'p1', name: 'one' }]);
@@ -208,44 +202,20 @@ describe('a meeting running (T26)', () => {
   });
 });
 
-describe('plans and payment', () => {
-  it('account:plans passes the service its call and returns what it read', async () => {
-    const list = { currency: 'USD', plans: [] };
-    svc.plans.mockResolvedValue(list);
+describe('opening the website', () => {
+  it('account:open-web hands the service the page name and resolves with nothing', async () => {
     await registerReal([]);
-    expect(await invoke(IPC.accountPlans, event(MAIN))).toBe(list);
+    expect(await invoke(IPC.accountOpenWeb, event(MAIN), 'pricing')).toBeUndefined();
+    expect(svc.openWeb).toHaveBeenLastCalledWith('pricing');
+    expect(await invoke(IPC.accountOpenWeb, event(MAIN), 'account')).toBeUndefined();
+    expect(svc.openWeb).toHaveBeenLastCalledWith('account');
   });
 
-  it('account:checkout hands the service the plan and period and nothing else, and resolves with nothing', async () => {
-    await registerReal([]);
-    expect(await invoke(IPC.accountCheckout, event(MAIN), { plan: 'pro', period: 'year' })).toBeUndefined();
-    expect(svc.checkout).toHaveBeenCalledWith({ plan: 'pro', period: 'year' });
-  });
-
-  it('account:billing asks the service to open the billing page', async () => {
-    await registerReal([]);
-    expect(await invoke(IPC.accountBilling, event(MAIN))).toBeUndefined();
-    expect(svc.openBilling).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    ['plans', IPC.accountPlans, 'plans'],
-    ['checkout', IPC.accountCheckout, 'checkout'],
-    ['billing', IPC.accountBilling, 'openBilling'],
-  ] as const)('a failed %s call reaches the window as the sentence for its code', async (_n, channel, method) => {
-    const { PaymentError } = await import('../../../src/main/services/account/payments');
-    (svc[method] as ReturnType<typeof vi.fn>).mockRejectedValue(new PaymentError('already_subscribed'));
-    await registerReal([]);
-    await expect(invoke(channel, event(MAIN), ...ARGS_OK[channel])).rejects.toThrow(
-      PAYMENT_SENTENCES.already_subscribed,
-    );
-  });
-
-  it('reading the plans and opening billing are not refused during a meeting', async () => {
+  it('the account page may be opened during a meeting; the pricing page may not', async () => {
     await registerReal([]);
     state.meeting = true;
-    await expect(invoke(IPC.accountPlans, event(MAIN))).resolves.toBeDefined();
-    await expect(invoke(IPC.accountBilling, event(MAIN))).resolves.toBeUndefined();
+    await expect(invoke(IPC.accountOpenWeb, event(MAIN), 'account')).resolves.toBeUndefined();
+    await expect(invoke(IPC.accountOpenWeb, event(MAIN), 'pricing')).rejects.toThrow(MEETING_RUNNING);
   });
 });
 

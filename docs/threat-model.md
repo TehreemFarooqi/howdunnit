@@ -28,7 +28,7 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 
 ## Threats and controls
 
-The ids T1 to T36 are stable: code comments and tests cite them. Each entry gives the threat, its controls and where they are enforced.
+The ids T1 to T37 are stable: code comments and tests cite them. Each entry gives the threat, its controls and where they are enforced.
 
 ### T1. A key reaches a page, a log or plain text on disk
 
@@ -214,7 +214,7 @@ Start meeting is a page button, so page code can call `meeting:agree`. Such a pa
 
 Controls: `meeting:disclosure` and `meeting:agree` take the main window only. The agreement is a note built in main from current settings, never page values; it is short-lived, single-use and cleared when the bar goes. The fingerprint covers the project id, so words shown for one project cannot be agreed for another, and a project that is unknown, not yet read or without usable notes is refused.
 
-Main refuses the agreement while a settings or key write is in progress, and during a meeting refuses every key change and every settings change but the bar's three. In a Store build it also refuses account sign-in, pasting a code, sign-out and switching to the account provider (T34). `account:status` is read-only and is not refused: if the server rejects the stored token, it may clear that token, which removes access and never adds it. A meeting keeps its project. The bar may switch the microphone and automatic answers, which adds no destination and shows on the bar. The main window's page never receives the meeting's transcript or its answers.
+Main refuses the agreement while a settings or key write is in progress, and during a meeting refuses every key change and every settings change but the bar's three. In a Store build it also refuses account sign-in, pasting a code, sign-out, switching to the account provider (T34) and opening the website's pricing page (T37). `account:status` is read-only and is not refused: if the server rejects the stored token, it may clear that token, which removes access and never adds it. A meeting keeps its project. The bar may switch the microphone and automatic answers, which adds no destination and shows on the bar. The main window's page never receives the meeting's transcript or its answers.
 
 The meeting bounds the worst case: the bar is on screen with End one press away, nothing is stored or logged, audio goes only to Deepgram, and it all ends with the meeting. Enforced in `src/main/ipc/meeting.ts`, `src/main/services/meeting/meeting-agreement.ts`, `src/main/ipc/settings.ts` and `src/main/ipc/secrets.ts`; an ESLint rule keeps the agreement's real wiring in `ipc/meeting.ts`.
 
@@ -301,6 +301,12 @@ Enforced in `src/main/services/account/account-token.ts` (the one file that name
 In account mode, main asks the account server for a pass for each audio stream it opens and uses it at once to open the Flux connection. The pass is short-lived. It travels only in the WebSocket subprotocol (`bearer`) to the fixed Flux host (T3), never in an address; the account's tag is added to the fixed address only when it is plain letters, digits, `-` and `_`. The pass is never logged, never put in an error message and never sent to a page; pages learn only that the meeting is listening or why it ended. A refusal is decided by its code. A stream opened again asks for a new pass; nothing reconnects by itself.
 
 Enforced in `src/main/services/account/listen-client.ts`, `src/main/services/stt/account-listening.ts` and `src/main/services/stt/flux-client.ts`.
+
+### T37. The main window is made to open a page it should not
+
+In a Store build, plans are bought and managed on the Howdunnit website, and the app opens that website in the system browser. `account:open-web` takes exactly one argument, one of two words, `pricing` or `account`, and nothing else: no address, path or query crosses the boundary. Main builds the address itself from the fixed account host (T3) and opens it with the system browser, so the main window can only ask main to open one of two fixed pages on the account server, and no address named by the server or a page is ever opened. The call makes no request and sends no token; the person signs in on the website as they do in the browser. The channel is for the main window only, is registered only in a Store build, and the pricing page is refused while a meeting runs (T26) as the other account changes are. The app reads the account state to learn that a payment arrived, as it does for every other change (T34).
+
+Enforced in `src/main/ipc/account.ts`, `src/shared/ipc-contract.ts` and `AccountService.openWeb` in `src/main/services/account/account-service.ts`.
 
 ## Out of scope
 

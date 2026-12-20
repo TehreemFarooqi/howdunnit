@@ -24,7 +24,6 @@ import {
   storeDummyKey,
 } from './helpers';
 import { ACCOUNT_SENTENCES, LISTEN_SENTENCES } from '../../src/shared/account-reasons';
-import { PAYMENT_SENTENCES } from '../../src/shared/payments';
 
 test.describe('Howdunnit account', () => {
   test.skip(!built && !process.env.CI, 'run `npm run build` first');
@@ -425,30 +424,18 @@ test.describe('Howdunnit account', () => {
         const dialog = main.getByRole('dialog', { name: 'Choose a plan' });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByRole('heading', { name: 'Choose a plan' })).toBeFocused();
-        for (const name of ['Choose Starter', 'Choose Pro', 'Choose Power'])
-          await expect(dialog.getByRole('button', { name })).toBeVisible();
-        expect(server.to('/app/plans')).toHaveLength(1);
+        await expect(dialog.getByText(server.email)).toBeVisible(); // the account to buy with
+        await expect(dialog.getByRole('button', { name: 'Open the pricing page' })).toBeVisible();
+        await expect(dialog.getByText(/\$\d|a month/)).toHaveCount(0); // no plan or price is listed in the app
+        expect(server.to('/app/plans')).toHaveLength(0);
         expect(server.to('/v1/messages')).toHaveLength(0); // nothing was sent to a model
         await expect(main.getByTestId('prepare-sheet')).toHaveCount(0);
-      });
-
-      await test.step('Monthly shows the monthly price from the server; Yearly shows it per month with the year beside it', async () => {
-        const dialog = main.getByRole('dialog', { name: 'Choose a plan' });
-        await expect(dialog.getByRole('button', { name: 'Monthly' })).toHaveAttribute('aria-pressed', 'true');
-        await expect(dialog.getByText('$24 a month', { exact: true })).toBeVisible();
-        await expect(dialog.getByText('$119 a month', { exact: true })).toBeVisible();
-        await expect(dialog.getByText('4 hours of meetings a month')).toBeVisible();
         //SHOT-PLAN-MONTH
-        await dialog.getByRole('button', { name: 'Yearly' }).click();
-        await expect(dialog.getByRole('button', { name: 'Yearly' })).toHaveAttribute('aria-pressed', 'true');
-        await expect(dialog.getByText('$19 a month, billed $228 a year')).toBeVisible();
-        await expect(dialog.getByText('$49 a month, billed $588 a year')).toBeVisible();
-        //SHOT-PLAN-YEAR
       });
 
-      await test.step('Choose Pro opens the payment page; the step waits, and the payment landing carries the prepare on', async () => {
+      await test.step('Open the pricing page opens the website in the browser; the step waits, and the payment landing carries the prepare on', async () => {
         const dialog = main.getByRole('dialog', { name: 'Choose a plan' });
-        await dialog.getByRole('button', { name: 'Choose Pro' }).click();
+        await dialog.getByRole('button', { name: 'Open the pricing page' }).click();
         const waiting = main.getByRole('dialog', { name: 'Waiting for your payment' });
         await expect(waiting).toBeVisible();
         await expect(
@@ -456,29 +443,30 @@ test.describe('Howdunnit account', () => {
         ).toBeVisible();
         await expect(waiting.getByRole('button', { name: 'Cancel' })).toBeVisible();
         //SHOT-WAITING
-        const [, checkout] = await openedPages(running, 2);
-        expect(checkout!.protocol).toBe('https:');
-        expect(checkout!.hostname).toBe('checkout.creem.io'); // captured: no browser was opened
-        const [asked] = server.to('/app/checkout');
-        expect(JSON.parse(asked!.body)).toEqual({ plan: 'pro', period: 'year' });
-        expect(asked!.apiKey).toBe(server.token);
-        // The fake account is paid for as the checkout is made; the app notices on its next read.
+        const [, pricing] = await openedPages(running, 2);
+        expect(pricing!.origin).toBe(new URL(server.url).origin); // captured: no browser was opened
+        expect(pricing!.pathname).toBe('/pricing');
+        expect(pricing!.search).toBe('');
+        expect(server.to('/app/checkout')).toHaveLength(0);
+        // The payment is made on the website; the app notices on its next read.
+        server.pay();
         await expect(waiting).toHaveCount(0, { timeout: 30_000 });
         await expect(main.getByTestId('card-status')).toHaveText('Ready', { timeout: 120_000 });
         expect(server.to('/app/account').length).toBeGreaterThan(1); // it kept reading while it waited
       });
 
-      await test.step('Settings shows the plan, when it renews, and Manage billing opens the billing page', async () => {
+      await test.step('Settings shows the plan, when it renews, and Manage account opens the account page on the website', async () => {
         await main.getByTestId('open-settings').click();
         await expect(main.getByTestId('settings-view')).toBeVisible();
         await expect(main.getByTestId('plan-meters').getByRole('heading', { name: 'Pro' })).toBeVisible();
         await expect(main.getByTestId('plan-billing')).toHaveText('Renews on 14 January 2027');
         await expect(main.getByRole('button', { name: 'Choose a plan' })).toHaveCount(0);
         //SHOT-SETTINGS-FUNDED
-        await main.getByRole('button', { name: 'Manage billing' }).click();
+        await main.getByRole('button', { name: 'Manage account' }).click();
         const pages = await openedPages(running, 3);
-        expect(pages[2]!.hostname).toBe('www.creem.io');
-        expect(server.to('/app/billing')).toHaveLength(1);
+        expect(pages[2]!.origin).toBe(new URL(server.url).origin);
+        expect(pages[2]!.pathname).toBe('/account');
+        expect(server.to('/app/billing')).toHaveLength(0);
       });
     } finally {
       await Promise.allSettled([server.close(), app?.close()]);
@@ -486,10 +474,9 @@ test.describe('Howdunnit account', () => {
     }
   });
 
-  test('Store flavour: Settings offers Choose a plan to a pending account; a refused checkout says why; Cancel leaves; paying shows the plan', async () => {
+  test('Store flavour: Settings offers Choose a plan to a pending account; Cancel leaves; paying on the website shows the plan', async () => {
     test.setTimeout(180_000);
     const server: FakeAccountServer = await startFakeAccountServer('person@example.test', 'pending');
-    server.setAutoPay(false);
     const base = tempDir('howdunnit-account-plan-settings-');
     let app: ElectronApplication | undefined;
     try {
@@ -506,20 +493,11 @@ test.describe('Howdunnit account', () => {
       await test.step('a pending account is not called active, and Choose a plan opens the plan step', async () => {
         await expect(main.getByText('Account: No plan yet')).toBeVisible();
         await expect(main.getByText('Account: Active')).toHaveCount(0);
-        await expect(main.getByRole('button', { name: 'Manage billing' })).toHaveCount(0);
+        await expect(main.getByRole('button', { name: 'Manage account' })).toHaveCount(0);
         //SHOT-SETTINGS-PENDING
         await main.getByRole('button', { name: 'Choose a plan' }).click();
         await expect(main.getByRole('dialog', { name: 'Choose a plan' })).toBeVisible();
-      });
-
-      await test.step('a checkout the server refuses shows its sentence, opens no page, and starts no wait', async () => {
-        server.setCheckoutRefusal('already_subscribed');
-        const dialog = main.getByRole('dialog', { name: 'Choose a plan' });
-        await dialog.getByRole('button', { name: 'Choose Starter' }).click();
-        await expect(dialog.getByRole('alert')).toHaveText(PAYMENT_SENTENCES.already_subscribed);
-        await expect(main.getByRole('dialog', { name: 'Waiting for your payment' })).toHaveCount(0);
-        expect(await openedPages(running, 1)).toHaveLength(1); // only the sign-in page
-        server.setCheckoutRefusal(null);
+        expect(await openedPages(running, 1)).toHaveLength(1); // only the sign-in page: nothing opens until it is asked
       });
 
       await test.step('Escape leaves the step and focus returns to Choose a plan', async () => {
@@ -528,24 +506,26 @@ test.describe('Howdunnit account', () => {
         await expect(main.getByRole('button', { name: 'Choose a plan' })).toBeFocused();
       });
 
-      await test.step('Cancel while waiting goes back to the plans; the payment landing later is shown in Settings', async () => {
+      await test.step('Cancel while waiting goes back to the step; the payment landing later is shown in Settings', async () => {
         await main.getByRole('button', { name: 'Choose a plan' }).click();
         const dialog = main.getByRole('dialog', { name: 'Choose a plan' });
-        await dialog.getByRole('button', { name: 'Choose Starter' }).click();
+        await dialog.getByRole('button', { name: 'Open the pricing page' }).click();
         const waiting = main.getByRole('dialog', { name: 'Waiting for your payment' });
         await expect(waiting).toBeVisible();
         await waiting.getByRole('button', { name: 'Cancel' }).click();
         await expect(main.getByRole('dialog', { name: 'Choose a plan' })).toBeVisible();
         await main
           .getByRole('dialog', { name: 'Choose a plan' })
-          .getByRole('button', { name: 'Choose Starter' })
+          .getByRole('button', { name: 'Open the pricing page' })
           .click();
         await expect(main.getByRole('dialog', { name: 'Waiting for your payment' })).toBeVisible();
-        server.pay();
+        const pages = await openedPages(running, 3);
+        expect(pages.slice(1).map((u) => u.pathname)).toEqual(['/pricing', '/pricing']);
+        server.pay('starter', 'month');
         await expect(main.getByRole('dialog')).toHaveCount(0, { timeout: 30_000 });
         await expect(main.getByTestId('plan-meters').getByRole('heading', { name: 'Starter' })).toBeVisible();
         await expect(main.getByRole('button', { name: 'Choose a plan' })).toHaveCount(0);
-        await expect(main.getByRole('button', { name: 'Manage billing' })).toBeFocused();
+        await expect(main.getByRole('button', { name: 'Manage account' })).toBeFocused();
       });
     } finally {
       await Promise.allSettled([server.close(), app?.close()]);
