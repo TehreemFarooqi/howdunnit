@@ -37,12 +37,14 @@ electron_app="$PWD/node_modules/electron/dist/Electron.app"
 electron_id=$(defaults read "$electron_app/Contents/Info" CFBundleIdentifier)
 runner_agent=$(ps -axo comm= | grep -m1 'hosted-compute-agent' || true)
 now=$(date +%s)
+# macOS's privacy service (tccd) writes these databases too; .timeout makes sqlite3 wait for its lock instead of failing with
+# "database is locked".
 grant() { # database service client client_type (0 bundle id, 1 path)
   local row="INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, policy_id, indirect_object_identifier_type, indirect_object_identifier, indirect_object_code_identity, flags, last_modified, pid, pid_version, boot_uuid, last_reminded) VALUES ('$2', '$3', $4, 2, 4, 1, NULL, NULL, 0, 'UNUSED', NULL, 0, $now, NULL, NULL, 'UNUSED', 0);"
   if [ "$1" = system ]; then
-    sudo sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' "$row"
+    sudo sqlite3 -cmd '.timeout 10000' '/Library/Application Support/com.apple.TCC/TCC.db' "$row"
   else
-    sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "$row"
+    sqlite3 -cmd '.timeout 10000' "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "$row"
   fi
 }
 for service in kTCCServiceAudioCapture kTCCServiceScreenCapture kTCCServiceMicrophone kTCCServiceAccessibility kTCCServicePostEvent; do
