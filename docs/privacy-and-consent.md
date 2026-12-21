@@ -2,7 +2,7 @@
 
 Howdunnit keeps the project index and the project notes on your PC. It has no telemetry. The GitHub build has no account and no server of its own: it talks only to the providers you choose, which have their own terms and retention policies; check them.
 
-A Store build can also sign in to a Howdunnit account and use it as the answer provider; see [Howdunnit account](#howdunnit-account).
+A Store build answers through a Howdunnit account instead, and has no providers of your own; see [Howdunnit account](#howdunnit-account).
 
 | Action | What goes to a provider |
 |---|---|
