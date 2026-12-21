@@ -10,7 +10,12 @@ import {
 import { getLlmProvider } from '../llm/registry';
 import { makeUsage } from '../llm/prices';
 import { accountReasonInChain, EmptyAnswerError, isNetworkFailure, noCredit } from '../llm/errors';
-import { ACCOUNT_SENTENCES, ACCOUNT_UNREACHABLE_SENTENCE, type AccountReason } from '../../../shared/account-reasons';
+import {
+  ACCOUNT_SENTENCES,
+  ACCOUNT_TRY_AGAIN_SENTENCE,
+  ACCOUNT_UNREACHABLE_SENTENCE,
+  type AccountReason,
+} from '../../../shared/account-reasons';
 import { isAccountProviderId } from '../../../shared/providers';
 import type { AnswerTrace } from '../../brain/answer/pipeline';
 import { providerContext } from '../config/provider-context';
@@ -145,8 +150,14 @@ export function classifyError(err: unknown, providerId: string): ClassifiedError
   if (err instanceof EmptyAnswerError) return { category: 'empty answer' };
   if (err instanceof AnswerRefusedError) return { category: 'refused' };
   if (err instanceof ConnectionClosedError) return { category: 'network' };
-  if (status === 401 || status === 403) return withStatus('auth');
-  if (noCredit(err)) return withStatus('no credit');
+  // The account has no key to check and no credit of its own: its sign-in is refused, or the server failed.
+  const account = isAccountProviderId(providerId);
+  if (status === 401 || status === 403) {
+    return account
+      ? { category: 'account', reason: 'not_signed_in', ...(status === undefined ? {} : { status }) }
+      : withStatus('auth');
+  }
+  if (!account && noCredit(err)) return withStatus('no credit');
   if (status === 429) return withStatus('rate limit');
   if (status === 408 || status === 504 || e.name === 'TimeoutError') return withStatus('timeout');
   if (isNetworkFailure(err)) return withStatus('network');
@@ -160,8 +171,12 @@ function describeError(providerId: string, err: unknown): string {
   const classified = classifyError(err, providerId);
   if (classified.category === 'account') return ACCOUNT_SENTENCES[classified.reason];
   const { category, status } = classified;
-  // The account has no provider name or status the person can act on: a connection that failed says so, in the account's own words.
-  if (category === 'network' && isAccountProviderId(providerId)) return ACCOUNT_UNREACHABLE_SENTENCE;
+  // The account has no provider name, model or status the person can act on: a connection that failed says so, a limit says that,
+  // and anything else says only to try again, all in the account's own words.
+  if (isAccountProviderId(providerId)) {
+    if (category === 'network') return ACCOUNT_UNREACHABLE_SENTENCE;
+    return category === 'rate limit' ? ACCOUNT_SENTENCES.rate_limited : ACCOUNT_TRY_AGAIN_SENTENCE;
+  }
   if (category === 'empty answer') {
     return `${providerId}: the model returned no text, likely because its output went to reasoning. Pick a non-reasoning model or a longer answer length.`;
   }
@@ -237,7 +252,11 @@ export async function runAnswer(
     // The sink is told below, outside this try: a sink that throws is not a provider failure.
   } catch (err) {
     if (controller.signal.aborted) return; // user cancellation or a newer answer: quiet
-    const message = stalled ? `${id}: timeout (no data)` : describeError(id, err);
+    const message = stalled
+      ? isAccountProviderId(id)
+        ? ACCOUNT_TRY_AGAIN_SENTENCE
+        : `${id}: timeout (no data)`
+      : describeError(id, err);
     console.error('[llm]', message); // category and status only, never the provider's own text
     sink.error(message, classifyError(err, id).category === 'refused' ? 'refused' : undefined);
     return;

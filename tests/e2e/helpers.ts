@@ -156,16 +156,27 @@ export async function storeDummyKey(page: Page): Promise<boolean> {
   }
 }
 
-/** First-run setup for a meeting test: the fake provider, then add and index the fixture project. The card shows what was read. */
-export async function indexFixture(main: Page): Promise<void> {
-  await main.evaluate(() =>
-    window.howdunnit.settingsSet({ setupDone: true, llm: { provider: 'fake', model: 'fake-model' } }),
+/**
+ * Adds the fixture project and shows its card, with first-run setup done. `provider` is the answers provider the run uses: the fake one
+ * (the default, for a GitHub-build run) or none, which leaves the build's own default alone (the Store build answers through the account).
+ */
+export async function connectFixture(main: Page, provider: 'fake' | 'build-default' = 'fake'): Promise<void> {
+  await main.evaluate(
+    (p) =>
+      window.howdunnit.settingsSet(
+        p === 'fake' ? { setupDone: true, llm: { provider: 'fake', model: 'fake-model' } } : { setupDone: true },
+      ),
+    provider,
   );
   await showProject(main);
   // The e2e folder override answers the picker. A project exists as soon as its folder is picked.
   const id = await main.evaluate(async () => (await window.howdunnit.projectPick())?.id ?? null);
   expect(id).not.toBeNull();
   await expect(main.getByTestId('project-card')).toContainText('howdunnit billing sample');
+}
+
+/** Prepares the fixture project in full and waits until it is ready, then opens its coverage. */
+export async function prepareFixture(main: Page): Promise<void> {
   // The card leads to the prepare sheet; a project is always prepared in full, with the scripted notes the e2e launch enables.
   await main.getByTestId('read-project').click();
   await main.getByTestId('prepare-project').click();
@@ -175,6 +186,12 @@ export async function indexFixture(main: Page): Promise<void> {
   await main.getByTestId('card-menu').click();
   await main.getByTestId('menu-coverage').click();
   await expect(main.getByTestId('coverage')).toBeVisible();
+}
+
+/** First-run setup for a meeting test: the fake provider, then add and index the fixture project. The card shows what was read. */
+export async function indexFixture(main: Page): Promise<void> {
+  await connectFixture(main);
+  await prepareFixture(main);
 }
 
 /** The meeting bar as the main process sees it, or null when there is none. */

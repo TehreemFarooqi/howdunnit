@@ -47,13 +47,12 @@ const event = (id: number, url = page('app')) => ({
   senderFrame: { url, parent: null },
 });
 
-function fakeService(token = true) {
+function fakeService() {
   return {
     status: vi.fn(async () => ({ signedIn: false as const })),
     startSignIn: vi.fn(async () => undefined),
     acceptPastedCode: vi.fn(async () => ({ ok: true as const })),
     signOut: vi.fn(async () => undefined),
-    hasToken: vi.fn(() => token),
     openWeb: vi.fn(async () => undefined),
   };
 }
@@ -90,8 +89,6 @@ const ARGS_OK: Record<string, unknown[]> = {
   [IPC.accountSignIn]: [],
   [IPC.accountPasteCode]: ['code'],
   [IPC.accountSignOut]: [],
-  [IPC.accountUse]: [{ confirmedProjectIds: [] }],
-  [IPC.accountHostedProjects]: [],
   [IPC.accountOpenWeb]: ['pricing'],
 };
 
@@ -134,7 +131,6 @@ describe('the account channels: who may call and with what', () => {
       [IPC.accountSignIn, [{}]],
       [IPC.accountSignIn, [{ intent: 'sign-up' }, 'x']],
       [IPC.accountSignOut, [1]],
-      [IPC.accountHostedProjects, ['x']],
       [IPC.accountOpenWeb, []],
       [IPC.accountOpenWeb, ['billing']],
       [IPC.accountOpenWeb, ['Pricing']],
@@ -149,14 +145,6 @@ describe('the account channels: who may call and with what', () => {
       [IPC.accountPasteCode, [5]],
       [IPC.accountPasteCode, ['a'.repeat(201)]],
       [IPC.accountPasteCode, ['a', 'b']],
-      [IPC.accountUse, []],
-      [IPC.accountUse, ['p1']],
-      [IPC.accountUse, [{}]],
-      [IPC.accountUse, [{ confirmedProjectIds: 'p1' }]],
-      [IPC.accountUse, [{ confirmedProjectIds: [1] }]],
-      [IPC.accountUse, [{ confirmedProjectIds: ['a'.repeat(201)] }]],
-      [IPC.accountUse, [{ confirmedProjectIds: Array(501).fill('p') }]],
-      [IPC.accountUse, [{ confirmedProjectIds: [], model: 'x' }]],
     ];
     for (const [channel, args] of bad) {
       await expect(invoke(channel, event(MAIN), ...args), `${channel} ${JSON.stringify(args)}`).rejects.toThrow(
@@ -183,7 +171,7 @@ describe('the account channels: who may call and with what', () => {
 });
 
 describe('a meeting running (T26)', () => {
-  it.each([[IPC.accountSignIn], [IPC.accountPasteCode], [IPC.accountSignOut], [IPC.accountUse], [IPC.accountOpenWeb]])(
+  it.each([[IPC.accountSignIn], [IPC.accountPasteCode], [IPC.accountSignOut], [IPC.accountOpenWeb]])(
     '%s is refused and the service is not called',
     async (channel) => {
       await registerReal([{ id: 'p1', name: 'one' }]);
@@ -194,11 +182,10 @@ describe('a meeting running (T26)', () => {
     },
   );
 
-  it('reading the status or the project list is not refused', async () => {
+  it('reading the status is not refused', async () => {
     await registerReal([]);
     state.meeting = true;
     await expect(invoke(IPC.accountStatus, event(MAIN))).resolves.toEqual({ signedIn: false });
-    await expect(invoke(IPC.accountHostedProjects, event(MAIN))).resolves.toEqual([]);
   });
 });
 
@@ -219,69 +206,12 @@ describe('opening the website', () => {
   });
 });
 
-describe('account:hosted-projects and account:use', () => {
-  const projects = [
-    { id: 'p1', name: 'one' },
-    { id: 'p2', name: 'two' },
-    { id: 'p3', name: 'three' },
-  ];
-
-  it('lists the prepared projects, by id and name, and not the others', async () => {
-    await registerReal(projects);
-    h.agreed.add('p1');
-    h.agreed.add('p3');
-    expect(await invoke(IPC.accountHostedProjects, event(MAIN))).toEqual([
-      { id: 'p1', name: 'one' },
-      { id: 'p3', name: 'three' },
-    ]);
-  });
-
-  it('refuses when not signed in, and writes nothing', async () => {
-    svc.hasToken.mockReturnValue(false);
-    const settings = await registerReal(projects);
-    h.agreed.add('p1');
-    const before = settings().get().llm;
-    expect(await invoke(IPC.accountUse, event(MAIN), { confirmedProjectIds: ['p1'] })).toEqual({
-      ok: false,
-      reason: 'not-signed-in',
-    });
-    expect(settings().get().llm).toEqual(before);
-  });
-
-  it.each([
-    ['one missing', ['p1']],
-    ['one extra', ['p1', 'p2', 'p3']],
-    ['a repeated id for a missing one', ['p1', 'p1']],
-    ['a repeat on top of a full list', ['p1', 'p2', 'p2']],
-    ['an unknown id', ['p1', 'zz']],
-    ['nothing', []],
-  ])('refuses when the confirmed ids differ from the prepared ones: %s', async (_name, confirmed) => {
-    const settings = await registerReal(projects);
-    h.agreed.add('p1');
-    h.agreed.add('p2');
-    const before = settings().get().llm;
-    expect(await invoke(IPC.accountUse, event(MAIN), { confirmedProjectIds: confirmed })).toEqual({
-      ok: false,
-      reason: 'projects-changed',
-    });
-    expect(settings().get().llm).toEqual(before);
-  });
-
-  it('answers on the account, with its answer model, when the ids are exactly the prepared ones, in any order', async () => {
-    const settings = await registerReal(projects);
-    h.agreed.add('p1');
-    h.agreed.add('p2');
-    expect(await invoke(IPC.accountUse, event(MAIN), { confirmedProjectIds: ['p2', 'p1'] })).toEqual({ ok: true });
-    expect(settings().get().llm).toMatchObject({ provider: 'howdunnit', model: 'claude-sonnet-5-5' });
-    // What is saved on disk is what the next start reads.
-    const { readFileSync } = await import('node:fs');
-    expect(JSON.parse(readFileSync(join(h.dir, 'settings.json'), 'utf8')).llm.provider).toBe('howdunnit');
-  });
-
-  it('accepts an empty confirmation when no project is prepared', async () => {
-    const settings = await registerReal(projects);
-    expect(await invoke(IPC.accountUse, event(MAIN), { confirmedProjectIds: [] })).toEqual({ ok: true });
-    expect(settings().get().llm.provider).toBe('howdunnit');
+describe('there is no channel that switches the answers provider', () => {
+  it('none of the registered account channels sets the provider or lists projects for a switch', async () => {
+    await registerReal([]);
+    expect([...h.handle.keys()].filter((c) => c.startsWith('account:')).sort()).toEqual([...ACCOUNT_CHANNELS].sort());
+    expect(h.handle.has('account:use')).toBe(false);
+    expect(h.handle.has('account:hosted-projects')).toBe(false);
   });
 });
 

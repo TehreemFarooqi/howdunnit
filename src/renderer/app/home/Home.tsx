@@ -87,7 +87,7 @@ export function HomeView({
   ) : null;
   if (body === 'welcome') {
     // Signed out with nothing to list: the first-run page, in place. When the sign-in lands the account state changes and this becomes the empty home.
-    return <Welcome provider={provider} testId="home-welcome" onSignedIn={() => undefined} />;
+    return <Welcome testId="home-welcome" onSignedIn={() => undefined} />;
   }
   if (body === 'empty') {
     return (

@@ -80,14 +80,7 @@ export function Setup({
   }, [step]);
 
   if (step === 0) {
-    return (
-      <Welcome
-        provider={settings.llm.provider}
-        initialIntent={initialIntent}
-        onSignedIn={() => void finish()}
-        extra={saveAlert}
-      />
-    );
+    return <Welcome initialIntent={initialIntent} onSignedIn={() => void finish()} extra={saveAlert} />;
   }
 
   const stepList = (

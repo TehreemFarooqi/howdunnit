@@ -7,7 +7,6 @@ import type {
   AccountResult,
   AccountStatus,
   AccountSignInStarted,
-  AccountUseResult,
   AnswerDone,
   FeedbackRating,
   AnswerErrorReason,
@@ -132,10 +131,6 @@ const api = {
     intent ? ipcRenderer.invoke(IPC.accountSignIn, { intent }) : ipcRenderer.invoke(IPC.accountSignIn),
   accountPasteCode: (code: string): Promise<AccountResult> => ipcRenderer.invoke(IPC.accountPasteCode, code),
   accountSignOut: (): Promise<void> => ipcRenderer.invoke(IPC.accountSignOut),
-  /** Switch the answers provider to the account, after the person confirmed the prepared projects listed by accountHostedProjects. */
-  accountUse: (confirmedProjectIds: string[]): Promise<AccountUseResult> =>
-    ipcRenderer.invoke(IPC.accountUse, { confirmedProjectIds }),
-  accountHostedProjects: (): Promise<{ id: string; name: string }[]> => ipcRenderer.invoke(IPC.accountHostedProjects),
   /** Opens the website's pricing or account page in the browser; main builds the address (Store build only). */
   accountOpenWeb: (page: WebPage): Promise<void> => ipcRenderer.invoke(IPC.accountOpenWeb, page),
   /** The account state changed (signed in or out, or a token the server no longer knows was cleared). Carries no payload: ask again. */

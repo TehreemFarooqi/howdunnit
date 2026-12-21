@@ -6,7 +6,7 @@ import { settingsPatchSchema } from './settings-schema';
 import { MAX_REFERENCE_PATH_CHARS } from './constants';
 import { AUDIO_FORMAT, AUDIO_SOURCE_TAGS, SOURCE_NAMES, isAudioFrame } from './audio';
 import { IPC } from './ipc-channels';
-import { SECRET_IDS } from './secret-ids';
+import { PAGE_SECRET_IDS } from './secret-ids';
 import { LOWER_UUID } from './account-listening';
 import { WEB_PAGES } from './web-pages';
 
@@ -45,7 +45,8 @@ export const audioTestReportSchema = z
 export const INVOKE_ARGS = {
   [IPC.settingsGet]: z.tuple([]),
   [IPC.settingsSet]: z.tuple([settingsPatchSchema]),
-  [IPC.secretsSet]: z.tuple([z.enum(SECRET_IDS), z.string().max(4096)]),
+  // Only the key slots this build offers (none in the Store build); the account's token is never one of them.
+  [IPC.secretsSet]: z.tuple([z.string().refine((id) => PAGE_SECRET_IDS.includes(id)), z.string().max(4096)]),
   [IPC.secretsStatus]: z.tuple([]),
   [IPC.providersList]: z.tuple([]),
   [IPC.modelsList]: z.tuple([idSchema]),
@@ -118,15 +119,12 @@ export const INVOKE_ARGS = {
   ]),
   // What the audio test's hidden window measured: a level of 0 to 3 per source (null: not opened), whether each source could not be opened, and the microphones Windows lists. The audio test's window only.
   [IPC.audioTestReport]: z.tuple([audioTestReportSchema]),
-  // The Howdunnit account. Registered only in the Store build. Main window only; the four that change state are refused while a meeting runs (T26).
+  // The Howdunnit account. Registered only in the Store build. Main window only; sign-in, pasting a code, sign-out and the pricing page are refused while a meeting runs (T26).
   [IPC.accountStatus]: z.tuple([]),
   // An optional intent: 'sign-up' asks the server's sign-in page to open on its create-account side.
   [IPC.accountSignIn]: z.union([z.tuple([]), z.tuple([z.object({ intent: z.enum(['sign-up', 'sign-in']) }).strict()])]),
   [IPC.accountPasteCode]: z.tuple([z.string().max(200)]),
   [IPC.accountSignOut]: z.tuple([]),
-  // The project ids the confirmation listed, never anything else. Main compares them with the prepared projects as they are now.
-  [IPC.accountUse]: z.tuple([z.object({ confirmedProjectIds: z.array(z.string().max(200)).max(500) }).strict()]),
-  [IPC.accountHostedProjects]: z.tuple([]),
   // Opens one of two fixed pages of the website, named by a word from the list and nothing else. Main builds the address from the account server's origin.
   [IPC.accountOpenWeb]: z.tuple([z.enum(WEB_PAGES)]),
   // A thumb on a finished answer: the id main gave the answer (`feedbackId` of its done payload) and the rating, never any text. Store build only.
@@ -139,8 +137,6 @@ export const ACCOUNT_CHANNELS = [
   IPC.accountSignIn,
   IPC.accountPasteCode,
   IPC.accountSignOut,
-  IPC.accountUse,
-  IPC.accountHostedProjects,
   IPC.accountOpenWeb,
 ] as const;
 
@@ -210,8 +206,6 @@ export const CHANNEL_AUDIENCE: Record<InvokeChannel | SendChannel, Audience> = {
   [IPC.accountSignIn]: 'main',
   [IPC.accountPasteCode]: 'main',
   [IPC.accountSignOut]: 'main',
-  [IPC.accountUse]: 'main',
-  [IPC.accountHostedProjects]: 'main',
   [IPC.accountOpenWeb]: 'main',
   [IPC.answerFeedback]: 'either',
   [IPC.sendMeetingAudio]: 'bar',

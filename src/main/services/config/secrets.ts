@@ -3,7 +3,7 @@ import { join } from 'path';
 import { copyFile, readFile, rename, writeFile } from 'fs/promises';
 import { CLOUD_PROVIDER_IDS, hostedSpec } from '../../../shared/providers';
 import { STT_SPECS, sttEnvKeysOf } from '../../../shared/stt-providers';
-import { SECRET_IDS } from '../../../shared/secret-ids';
+import { PAGE_SECRET_IDS, SECRET_IDS } from '../../../shared/secret-ids';
 import { UserFacingError } from '../../ipc/user-facing-error';
 import { trackConfigWrite } from './config-writes';
 
@@ -163,10 +163,10 @@ export function getSecret(id: string, rt: SecretRuntime = runtime()): string | n
   return (envName && rt.env[envName]) || null;
 }
 
-/** Which providers have a usable key (stored or, in dev, env). Safe to send to a renderer. */
+/** Which providers have a usable key (stored or, in dev, env). Safe to send to a renderer. Only the slots this build offers are listed: none in the Store build. */
 export function secretsStatus(rt: SecretRuntime = runtime()): Record<string, boolean> {
   const status: Record<string, boolean> = {};
-  for (const id of KEYED_IDS) {
+  for (const id of PAGE_SECRET_IDS) {
     status[id] = getSecret(id, rt) !== null;
   }
   return status;

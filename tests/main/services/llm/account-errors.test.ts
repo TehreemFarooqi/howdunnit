@@ -110,8 +110,22 @@ describe('the notes build words a refusal by its code', () => {
     expect(classifyAgentError(native('allowance_used', 402), HOSTED).category).toBe('account:allowance_used');
   });
 
-  it('a 401 with no account code is still a key problem', () => {
-    expect(classifyAgentError(native('authentication_error', 401), HOSTED).category).toBe('auth');
+  it('a 401 or 403 with no account code is a lost sign-in: the account has no key to check', () => {
+    expect(classifyAgentError(native('authentication_error', 401), HOSTED)).toEqual({
+      category: 'account:not_signed_in',
+      status: 401,
+    });
+    expect(classifyAgentError(native('permission_error', 403), HOSTED).category).toBe('account:not_signed_in');
+    expect(classifyAgentError(native('authentication_error', 401), 'anthropic').category).toBe('auth');
+  });
+
+  it('the account is never out of credit or a model without tools: those readings are for a key and a model the person chose', () => {
+    const credit = native('billing_error', 400);
+    expect(classifyAgentError(credit, 'anthropic').category).toBe('no credit');
+    expect(classifyAgentError(credit, HOSTED).category).toBe('provider error');
+    const tools = Object.assign(new Error('this model does not support tools'), { status: 400 });
+    expect(classifyAgentError(tools, 'ollama').category).toBe('no-tools');
+    expect(classifyAgentError(tools, HOSTED).category).toBe('provider error');
   });
 });
 
@@ -190,7 +204,12 @@ describe('the answer runner words a refusal by its code', () => {
       category: 'account',
       reason: 'not_signed_in',
     });
-    expect(classifyError(native('authentication_error', 401), HOSTED)).toEqual({ category: 'auth', status: 401 });
+    expect(classifyError(native('authentication_error', 401), HOSTED)).toEqual({
+      category: 'account',
+      reason: 'not_signed_in',
+      status: 401,
+    });
+    expect(classifyError(native('authentication_error', 401), 'anthropic')).toEqual({ category: 'auth', status: 401 });
     expect(classifyError(aiSdk('account_pending', 403), HOSTED)).toMatchObject({
       category: 'account',
       reason: 'account_pending',

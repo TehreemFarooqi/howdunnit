@@ -17,6 +17,9 @@ export const ACCOUNT_REASONS = [
 
 export type AccountReason = (typeof ACCOUNT_REASONS)[number];
 
+/** What a person reads when the account failed in a way the server gave no code for, or the account has nothing more to say: nothing they can fix, so only to try again. */
+export const ACCOUNT_TRY_AGAIN_SENTENCE = "Howdunnit couldn't answer just now. Try again in a moment.";
+
 const isReason = (v: unknown): v is AccountReason =>
   typeof v === 'string' && (ACCOUNT_REASONS as readonly string[]).includes(v);
 
@@ -95,7 +98,7 @@ export const ACCOUNT_SENTENCES: Record<AccountReason, string> = {
   // Says only what is true wherever it appears (an answer, a notes build, the prepare sheet); the banner next to it has the Sign in button.
   not_signed_in: "You're signed out of Howdunnit.",
   // Until billing exists a pending account is told what a pause is told: nothing it can fix, and nothing about being "not open yet".
-  account_pending: "Howdunnit couldn't answer just now. Try again in a moment.",
+  account_pending: ACCOUNT_TRY_AGAIN_SENTENCE,
   account_stopped: 'Your Howdunnit account has been stopped.',
   hosted_paused: 'Answers through the Howdunnit account are paused for now. Try again later.',
   allowance_used: 'The allowance of your Howdunnit account for this month is used up. It starts again next month.',

@@ -134,9 +134,7 @@ const SAMPLE_ARGS: Record<string, unknown[][]> = {
   audioTest: [[true, true, 'abc'], [false]], // start or end a test from the main window; the reply holds no key
   audioTestReport: [[{ mic: 1, pc: 0, micError: false, pcError: false }]], // the test window's call, here from the main window: refused
   // The account channels are registered below with the Store build's handlers and an account service holding a session token.
-  // `accountUse` takes the ids (the preload wraps them as { confirmedProjectIds } for the wire): one list that is not the prepared one, and an empty one.
   accountPasteCode: [['abc']],
-  accountUse: [[['abc123']], [[]]],
   accountOpenWeb: [['pricing']],
 };
 const NO_ARGS = new Set([
@@ -154,7 +152,6 @@ const NO_ARGS = new Set([
   'accountStatus',
   'accountSignIn',
   'accountSignOut',
-  'accountHostedProjects',
 ]);
 const NO_DATA = new Set(['meetingStop', 'sendMeetingAudio']);
 
@@ -240,7 +237,7 @@ describe('no stored key is reachable through any IPC channel or preload method',
     }
     // The account channels were reached and answered (not "no handler"): the same loop covered their replies.
     const account = seen.filter((s) => s.label.startsWith('account'));
-    expect(account.length).toBeGreaterThanOrEqual(7);
+    expect(account.length).toBeGreaterThanOrEqual(5);
     expect(account.filter((s) => s.text.includes('no handler'))).toEqual([]);
   });
 

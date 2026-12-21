@@ -153,8 +153,11 @@ export function classifyAgentError(
   // Before the 401/403 check: a refusal by the account server must not tell the user to check a key they do not have.
   const reason = accountReasonInChain(err, providerId);
   if (reason) return withStatus(`account:${reason}`);
-  if (status === 401 || status === 403) return withStatus('auth');
-  if (noCredit(err)) return withStatus('no credit');
+  // The account has no key, no credit of its own and no model the person chose: a refusal of its sign-in is a lost sign-in, and the
+  // readings below that blame a key or a model are for the other providers only.
+  const account = providerId === howdunnitSpec.id;
+  if (status === 401 || status === 403) return withStatus(account ? 'account:not_signed_in' : 'auth');
+  if (!account && noCredit(err)) return withStatus('no credit');
   if (status === 429) return withStatus('rate limit');
   if ((status !== undefined && OVERLOADED_STATUS.has(status)) || links.some(overloadedType))
     return withStatus('overloaded');
@@ -162,6 +165,7 @@ export function classifyAgentError(
   if (isNetworkFailure(err)) return withStatus('network');
   // After the status checks, and never for a 5xx: a rate limit or outage that mentions tools is not a model without tools.
   if (
+    !account &&
     (status === undefined || status < 500) &&
     links.some((e) => typeof e.message === 'string' && NO_TOOLS.test(e.message))
   ) {

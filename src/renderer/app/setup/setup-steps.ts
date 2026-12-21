@@ -27,17 +27,12 @@ export const WELCOME = {
 const usable = (s: SetupAccountStatus): boolean =>
   s === 'active' || s === 'pending' || s === 'unavailable' || s === 'unreadable';
 
-/** Whether setup should use the account for answers now: signed in and not stopped, not in use yet, and not tried since arriving at that state. */
-export function autoUseNow(s: { status: SetupAccountStatus; inUse: boolean; tried: boolean }): boolean {
-  return usable(s.status) && !s.inUse && !s.tried;
-}
-
 /**
- * Whether the account on the welcome page ends setup: a signed-in account that is not stopped, once answers use it. A paused or
+ * Whether the account on the welcome page ends setup: a signed-in account that is not stopped. A paused or
  * unreachable service does not keep a signed-in person out: Home says it. A stopped or signed-out account stays on the page.
  */
-export function finishesSetup(s: { status: SetupAccountStatus; inUse: boolean }): boolean {
-  return usable(s.status) && s.inUse;
+export function finishesSetup(status: SetupAccountStatus): boolean {
+  return usable(status);
 }
 
 interface AdvanceState {

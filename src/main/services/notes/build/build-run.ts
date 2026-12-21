@@ -7,7 +7,7 @@ import { readSpent, saveSpent } from '../build-record';
 import { combineMining, type MiningResult } from '../decision-mining';
 import { coverageOf, hasPage, live } from './stored-notes';
 import { SYSTEM_FINAL_KEY, createBuildContext } from './context';
-import { ERROR_TEXT, STOP_MESSAGES, withPages } from './messages';
+import { ERROR_TEXT, stopMessage, withPages } from './messages';
 import type {
   BuildContext,
   BuildProgress,
@@ -236,7 +236,11 @@ export class BuildRun {
     if (reason !== 'finished') this.keepSpent();
     const pages = this.counts();
     // A stop in the middle of a build says how far the notes got.
-    const base = message ?? STOP_MESSAGES[reason as Exclude<StopReason, 'finished' | 'error' | 'plan-pages'>] ?? '';
+    const base =
+      message ??
+      (reason === 'finished' || reason === 'error' || reason === 'plan-pages'
+        ? ''
+        : stopMessage(reason, this.deps.currentProvider()));
     const progressed =
       ctx !== null &&
       pages.planned > 0 &&

@@ -75,7 +75,7 @@ You choose on the **Start a meeting** screen or in **Settings → Meetings**, an
 
 ## Howdunnit account
 
-The Howdunnit account provider exists only in Store builds, and a Store build offers no other: it has no key fields and no provider list. The GitHub build has no account and never contacts Howdunnit's server.
+The Howdunnit account provider exists only in Store builds, and a Store build offers no other: it has no key fields and no provider list, and it takes no key of your own at all (the key channels refuse every key). The GitHub build has no account and never contacts Howdunnit's server.
 
 Every project a Store build prepares says on its prepare sheet that its notes and your questions go to your Howdunnit account, and that the redacted code and the Claude Code and Cursor history go the same way when the notes are built or caught up. The before-you-start screen of a meeting says that meeting audio goes to your Howdunnit account. No screen names the services the account uses underneath (that is stated here and in the provider page, not on the screens). Your project agreement stays as it is.
 

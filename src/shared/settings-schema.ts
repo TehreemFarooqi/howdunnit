@@ -66,10 +66,11 @@ const llmFields = {
 };
 
 const patchShape = {
-  // A page may never pick the account provider: main does that in account:use, after the confirmation.
+  // A page never writes the account provider. The Store build starts on it and offers no other (its default provider); the GitHub build does not offer it.
+  // Kept, not dropped: the stored shape below is the only one that may hold it, so no patch from a page can ever put it there.
   llm: section({
     ...llmFields,
-    provider: id.refine((v) => !isAccountProviderId(v), { message: 'chosen through account:use' }),
+    provider: id.refine((v) => !isAccountProviderId(v), { message: 'set by the build, not by a page' }),
   }),
   stt: section({
     provider: id,
@@ -120,7 +121,7 @@ export const projectEntry = z.strictObject({
   path: z.string().max(1024).refine(isStoredProjectPath, 'must be an absolute path'),
 });
 
-/** Stored settings: what a page may patch, except that the answers provider may also be the account provider main chose. */
+/** Stored settings: what a page may patch, except that the answers provider may also be the account provider, which the Store build's own default writes. */
 const storedShape = { ...patchShape, llm: section(llmFields) };
 
 /** What settings.json may hold: everything a renderer can patch, plus the project list that only main writes. */

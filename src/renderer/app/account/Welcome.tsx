@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { isAccountProviderId } from '../../../shared/providers';
 import { afterSetupMove } from '../focus';
 import { Strip } from '../home/EmptyHome';
 import { AccountPanel } from '../settings/AccountPanel';
@@ -24,17 +23,14 @@ function focusFirstControl(root: () => HTMLElement | null): void {
 /**
  * The welcome page: the film strip, Create account and Sign in. First-run setup shows it first, and Home shows
  * it when the account is the answers provider, nobody is signed in and there is no project to list. Sign-in runs on the page; once the
- * account is active (or pending) and answers use it, `onSignedIn` is called once and the caller moves on.
+ * account is active (or pending), `onSignedIn` is called once and the caller moves on.
  */
 export function Welcome({
-  provider,
   onSignedIn,
   initialIntent,
   extra = null,
   testId = 'setup',
 }: {
-  /** The stored answers provider, to know whether answers already use the account. */
-  provider: string;
   onSignedIn: () => void;
   /** Tests: open with the sign-in panel already in place. */
   initialIntent?: 'sign-up' | 'sign-in';
@@ -48,7 +44,6 @@ export function Welcome({
   const signInButton = useRef<HTMLButtonElement>(null);
   const panelRoot = useRef<HTMLDivElement>(null);
   const signOutButton = useRef<HTMLButtonElement>(null);
-  const inUse = isAccountProviderId(provider);
 
   const closePanel = (): void => {
     setIntent(PANEL_CLOSED.intent);
@@ -70,7 +65,7 @@ export function Welcome({
 
   // A signed-in account ends the page: the caller goes on. Once only.
   const done = useRef(false);
-  const accountDone = finishesSetup({ status: account, inUse });
+  const accountDone = finishesSetup(account);
   useEffect(() => {
     if (!accountDone || done.current) return;
     done.current = true;
@@ -131,11 +126,8 @@ export function Welcome({
           <div ref={panelRoot} className="home-empty__panel">
             <AccountPanel
               listed
-              chosen
-              inUse={inUse}
               layout="plain"
               startIntent={intent}
-              autoUse
               hideIntro
               onStatus={(s) => setAccount(setupAccountStatus(s))}
               back={{ label: 'Back', onClick: closePanel, testId: 'welcome-back' }}

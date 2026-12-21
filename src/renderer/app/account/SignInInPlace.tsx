@@ -27,11 +27,8 @@ export function SignInInPlace({
       <div className="home__signin" data-testid="signin-in-place">
         <AccountPanel
           listed
-          chosen
-          inUse
           layout="plain"
           startIntent="sign-in"
-          autoUse
           hideIntro
           back={{
             label: 'Cancel',

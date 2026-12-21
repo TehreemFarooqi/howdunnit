@@ -1,6 +1,7 @@
 import { ACCOUNT_REASONS, ACCOUNT_SENTENCES } from '../../../../shared/account-reasons';
 import { PREPARE_FIRST } from '../../project/consent-text';
 import { TEMPORARY_GIVE_UP_TEXT } from '../../temporary';
+import { isAccountProviderId } from '../../../../shared/providers';
 import type { StopReason } from './types';
 
 /** The `history-busy` stop: the provider gave no answer for TEMPORARY_GIVE_UP_MS while the history was read. */
@@ -23,6 +24,16 @@ export const STOP_MESSAGES: Record<Exclude<StopReason, 'finished' | 'error' | 'p
   // Continue preparing starts again from the pieces of history not yet read.
   'history-busy': HISTORY_BUSY,
 };
+
+/** The `key` stop through the Howdunnit account: its token is what changed or went, and the account has no key to name. */
+export const ACCOUNT_SIGN_IN_CHANGED = 'Your Howdunnit sign-in changed. Continue preparing to carry on.';
+
+type StoppedReason = Exclude<StopReason, 'finished' | 'error' | 'plan-pages'>;
+
+/** The stop sentence for a reason, in the words of the provider the build ran on: the account has a sign-in where the others have a key. */
+export function stopMessage(reason: StoppedReason, providerId: string): string {
+  return reason === 'key' && isAccountProviderId(providerId) ? ACCOUNT_SIGN_IN_CHANGED : STOP_MESSAGES[reason];
+}
 
 /** The `plan-pages` stop: pages the plan had no room for this month wait for Continue preparing. */
 export const planPagesMessage = (waiting: number): string =>

@@ -7,32 +7,23 @@ import {
   hasAccountProvider,
   type AccountPanelViewProps,
 } from '../../../../src/renderer/app/settings/AccountPanel';
-import { HostedConfirm, type HostedConfirmProps } from '../../../../src/renderer/app/settings/HostedConfirm';
 import {
   CODE_ERRORS,
-  accountState,
+  accountLine,
   codeErrorSentence,
-  afterConfirmClose,
   focusRequest,
   settleFocusRequest,
   codeToSend,
-  confirmOpenCount,
-  confirmUse,
-  useAccountAtOnce,
-  modalKey,
   setupAccountStatus,
   unavailableSentence,
-  openConfirm,
   nextSignInProgress,
   planStepOpen,
   endsSignIn,
   watchSignInExpiry,
-  type ConfirmApi,
   type SignInEvent,
   type SignInProgress,
 } from '../../../../src/renderer/app/settings/account-flow';
 import { ACCOUNT_SENTENCES } from '../../../../src/shared/account-reasons';
-import { servicesNamedIn } from '../../../helpers/account-wording';
 import type { AccountStatus, ProviderInfo } from '../../../../src/shared/types';
 
 // There is no DOM in this suite, so a screen is drawn to markup and read back by role and accessible name: a button by its text, a field by
@@ -81,7 +72,6 @@ const noop = (): void => undefined;
 const view = (over: Partial<AccountPanelViewProps> = {}): AccountPanelViewProps => ({
   status: { signedIn: false },
   statusError: null,
-  inUse: false,
   code: '',
   onCode: noop,
   codeError: null,
@@ -91,7 +81,6 @@ const view = (over: Partial<AccountPanelViewProps> = {}): AccountPanelViewProps 
   onSignIn: noop,
   onUseCode: noop,
   onSignOut: noop,
-  onUse: noop,
   onRetry: noop,
   ...over,
 });
@@ -280,48 +269,32 @@ describe('the account panel, signed in', () => {
     expect(inputLabelled(m, 'Paste code')).toBeUndefined();
   });
 
-  it('offers the switch to the account when the account is active', () => {
-    const b = buttonNamed(panel({ status: signedIn('active') }), 'Use Howdunnit account for answers');
-    expect(b).toBeDefined();
-    expect(isDisabled(b)).toBe(false);
+  it('offers no switch to the account: answers always go through it', () => {
+    for (const state of ['active', 'pending', 'stopped'] as const) {
+      const m = panel({ status: signedIn(state) });
+      expect(buttonNamed(m, 'Use Howdunnit account for answers')).toBeUndefined();
+      expect(buttonNamed(m, 'Use your own API keys')).toBeUndefined();
+      expect(strip(m)).not.toContain('Answers use this account.');
+      expect(buttonNamed(m, 'Sign out')).toBeDefined();
+    }
   });
 
-  it('offers the switch for a new (pending) account like an active one, with no state sentence', () => {
-    const m = panel({ status: signedIn('pending') });
-    const b = buttonNamed(m, 'Use Howdunnit account for answers');
-    expect(isDisabled(b)).toBe(false);
-    expect(accountState('pending')).toMatchObject({ canUse: true, reason: null });
-    expect(strip(m)).not.toMatch(/not open/i);
+  it('says what state the account is in: active, no plan yet (a new account), or stopped', () => {
+    expect(accountLine('active')).toBe('Active');
+    expect(accountLine('pending')).toBe('No plan yet');
+    expect(accountLine('stopped')).toBe('Stopped');
+    expect(strip(panel({ status: signedIn('pending') }))).not.toMatch(/not open/i);
   });
 
-  it.each(['stopped'] as const)('greys out the switch while the account is %s, with the reason tied to it', (state) => {
-    const m = panel({ status: signedIn(state) });
-    const b = buttonNamed(m, 'Use Howdunnit account for answers');
-    expect(isDisabled(b)).toBe(true);
-    expect(textOfId(m, attr(b, 'aria-describedby'))).toBe(accountState(state).reason);
-    expect(accountState(state).canUse).toBe(false);
-  });
-
-  it('a stopped account that answers use says so and offers only Sign out, not "Answers use this account"', () => {
-    const m = panel({ status: signedIn('stopped'), inUse: true });
+  it('a stopped account says so and offers only Sign out', () => {
+    const m = panel({ status: signedIn('stopped') });
     expect(strip(outsideRegion(m))).toContain(ACCOUNT_SENTENCES.account_stopped);
-    expect(strip(m)).not.toContain('Answers use this account.');
-    expect(buttonNamed(m, 'Use your own API keys')).toBeUndefined();
-    expect(buttonNamed(m, 'Sign out')).toBeDefined();
-    expect(buttonNamed(m, 'Use Howdunnit account for answers')).toBeUndefined();
-    expect(strip(panel({ status: signedIn('active'), inUse: true }))).toContain('Answers use this account.');
-  });
-
-  it('does not offer the switch when answers already use the account', () => {
-    const m = panel({ status: signedIn('active'), inUse: true });
-    expect(buttonNamed(m, 'Use Howdunnit account for answers')).toBeUndefined();
     expect(buttonNamed(m, 'Sign out')).toBeDefined();
   });
 
   it('disables the buttons while a request is on its way', () => {
     const m = panel({ status: signedIn('active'), busy: true });
     expect(isBusyGrey(buttonNamed(m, 'Sign out'))).toBe(true);
-    expect(isBusyGrey(buttonNamed(m, 'Use Howdunnit account for answers'))).toBe(true);
   });
 
   it('announces a failed action', () => {
@@ -331,216 +304,20 @@ describe('the account panel, signed in', () => {
   });
 });
 
-describe('the panel is drawn only for the account provider', () => {
+describe('the panel is drawn only where the build offers the account', () => {
   const p = (id: string): ProviderInfo => ({ id, displayName: id, needsApiKey: false });
-  const draw = (providers: ProviderInfo[], chosen: boolean): string =>
-    html(React.createElement(AccountPanel, { providers, chosen, inUse: false }));
+  const draw = (providers: ProviderInfo[]): string => html(React.createElement(AccountPanel, { providers }));
 
-  it('draws nothing when the provider list has no Howdunnit account, chosen or not', () => {
+  it('draws nothing when the provider list has no Howdunnit account', () => {
     const list = [p('anthropic'), p('openai')];
     expect(hasAccountProvider(list)).toBe(false);
-    expect(draw(list, true)).toBe('');
-    expect(draw(list, false)).toBe('');
+    expect(draw(list)).toBe('');
   });
 
-  it('draws nothing until the account is the provider chosen on the screen', () => {
-    const list = [p('anthropic'), p('howdunnit')];
+  it('draws the panel when the list has it', () => {
+    const list = [p('howdunnit')];
     expect(hasAccountProvider(list)).toBe(true);
-    expect(draw(list, false)).toBe('');
-    expect(draw(list, true)).not.toBe('');
-  });
-});
-
-describe('the confirmation dialog', () => {
-  const props = (over: Partial<HostedConfirmProps> = {}): HostedConfirmProps => ({
-    projects: [
-      { id: 'a1', name: 'payments-api' },
-      { id: 'b2', name: 'web & admin' },
-    ],
-    notice: null,
-    error: null,
-    submitting: false,
-    onConfirm: noop,
-    onCancel: noop,
-    focusKey: 1,
-    ...over,
-  });
-  const dialog = (over: Partial<HostedConfirmProps> = {}): string =>
-    html(React.createElement(HostedConfirm, props(over)));
-
-  it('is a modal dialog named by its heading', () => {
-    const m = dialog();
-    const d = /<section\b([^>]*role="dialog"[^>]*)>/.exec(m)?.[1] ?? '';
-    expect(d).toContain('aria-modal="true"');
-    const labelledBy = /aria-labelledby="([^"]*)"/.exec(d)?.[1];
-    expect(textOfId(m, labelledBy)).toBeTruthy();
-    expect(textOfId(m, /aria-describedby="([^"]*)"/.exec(d)?.[1])).toMatch(/Howdunnit account/);
-  });
-
-  it('its description says everything goes to the Howdunnit account and names no service underneath', () => {
-    const m = dialog();
-    const d = /<section\b([^>]*role="dialog"[^>]*)>/.exec(m)?.[1] ?? '';
-    const id = /aria-describedby="([^"]*)"/.exec(d)?.[1];
-    // The description is a block of paragraphs: read up to the end of its block.
-    const block = strip(new RegExp(`id="${id}"[^>]*>([\\s\\S]*?)</div>`).exec(m)?.[1] ?? '');
-    expect(block).toContain('Howdunnit account');
-    expect(servicesNamedIn(block)).toEqual([]);
-  });
-  it('lists the projects it was given by name, and nothing else as a list item', () => {
-    const items = all(dialog(), 'li').map((i) => i.text);
-    expect(items).toEqual(['payments-api', 'web & admin']);
-  });
-
-  it('says so when no project is prepared, with no list', () => {
-    const m = dialog({ projects: [] });
-    expect(all(m, 'li')).toEqual([]);
-    expect(buttonNamed(m, 'Use Howdunnit account')).toBeDefined();
-  });
-
-  it('has Use Howdunnit account and Cancel, both off while the request is on its way', () => {
-    expect(isDisabled(buttonNamed(dialog(), 'Use Howdunnit account'))).toBe(false);
-    expect(isDisabled(buttonNamed(dialog(), 'Cancel'))).toBe(false);
-    const busy = dialog({ submitting: true });
-    expect(isDisabled(buttonNamed(busy, 'Use Howdunnit account'))).toBe(true);
-    expect(isDisabled(buttonNamed(busy, 'Cancel'))).toBe(true);
-  });
-
-  it('shows a changed list notice and an error as announced lines', () => {
-    const m = dialog({ notice: 'The list changed.', error: 'Nothing was switched.' });
-    expect(m).toMatch(/role="status"/);
-    expect(m).toMatch(/role="alert"/);
-    expect(strip(m)).toContain('The list changed.');
-    expect(strip(m)).toContain('Nothing was switched.');
-  });
-});
-
-describe('modalKey', () => {
-  it('cancels on Escape, unless a request is on its way', () => {
-    expect(modalKey({ key: 'Escape', shift: false, count: 2, current: 0, submitting: false })).toEqual({
-      type: 'cancel',
-    });
-    expect(modalKey({ key: 'Escape', shift: false, count: 2, current: 0, submitting: true })).toBeNull();
-  });
-
-  it('keeps Tab inside the dialog, wrapping at both ends', () => {
-    const tab = (current: number, shift = false) =>
-      modalKey({ key: 'Tab', shift, count: 3, current, submitting: false });
-    expect(tab(0)).toEqual({ type: 'focus', index: 1 });
-    expect(tab(2)).toEqual({ type: 'focus', index: 0 });
-    expect(tab(0, true)).toEqual({ type: 'focus', index: 2 });
-    expect(tab(-1)).toEqual({ type: 'focus', index: 0 });
-    expect(tab(-1, true)).toEqual({ type: 'focus', index: 2 });
-  });
-
-  it('ignores other keys, and Tab when nothing inside can take focus', () => {
-    expect(modalKey({ key: 'a', shift: false, count: 3, current: 0, submitting: false })).toBeNull();
-    expect(modalKey({ key: 'Tab', shift: false, count: 0, current: -1, submitting: false })).toBeNull();
-  });
-});
-
-describe('the confirmation flow', () => {
-  const shown = [
-    { id: 'a1', name: 'payments-api' },
-    { id: 'b2', name: 'web' },
-  ];
-  const api = (over: Partial<ConfirmApi> = {}): ConfirmApi => ({
-    accountHostedProjects: vi.fn(async () => shown),
-    accountUse: vi.fn(async () => ({ ok: true as const })),
-    ...over,
-  });
-
-  it('opens with the projects main listed', async () => {
-    expect(await openConfirm(api())).toEqual({
-      state: { step: 'open', projects: shown, notice: null, error: null },
-    });
-  });
-
-  it('says why when the list cannot be read, without the transport wrapper', async () => {
-    const r = await openConfirm(
-      api({
-        accountHostedProjects: vi.fn(async () =>
-          Promise.reject(new Error("Error invoking remote method 'x': Error: A meeting is running.")),
-        ),
-      }),
-    );
-    expect(r).toEqual({ error: 'A meeting is running.' });
-  });
-
-  it('confirming sends exactly the ids that were shown, in order', async () => {
-    const a = api();
-    expect(await confirmUse(a, shown)).toEqual({ kind: 'used' });
-    expect(a.accountUse).toHaveBeenCalledOnce();
-    expect(a.accountUse).toHaveBeenCalledWith(['a1', 'b2']);
-  });
-
-  it('when the list changed, reads it again and shows it again, switching nothing', async () => {
-    const fresh = [...shown, { id: 'c3', name: 'new-service' }];
-    const a = api({
-      accountUse: vi.fn(async () => ({ ok: false as const, reason: 'projects-changed' as const })),
-      accountHostedProjects: vi.fn(async () => fresh),
-    });
-    const r = await confirmUse(a, shown);
-    expect(r.kind).toBe('stay');
-    if (r.kind !== 'stay') return;
-    expect(r.state).toMatchObject({ step: 'open', projects: fresh, error: null });
-    expect(r.state.step === 'open' && r.state.notice).toBeTruthy();
-    expect(a.accountUse).toHaveBeenCalledOnce();
-  });
-
-  it('closes and asks for the account state again when the person is signed out', async () => {
-    const a = api({ accountUse: vi.fn(async () => ({ ok: false as const, reason: 'not-signed-in' as const })) });
-    expect(await confirmUse(a, shown)).toEqual({ kind: 'signed-out' });
-  });
-
-  it('keeps the dialog open with the same list and a sentence when the call is refused', async () => {
-    const a = api({
-      accountUse: vi.fn(async () =>
-        Promise.reject(new Error("Error invoking remote method 'account:use': Error: A meeting is running.")),
-      ),
-    });
-    const r = await confirmUse(a, shown);
-    expect(r).toEqual({
-      kind: 'stay',
-      state: { step: 'open', projects: shown, notice: null, error: 'A meeting is running.' },
-    });
-  });
-});
-
-describe('using the account at once in setup', () => {
-  const api = (projects: { id: string; name: string }[]): ConfirmApi => ({
-    accountHostedProjects: vi.fn(async () => projects),
-    accountUse: vi.fn(async () => ({ ok: true as const })),
-  });
-  it('switches answers to the account with no ids when no project is prepared', async () => {
-    const a = api([]);
-    expect(await useAccountAtOnce(a)).toEqual({ kind: 'used' });
-    expect(a.accountUse).toHaveBeenCalledOnce();
-    expect(a.accountUse).toHaveBeenCalledWith([]);
-  });
-  it('leaves a prepared project to the confirmation and switches nothing', async () => {
-    const a = api([{ id: 'a1', name: 'payments-api' }]);
-    expect(await useAccountAtOnce(a)).toEqual({ kind: 'needs-confirmation' });
-    expect(a.accountUse).not.toHaveBeenCalled();
-  });
-});
-
-describe('where focus goes around the confirmation', () => {
-  it('after a switch that worked it goes to Sign out, since the button that opened the dialog is gone', () => {
-    expect(afterConfirmClose('used')).toBe('sign-out');
-  });
-  it('after a cancel it returns to the opener', () => {
-    expect(afterConfirmClose('cancelled')).toBe('opener');
-  });
-  it('a sign-out found while confirming leaves nothing to return to: the Sign in button', () => {
-    expect(afterConfirmClose('signed-out')).toBe('sign-in');
-  });
-  it('the dialog heading takes focus again each time the dialog is opened or its list is shown again', () => {
-    expect(confirmOpenCount(0, { step: 'closed' }, { step: 'open', projects: [], notice: null, error: null })).toBe(1);
-    const open = { step: 'open' as const, projects: [], notice: null, error: null };
-    expect(confirmOpenCount(1, open, { ...open, notice: 'changed' })).toBe(2);
-    expect(confirmOpenCount(1, open, { step: 'submitting', projects: [] })).toBe(1);
-    expect(confirmOpenCount(1, { step: 'submitting', projects: [] }, { ...open, error: 'x' })).toBe(2);
-    expect(confirmOpenCount(2, open, { step: 'closed' })).toBe(2);
+    expect(draw(list)).not.toBe('');
   });
 });
 
@@ -708,7 +485,6 @@ describe('the account panel, plain layout (first-run setup)', () => {
     const m = panel({ layout: 'plain', status: signedIn('active') });
     expect([...m.matchAll(/role="status"/g)]).toHaveLength(1);
     expect(buttonNamed(m, 'Sign out')).toBeDefined();
-    expect(buttonNamed(m, 'Use Howdunnit account for answers')).toBeDefined();
   });
 });
 

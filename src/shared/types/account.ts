@@ -68,5 +68,3 @@ export type AccountResult =
 export interface AccountSignInStarted {
   expiresInMs: number;
 }
-
-export type AccountUseResult = { ok: true } | { ok: false; reason: 'not-signed-in' | 'projects-changed' };
