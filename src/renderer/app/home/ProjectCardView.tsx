@@ -122,7 +122,10 @@ export function ProjectCardView({ project: p, notes, view, ui, on, refs }: Proje
   return (
     <article className="hd-card project-card" data-testid="project-card" onKeyDown={on.keyDown}>
       <div className="project-card__top">
-        <span className={view.status === 'ready' ? 'hd-label hd-label--edge' : 'hd-label'} data-testid="card-status">
+        <span
+          className={view.status === 'ready' || view.status === 'history-left' ? 'hd-label hd-label--edge' : 'hd-label'}
+          data-testid="card-status"
+        >
           {view.statusText}
         </span>
         <div className="project-card__menu" ref={refs?.menu}>

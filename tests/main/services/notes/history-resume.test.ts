@@ -87,3 +87,23 @@ describe('a build cut off in the history', () => {
     reopened.close();
   });
 });
+
+describe('the unread-history count after an index', () => {
+  it('counts history the index added after the count was last read', async () => {
+    const seeded = new Store(dbPath);
+    seedMany(seeded, 12);
+    seeded.close();
+    const app = setup();
+    app.svc.grantConsent('p1');
+    await app.svc.build('p1');
+    await settled(app.svc);
+    expect(app.svc.status('p1').pendingHistory).toBe(0);
+
+    const s = new Store(dbPath);
+    seedMany(s, 15); // the same 12 commits and 3 new ones
+    s.close();
+    app.svc.onIndexed('p1');
+    expect(app.svc.status('p1').pendingHistory).toBe(3);
+    app.close();
+  });
+});
