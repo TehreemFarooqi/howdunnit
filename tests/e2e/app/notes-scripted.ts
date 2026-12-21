@@ -1,3 +1,4 @@
+import { buildDefaultProvider } from '../../../src/shared/providers';
 import type { RunAgentOptions, RunAgentResult } from '../../../src/main/services/llm/ai-sdk';
 import type { NotesOverrides } from '../../../src/main/services/notes/notes-wiring';
 
@@ -175,7 +176,9 @@ export function scriptedNotesRun(pauseMs: number): (opts: RunAgentOptions) => Pr
 export function scriptedNotes(): NonNullable<NotesOverrides['notes']> {
   return {
     llm: (provider) =>
-      provider === 'fake' ? { provider: 'anthropic', model: 'fake-model', apiKey: 'e2e-fake', pricing: 'free' } : null,
+      provider === 'fake'
+        ? { provider: buildDefaultProvider(), model: 'fake-model', apiKey: 'e2e-fake', pricing: 'free' }
+        : null,
     run: scriptedNotesRun(1500),
   };
 }

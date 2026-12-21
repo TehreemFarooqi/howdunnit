@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS } from '../../../shared/constants';
 import { deepMerge } from '../../../shared/merge';
 import { storedModel } from '../../../shared/models';
 import { isAbsoluteProjectPath, type PathRuleName } from '../../../shared/path-rules';
-import { availableProviderIds, buildDefaultProvider } from '../../../shared/providers';
+import { availableProviderIds, buildDefaultProvider, isProviderId } from '../../../shared/providers';
 import { sanitizeStoredSettings } from '../../../shared/settings-schema';
 import { rulesFor } from '../../brain/index/path-rules';
 
@@ -51,7 +51,8 @@ function withStoredModel(s: Settings): Settings {
  * default provider with its answer model. It covers a saved file and every update, so a page cannot switch the Store build to own keys.
  */
 function withoutUnavailableProvider(s: Settings): Settings {
-  if ((availableProviderIds() as readonly string[]).includes(s.llm.provider)) return s;
+  // A provider that is not built in (the end-to-end build registers a fake one) is left alone: no shipped build has one.
+  if (!isProviderId(s.llm.provider) || (availableProviderIds() as readonly string[]).includes(s.llm.provider)) return s;
   return { ...s, llm: { ...s.llm, provider: buildDefaultProvider(), model: DEFAULT_SETTINGS.llm.model } };
 }
 
