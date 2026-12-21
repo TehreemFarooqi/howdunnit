@@ -115,3 +115,32 @@ describe('the index layout version', () => {
     expect((caught(() => new Store(f)) as IndexSchemaError).reason).toBe('unstamped');
   });
 });
+
+describe('looking up a piece of history by its locator', () => {
+  const plan = (path: string): string => {
+    const db = new DatabaseSync(path);
+    try {
+      const rows = db
+        .prepare("EXPLAIN QUERY PLAN SELECT kind FROM docs WHERE source = 'git' AND locator = 'abc' ORDER BY id")
+        .all() as { detail: string }[];
+      return rows.map((r) => r.detail).join(' | ');
+    } finally {
+      db.close();
+    }
+  };
+
+  it('searches an index on the locator instead of reading every commit', () => {
+    const f = join(scratch(), 'index.db');
+    new Store(f).close();
+    expect(plan(f)).toContain('locator=?');
+  });
+
+  it('gains that index when an index made without it opens', () => {
+    const f = join(scratch(), 'index.db');
+    new Store(f).close();
+    raw(f, 'DROP INDEX IF EXISTS docs_locator');
+    expect(plan(f)).not.toContain('locator=?');
+    new Store(f).close();
+    expect(plan(f)).toContain('locator=?');
+  });
+});

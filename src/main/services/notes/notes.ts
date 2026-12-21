@@ -141,7 +141,7 @@ export class NotesService {
     return r.kind === 'record' ? r.consent : null;
   }
 
-  /** Pieces of history left unread per project, kept between status reads: counting them walks every piece of history (about 13 ms at 150 pieces, about 95 ms at 600), and status is read often. Dropped whenever the index or a build changes the ledger. */
+  /** Pieces of history left unread per project, kept between status reads: counting them walks every piece of history (about 40 ms at 1,200 commits and 0.3 s at 10,000, measured on synthetic indexes), and status is read often. Dropped whenever the index or a build changes the ledger. */
   private readonly pending = new Map<string, number>();
 
   /** The cached count, or a fresh one when none is kept. While a build runs the count is not recomputed: the card shows the build's own progress, and the count is dropped when the build ends. */

@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS docs (
 );
 CREATE INDEX IF NOT EXISTS docs_source ON docs(source);
 CREATE INDEX IF NOT EXISTS docs_lines ON docs(source, l0);
+CREATE INDEX IF NOT EXISTS docs_locator ON docs(source, locator);
 CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(
   text, content='docs', content_rowid='id', tokenize='porter unicode61 remove_diacritics 2'
 );
@@ -230,6 +231,9 @@ export class IndexSchemaError extends Error {
   }
 }
 
+/** Indexes in BASELINE that version 1 indexes made earlier may lack. Each is IF NOT EXISTS, so an index that has them runs no DDL. */
+const LATER_INDEXES = 'CREATE INDEX IF NOT EXISTS docs_locator ON docs(source, locator);';
+
 /**
  * Opens an index. Version 0 with no tables is a new file and gets BASELINE. Every index this app makes is stamped in the step that makes
  * its tables, so version 0 with tables is not one of its indexes, and a stamp other than SCHEMA_VERSION is another layout: both are
@@ -242,6 +246,9 @@ export function openSchema(db: DatabaseSync): void {
     Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
   if (version() !== 0) {
     if (version() !== SCHEMA_VERSION) throw new IndexSchemaError('other-version');
+    // Indexes added to version 1 after it shipped: an index made before them gains them here, once. Without
+    // docs_locator, reading a commit's message scans every commit, so listing the history grows with its square.
+    db.exec(LATER_INDEXES);
     return;
   }
   db.exec('BEGIN IMMEDIATE');
