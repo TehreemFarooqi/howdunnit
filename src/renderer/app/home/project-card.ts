@@ -17,6 +17,7 @@ export type CardStatus =
   | 'folder-missing'
   | 'out-of-date'
   | 'not-finished'
+  | 'history-left'
   | 'not-prepared'
   | 'not-read'
   | 'unavailable';
@@ -257,6 +258,10 @@ export function stoppedLine(last: NonNullable<NotesStatus['last']>): CardView['s
   return { text: last.message, error: ERROR_STOP_REASONS.has(last.reason) };
 }
 
+/** The line under a card whose notes are ready but whose history is partly unread. Names only the control the card offers. */
+export const historyLeftLine = (pieces: number): string =>
+  `${plural(pieces, 'piece')} of history left to read. Press Continue preparing to read more.`;
+
 /** The stored reason a prepare did not start, or null. */
 const notStartedReason = (n: NotesStatus): string | null =>
   n.last?.reason === 'not-started' && n.last.message ? n.last.message : null;
@@ -414,6 +419,15 @@ function cardViewBase(
       ...common,
       status: 'not-finished',
       statusText: 'Not finished',
+      fix: fix('continue', 'Continue preparing'),
+    };
+  // History left unread (a build cut off in it, or one that reached its bound): not out of date, and Start meeting still works. Continue preparing reads the next pieces.
+  if (n.pendingHistory > 0)
+    return {
+      ...common,
+      status: 'history-left',
+      statusText: 'Ready, history left',
+      stoppedLine: { text: historyLeftLine(n.pendingHistory), error: false },
       fix: fix('continue', 'Continue preparing'),
     };
   return { ...common, status: 'ready', statusText: 'Ready', fix: fix('catch-up', 'Catch up on changes') };

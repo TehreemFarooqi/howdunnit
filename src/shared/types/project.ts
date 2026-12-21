@@ -183,6 +183,8 @@ export interface NotesStatus {
   notes: NoteSummary[];
   /** Pages still to write: functionalities of the map with no page yet, and the system page when it is missing or not final. */
   missing: number;
+  /** Pieces of history not yet read (what the next build's history passes would read), counted from the decision ledger. */
+  pendingHistory: number;
   /** Why the build cannot start now, or null when it can. */
   blocked: string | null;
 }

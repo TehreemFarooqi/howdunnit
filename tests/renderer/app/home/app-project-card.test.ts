@@ -453,6 +453,16 @@ describe('cardView, rule by rule', () => {
     expect(v.fix).toMatchObject({ kind: 'continue', disabled: false });
   });
 
+  it('history left unread with no stop record: not plain Ready, Continue preparing offered, Start meeting still works', () => {
+    const v = cardView(project(), status({ pendingHistory: 12 }), null);
+    expect(v.status).not.toBe('ready');
+    expect(v.fix).toMatchObject({ kind: 'continue', label: 'Continue preparing', disabled: false });
+    expect(v).toMatchObject({ start: 'start', startDisabled: false, ask: true });
+    expect(v.stoppedLine).toMatchObject({ error: false });
+    expect(v.stoppedLine?.text).toContain('12');
+    expect(cardView(project(), status({ pendingHistory: 0 }), null).status).toBe('ready');
+  });
+
   it('a stored stop record after a restart shows stopped, not out of date or not finished', () => {
     const v = cardView(
       project(),

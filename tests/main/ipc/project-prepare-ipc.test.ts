@@ -55,6 +55,7 @@ const status = (over: Partial<NotesStatus> = {}): NotesStatus =>
     staleNote: null,
     notes: [],
     missing: 0,
+    pendingHistory: 0,
     blocked: null,
     running: false,
     progress: null,

@@ -46,6 +46,7 @@ const status = (tag: string): NotesStatus => ({
   last: null,
   notes: [],
   missing: 0,
+  pendingHistory: 0,
   blocked: null,
 });
 

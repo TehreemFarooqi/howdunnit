@@ -78,8 +78,13 @@ export class CatchUp {
       const notes = this.deps.status(id);
       if (notes.consent?.on !== true) return { ...base, started: false, off: true, blocked: null };
       if (notes.blocked !== null) return { ...base, started: false, off: false, blocked: notes.blocked };
-      // Missing pages, and important files the map has not seen, are built even when nothing went stale.
-      if (notes.notes.some((n) => n.status === 'stale') || notes.missing > 0 || report.newImportantFiles > 0) {
+      // Missing pages, unread history, and important files the map has not seen, are built even when nothing went stale.
+      if (
+        notes.notes.some((n) => n.status === 'stale') ||
+        notes.missing > 0 ||
+        notes.pendingHistory > 0 ||
+        report.newImportantFiles > 0
+      ) {
         try {
           await this.deps.build(id);
         } catch (err) {

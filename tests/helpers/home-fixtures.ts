@@ -62,6 +62,7 @@ export const notesStatus = (over: Partial<NotesStatus> = {}): NotesStatus =>
     last: null,
     notes: [homeNote()],
     missing: 0,
+    pendingHistory: 0,
     blocked: null,
     ...over,
   });

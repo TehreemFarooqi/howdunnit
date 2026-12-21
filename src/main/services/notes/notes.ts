@@ -5,6 +5,7 @@ import { PLAN_NEEDED_SENTENCE } from '../../../shared/payments';
 import { isAccountProviderId } from '../../../shared/providers';
 import type { Store } from '../../brain/index/store';
 import { NoteTree } from '../../brain/understand/tree';
+import { episodePlan } from '../../brain/understand/episodes';
 import { markStaleNotes, saveStaleReasons } from '../../brain/understand/refresh';
 import { errorTag } from '../../brain/model/errors';
 import { CONSENT_KEY, consentRecord, notesInUse, readConsent } from './notes-usable';
@@ -90,6 +91,15 @@ function pagesMissing(store: Store, tree: NoteTree): number {
   );
 }
 
+/**
+ * How many pieces of history the notes still have to read: what the next build's history passes would read (every kind, the pieces left
+ * out after two failed tries excluded). The decision ledger is the one record of what was read, so this holds after a crash or a closed
+ * app as well as after a build that reached its bound. No model call.
+ */
+export function historyPending(store: Store): number {
+  return episodePlan(store).episodes.length;
+}
+
 /** What the staleness pass of one index found: files in the change log (0 for a first read), notes newly marked stale, notes dropped. */
 export interface RefreshReport {
   changedFiles: number;
@@ -129,6 +139,18 @@ export class NotesService {
       console.warn('[notes] the consent record could not be read; it counts as no agreement');
     }
     return r.kind === 'record' ? r.consent : null;
+  }
+
+  /** Pieces of history left unread per project, kept between status reads: counting them walks every piece of history (about 13 ms at 150 pieces, about 95 ms at 600), and status is read often. Dropped whenever the index or a build changes the ledger. */
+  private readonly pending = new Map<string, number>();
+
+  /** The cached count, or a fresh one when none is kept. While a build runs the count is not recomputed: the card shows the build's own progress, and the count is dropped when the build ends. */
+  private pendingOf(id: string, store: Store, running: boolean): number {
+    const kept = this.pending.get(id);
+    if (kept !== undefined || running) return kept ?? 0;
+    const n = historyPending(store);
+    this.pending.set(id, n);
+    return n;
   }
 
   private project(id: string): { id: string; name: string } {
@@ -264,6 +286,7 @@ export class NotesService {
         .map((c) => ({ id: c.id, kind: c.kind, title: c.title, status: c.status, updatedAt: c.updatedAt }));
       // Notes with pages and no system page (a build stopped before it) still have pages to write.
       const missing = notes.length > 0 ? pagesMissing(store, tree) : 0;
+      const pendingHistory = this.pendingOf(id, store, !!run);
       const consent = this.consentOf(id, store);
       return {
         stored: readStopRecord(store),
@@ -272,6 +295,7 @@ export class NotesService {
         staleNote: staleNote(consent, tree, !!run),
         notes,
         missing,
+        pendingHistory,
         blocked: run ? null : this.blockedReason(id, store),
       };
     });
@@ -284,6 +308,7 @@ export class NotesService {
           staleNote: null,
           notes: [],
           missing: 0,
+          pendingHistory: 0,
           blocked: this.blockedReason(id, null),
           ...base,
         };
@@ -304,6 +329,7 @@ export class NotesService {
   /** The one place consent is turned on, reached only from ProjectConnect after the prepare sheet's agreement. The agreement covers the project's code and history and does not name a provider. The index must exist. */
   grantConsent(id: string): void {
     this.project(id);
+    this.pending.delete(id);
     if (this.withStore(id, (s) => s.fileTable.hasCurrentFileIndex()) !== true) throw new UserFacingError(PREPARE_FIRST);
     this.writeConsent(id, { on: true, history: true });
     // A new agreement starts a new preparation: what an earlier one left (why it stopped, what it spent) no longer applies.
@@ -394,6 +420,7 @@ export class NotesService {
    */
   onIndexed(id: string, opts: { autoStart?: boolean } = {}): RefreshReport | null {
     const autoStart = opts.autoStart === true;
+    this.pending.delete(id); // the index changed what is left to read
     if (this.running.has(id)) {
       // The running build's stores would undo a staleness mark made now; the pass runs when the build ends.
       if (autoStart) {
@@ -539,6 +566,7 @@ export class NotesService {
       // The record is a convenience; the in-memory result still stands.
     }
     this.running.delete(id);
+    this.pending.delete(id);
     try {
       store.close();
     } catch {
@@ -551,6 +579,7 @@ export class NotesService {
   /** The project was removed: drop what this service remembers about it in memory. */
   forget(id: string): void {
     this.last.delete(id);
+    this.pending.delete(id);
     this.deferred.delete(id);
     this.deferredNoStart.delete(id);
   }
@@ -564,5 +593,6 @@ export class NotesService {
       clearBuildState(s);
     });
     this.last.delete(id);
+    this.pending.delete(id);
   }
 }

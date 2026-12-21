@@ -129,6 +129,7 @@ describe('AskView with no usable answers provider', () => {
     last: null,
     notes: [],
     missing: 0,
+    pendingHistory: 0,
     blocked: 'Add an API key for Anthropic (Claude) first.',
     ...over,
   });

@@ -14,6 +14,7 @@ const notes = (over: Partial<NotesStatus> = {}): NotesStatus =>
     last: null,
     notes: [{ id: 'a', kind: 'feature', title: 'A', status: 'ok', updatedAt: 1 }],
     missing: 0,
+    pendingHistory: 0,
     blocked: null,
     ...over,
   }) as NotesStatus;
@@ -105,6 +106,18 @@ describe('CatchUp', () => {
     const t = setup(
       {},
       { notes: notes({ missing: 2 }), report: { changedFiles: 0, stalePages: 0, droppedPages: 0 }, building: false },
+    );
+    expect(await t.svc.run('p1', noop)).toMatchObject({ started: true });
+    expect(t.deps.build).toHaveBeenCalledWith('p1');
+  });
+  it('unread history is built even when no page is stale or missing and no file is new', async () => {
+    const t = setup(
+      {},
+      {
+        notes: notes({ pendingHistory: 3 }),
+        report: { changedFiles: 0, stalePages: 0, droppedPages: 0 },
+        building: false,
+      },
     );
     expect(await t.svc.run('p1', noop)).toMatchObject({ started: true });
     expect(t.deps.build).toHaveBeenCalledWith('p1');
