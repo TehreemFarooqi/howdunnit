@@ -7,6 +7,7 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 ### Changed
 
 - **Store build: plans are bought on the website.** The plan step has one button that opens the pricing page in your browser, where you buy a plan with the same account, and then waits for the payment. Settings shows **Manage account**, which opens the account page on the website, in place of **Manage billing**. Usage meters stay in Settings.
+- **Deepgram does not keep meeting audio for training.** Every meeting audio stream opts out of Deepgram's Model Improvement Program, so Deepgram keeps the audio only as long as it takes to transcribe it.
 
 ### Fixed
 

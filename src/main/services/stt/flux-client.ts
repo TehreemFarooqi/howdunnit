@@ -25,6 +25,8 @@ export function fluxUrl(): string {
     encoding: 'linear16',
     sample_rate: String(FLUX_SAMPLE_RATE),
     eager_eot_threshold: String(FLUX_EAGER_EOT_THRESHOLD),
+    // Meeting audio holds other people's speech: Deepgram keeps it only as long as the request needs, never for model training.
+    mip_opt_out: 'true',
   });
   return `wss://${FLUX_HOST}/v2/listen?${q.toString()}`;
 }

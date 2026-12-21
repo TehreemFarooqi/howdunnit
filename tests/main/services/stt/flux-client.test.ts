@@ -35,6 +35,8 @@ describe('fluxUrl', () => {
     expect(url.searchParams.get('sample_rate')).toBe('16000');
     // The early end-of-turn signal: inside the service's range (0.3 to 0.9) and not above its end-of-turn threshold (default 0.7).
     expect(url.searchParams.get('eager_eot_threshold')).toBe('0.5');
+    // Opts the meeting audio out of Deepgram's Model Improvement Program: kept only as long as the request needs.
+    expect(url.searchParams.get('mip_opt_out')).toBe('true');
     expect(url.username + url.password).toBe('');
     expect(fluxUrl.length).toBe(0); // takes no argument: nothing about the address can be set by a caller
   });

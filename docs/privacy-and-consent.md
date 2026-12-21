@@ -42,7 +42,7 @@ Matching a question to the project notes by meaning runs on your PC. Nothing lea
 
 | Where | What |
 |---|---|
-| To Deepgram | Your PC audio, and your microphone if you switch it on (at the start or during the meeting), to transcribe them. With the Howdunnit account, Howdunnit's server gives each audio stream a short-lived pass and counts the minutes; the audio goes from this PC straight to Deepgram. |
+| To Deepgram | Your PC audio, and your microphone if you switch it on (at the start or during the meeting), to transcribe them. Each audio stream opts out of Deepgram's Model Improvement Program, so Deepgram keeps the audio only as long as it takes to transcribe it and does not use it to train models. With the Howdunnit account, Howdunnit's server gives each audio stream a short-lived pass and counts the minutes; the audio goes from this PC straight to Deepgram. |
 | To your answer provider | Each question you ask, or that is answered for you, with the project notes and the last part of the meeting. When the provider caches prompts and a model is set, the project notes are also sent once when listening starts, before anyone speaks. |
 | Also to your answer provider | What others say, as it is heard, to find questions, with the turns just before it; your own words are among them when your microphone is on. From the start with auto-answer on, otherwise from when you switch it on during the meeting. |
 | Kept by Howdunnit | No meeting transcript or answers after the meeting ends. |
