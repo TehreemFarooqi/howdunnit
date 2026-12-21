@@ -1,26 +1,12 @@
-import { DEFAULT_SETTINGS } from '../../../shared/constants';
 import { computerWord } from '../../../shared/platform';
-import { DEFAULT_PROVIDER, isAccountProviderId } from '../../../shared/providers';
 import type { SetupAccountStatus } from '../settings/account-flow';
 
-/** 0 is the welcome page, shown first only when the account is listed (Store build). 1 and 2 are the own-key steps. */
+/** 0 is the welcome page, the Store build's whole setup. 1 and 2 are the own-key steps, the GitHub build's setup. */
 export type SetupStep = 0 | 1 | 2;
 
 /** The step setup opens on. */
 export function firstStep(accountListed: boolean): SetupStep {
   return accountListed ? 0 : 1;
-}
-
-/** Where Back on step 1 goes, or null when there is no Back (no account listed, so no welcome page). */
-export function backFromStep1(accountListed: boolean): SetupStep | null {
-  return accountListed ? 0 : null;
-}
-
-/** The settings change that leaves the account for own keys: the default pair when the account is stored, else none. */
-export function keysModePatch(storedProvider: string): { llm: { provider: string; model: string } } | null {
-  return isAccountProviderId(storedProvider)
-    ? { llm: { provider: DEFAULT_PROVIDER, model: DEFAULT_SETTINGS.llm.model } }
-    : null;
 }
 
 /** What closing the welcome page's sign-in panel leaves: no panel, and nothing remembered of the account it read. */
@@ -31,21 +17,10 @@ export function welcomeLead(platform: string): string {
   return `Answers about your project, in your meetings. Your code is read on this ${computerWord(platform)}; only redacted parts are sent.`;
 }
 
-/** The lead of the own-key steps. macOS says this Mac. */
-export function keysLead(platform: string): string {
-  return `Your code is read on this ${computerWord(platform)}. Redacted parts go to the AI provider you choose, when you prepare a project and with each question.`;
-}
-
 /** The first screen of both builds: the heading, and the one-sentence lead under it. */
 export const WELCOME = {
   heading: 'You dunnit. Now for the how.',
   lead: welcomeLead('win32'),
-} as const;
-
-/** The heading and lead of the own-key steps. */
-export const KEYS_INTRO = {
-  heading: "One key and you're in.",
-  lead: keysLead('win32'),
 } as const;
 
 /** Whether the account is signed in and not stopped: active, pending (a new account), or paused or unreachable, which is the service's state and not the person's. */

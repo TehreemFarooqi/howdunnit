@@ -6,8 +6,7 @@ import { DEFAULT_SETTINGS } from '../../../shared/constants';
 import { deepMerge } from '../../../shared/merge';
 import { storedModel } from '../../../shared/models';
 import { isAbsoluteProjectPath, type PathRuleName } from '../../../shared/path-rules';
-import { accountAvailable } from '../../../shared/flavour';
-import { DEFAULT_PROVIDER, isAccountProviderId } from '../../../shared/providers';
+import { availableProviderIds, buildDefaultProvider } from '../../../shared/providers';
 import { sanitizeStoredSettings } from '../../../shared/settings-schema';
 import { rulesFor } from '../../brain/index/path-rules';
 
@@ -47,10 +46,13 @@ function withStoredModel(s: Settings): Settings {
   return model === s.llm.model ? s : { ...s, llm: { ...s.llm, model } };
 }
 
-/** Settings saved by a Store build may name the account provider; a build without one starts on the default provider and its model. */
+/**
+ * A provider this build does not offer (the account in the GitHub build, an own-key provider in the Store build) becomes the build's
+ * default provider with its answer model. It covers a saved file and every update, so a page cannot switch the Store build to own keys.
+ */
 function withoutUnavailableProvider(s: Settings): Settings {
-  if (!isAccountProviderId(s.llm.provider) || accountAvailable()) return s;
-  return { ...s, llm: { ...s.llm, provider: DEFAULT_PROVIDER, model: DEFAULT_SETTINGS.llm.model } };
+  if ((availableProviderIds() as readonly string[]).includes(s.llm.provider)) return s;
+  return { ...s, llm: { ...s.llm, provider: buildDefaultProvider(), model: DEFAULT_SETTINGS.llm.model } };
 }
 
 class SettingsStore {
@@ -95,7 +97,7 @@ class SettingsStore {
   }
 
   set(patch: DeepPartial<Settings>): Settings {
-    const next = withStoredModel(deepMerge(this.cache, patch));
+    const next = withStoredModel(withoutUnavailableProvider(deepMerge(this.cache, patch)));
     const room = Math.max(0, MAX_STORED_PROJECTS - next.projects.length);
     const saved = { ...next, projects: [...next.projects, ...this.foreign.slice(0, room)] };
     mkdirSync(dirname(this.path), { recursive: true });

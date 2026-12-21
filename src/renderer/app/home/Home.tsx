@@ -51,8 +51,6 @@ export interface HomeViewProps {
   account?: AccountView;
   /** The stored answers provider, which the welcome page needs to know whether answers use the account. */
   provider?: string;
-  /** Leaves the account for own keys: Settings, Answers on the default own-key provider. */
-  onUseOwnKeys?: () => void;
   /** Reads the account state again (the banner's Try again). */
   onAccountRetry?: () => void | Promise<void>;
   /** The prepare sheet, when open. The page behind it is inert, so a screen reader sees one primary button. */
@@ -80,17 +78,16 @@ export function HomeView({
   onRemoved,
   account = 'off',
   provider = '',
-  onUseOwnKeys = () => undefined,
   onAccountRetry = () => undefined,
   sheet = null,
 }: HomeViewProps): React.JSX.Element | null {
   const body = homeBody(projects.length, account);
   const accountBanner = isBlocked(account) ? (
-    <AccountBanner block={account} onUseOwnKeys={onUseOwnKeys} onRetry={onAccountRetry} textId={HOME_BANNER_TEXT_ID} />
+    <AccountBanner block={account} onRetry={onAccountRetry} textId={HOME_BANNER_TEXT_ID} />
   ) : null;
   if (body === 'welcome') {
     // Signed out with nothing to list: the first-run page, in place. When the sign-in lands the account state changes and this becomes the empty home.
-    return <Welcome provider={provider} testId="home-welcome" onSignedIn={() => undefined} onOwnKeys={onUseOwnKeys} />;
+    return <Welcome provider={provider} testId="home-welcome" onSignedIn={() => undefined} />;
   }
   if (body === 'empty') {
     return (
@@ -257,12 +254,10 @@ export function Home({
   onSheetOpen,
   account = 'off',
   provider = '',
-  onUseOwnKeys,
   onAccountRetry,
 }: {
   account?: AccountView;
   provider?: string;
-  onUseOwnKeys?: () => void;
   onAccountRetry?: () => void | Promise<void>;
   onAsk: (projectId: string) => void;
   onStartMeeting: (projectId: string, projectName: string) => void;
@@ -435,7 +430,6 @@ export function Home({
       onOpenSettings={onOpenSettings}
       account={account}
       provider={provider}
-      onUseOwnKeys={onUseOwnKeys}
       onAccountRetry={onAccountRetry}
       ended={ended}
       endedAlert={endedAlert}

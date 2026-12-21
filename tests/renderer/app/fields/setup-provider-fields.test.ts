@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { KeySaveError, saveKeyCall } from '../../../../src/renderer/app/fields/KeyField';
-import { keyFieldsShown, LlmSection, providerInUseNote } from '../../../../src/renderer/app/fields/LlmSection';
+import { LlmSection } from '../../../../src/renderer/app/fields/LlmSection';
 import {
   modelHint,
   PROVIDER_CHANGE_NOTICE,
@@ -73,14 +73,6 @@ describe('the provider fields', () => {
   });
 });
 
-describe('the key and address fields follow the provider shown in the list', () => {
-  it('are hidden while the account is shown, even when a keyed provider is the stored one', () => {
-    expect(keyFieldsShown('howdunnit')).toBe(false);
-    expect(keyFieldsShown('anthropic')).toBe(true);
-    expect(keyFieldsShown('ollama')).toBe(true);
-  });
-});
-
 describe('the key field', () => {
   it('turns a rejected save into a cleaned sentence, and a saved key into the new status', async () => {
     const bad = await saveKeyCall(() =>
@@ -135,15 +127,5 @@ describe('the provider-change notice (Settings, Answers)', () => {
       );
       expect(html).not.toContain('provider-change-notice');
     }
-  });
-});
-
-describe('the note under the provider list', () => {
-  it('names the provider answers still use while the one shown is another, and says nothing otherwise', () => {
-    expect(providerInUseNote('howdunnit', 'anthropic', 'Anthropic (Claude)')).toBe(
-      'Answers still use Anthropic (Claude).',
-    );
-    expect(providerInUseNote('anthropic', 'anthropic', 'Anthropic (Claude)')).toBeNull();
-    expect(providerInUseNote('howdunnit', 'anthropic', undefined)).toBeNull();
   });
 });

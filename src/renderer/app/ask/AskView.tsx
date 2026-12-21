@@ -21,7 +21,6 @@ export function AskView({
   onOpenSettings,
   statuses,
   account = 'off',
-  onUseOwnKeys = () => undefined,
   onAccountRetry = () => undefined,
 }: {
   settings: Settings;
@@ -33,7 +32,6 @@ export function AskView({
   statuses: Record<string, NotesStatus>;
   /** The account state: when the account cannot be used the view says so above the field, with the way forward, and the field waits. */
   account?: AccountView;
-  onUseOwnKeys?: () => void;
   onAccountRetry?: () => void | Promise<void>;
 }): React.JSX.Element {
   // `statuses` are the ones Home shows, from the shell's one reader, so the flag for "no usable answers provider" is the one Home shows.
@@ -116,12 +114,7 @@ export function AskView({
             </div>
             {active === null && <p data-testid="ask-hint">Choose a project to ask about.</p>}
             {accountBlock !== null && (
-              <AccountBanner
-                block={accountBlock}
-                onUseOwnKeys={onUseOwnKeys}
-                onRetry={onAccountRetry}
-                textId="ask-account-block"
-              />
+              <AccountBanner block={accountBlock} onRetry={onAccountRetry} textId="ask-account-block" />
             )}
             {accountBlock === null && missing && needs !== null && (
               <MissingBanner

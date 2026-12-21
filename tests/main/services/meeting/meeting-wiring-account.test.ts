@@ -128,11 +128,8 @@ describe('account mode', () => {
   });
 });
 
-describe('own keys and the GitHub build', () => {
-  it.each([
-    ['the Store build with own keys', true, 'anthropic'],
-    ['the GitHub build, even with a saved account provider', false, 'howdunnit'],
-  ])(
+describe('the GitHub build', () => {
+  it.each([['the GitHub build, even with a saved account provider', false, 'howdunnit']])(
     '%s: the registry provider as it is, no listen client, and a Deepgram key is needed',
     async (_n, store, provider) => {
       h.store = store;

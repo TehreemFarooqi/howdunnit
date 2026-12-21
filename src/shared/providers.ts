@@ -49,7 +49,13 @@ export const isProviderId = (id: string): id is ProviderId => specOf(id) !== und
 export const isCloudProviderId = (id: string): id is CloudProviderId => specOf(id)?.kind === 'hosted';
 export const isAccountProviderId = (id: string): id is AccountProviderId => specOf(id)?.kind === 'account';
 
-/** The providers this build offers: every provider, minus the account provider outside the Store build. */
+/** The providers this build offers: the Store build only the account provider, the GitHub build every provider but it. */
 export function availableProviderIds(): readonly ProviderId[] {
-  return PROVIDER_IDS.filter((id) => accountAvailable() || !isAccountProviderId(id));
+  const store = accountAvailable();
+  return PROVIDER_IDS.filter((id) => isAccountProviderId(id) === store);
+}
+
+/** The provider a fresh install of this build answers with: the account in the Store build, `DEFAULT_PROVIDER` in the GitHub build. */
+export function buildDefaultProvider(): ProviderId {
+  return accountAvailable() ? howdunnitSpec.id : DEFAULT_PROVIDER;
 }

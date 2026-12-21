@@ -65,7 +65,7 @@ export function SttSection({
     const show = verifyGate.guard(setVerify);
     show(await verifyCall(() => window.howdunnit.providerVerify('stt', id)));
   };
-  if (listensThroughAccount(settings.llm.provider)) return <AccountListeningNote />;
+  if (listensThroughAccount()) return <AccountListeningNote />;
   return (
     <>
       <div className="field">

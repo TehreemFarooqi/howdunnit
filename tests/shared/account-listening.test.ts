@@ -15,10 +15,9 @@ beforeEach(() => {
 });
 
 describe('listensThroughAccount', () => {
-  it('is true only in the Store build with answers on the account', () => {
-    expect(listensThroughAccount('howdunnit')).toBe(true);
-    expect(listensThroughAccount('anthropic')).toBe(false);
+  it('is true only in the Store build', () => {
+    expect(listensThroughAccount()).toBe(true);
     h.store = false;
-    expect(listensThroughAccount('howdunnit')).toBe(false); // the GitHub build never listens through the account
+    expect(listensThroughAccount()).toBe(false); // the GitHub build never listens through the account
   });
 });

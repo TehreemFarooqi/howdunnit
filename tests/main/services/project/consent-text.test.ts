@@ -374,15 +374,13 @@ describe('the line about changing the provider is true in each build', () => {
     return m.disclosure({ providerId: 'anthropic', providerName: 'Anthropic (Claude)', pricing: 'known' }).lines;
   }
 
-  it('the Store build, which has the account, says that choosing it asks first; the GitHub build, which has none, names nothing of it', async () => {
+  it('the GitHub build, which has several providers, says a change is followed without asking; the Store build, which has only the account, says nothing of a change', async () => {
     vi.resetModules();
     const github = (await linesIn('github')).filter((l) => /without asking again/.test(l));
     vi.resetModules();
     const store = (await linesIn('store')).filter((l) => /without asking again/.test(l));
     expect(github).toHaveLength(1);
-    expect(store).toHaveLength(1);
     expect(github[0]).not.toMatch(/Howdunnit account/);
-    expect(store[0]).toMatch(/Howdunnit account/);
-    expect(store[0]).toMatch(/confirm/);
+    expect(store).toHaveLength(0);
   });
 });

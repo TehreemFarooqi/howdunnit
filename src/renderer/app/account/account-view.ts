@@ -5,7 +5,7 @@ import type { AccountStatus } from '../../../shared/types';
 /** Why an account user cannot use their projects right now, one value per state Home and the Ask view say something about. */
 export type AccountBlock = 'signed-out' | 'stopped' | 'paused' | 'unreachable';
 
-/** `off`: no account in play (GitHub build, or answers use own keys). `loading`: the first read has not come back. `ok`: nothing to say. */
+/** `off`: no account in play (GitHub build). `loading`: the first read has not come back. `ok`: nothing to say. */
 export type AccountView = 'off' | 'loading' | 'ok' | AccountBlock;
 
 /**
@@ -48,15 +48,15 @@ export function homeBody(projectCount: number, view: AccountView): HomeBodyKind 
   return view === 'signed-out' ? 'welcome' : 'empty';
 }
 
-export type BannerAction = 'sign-in' | 'own-keys' | 'sign-out' | 'retry';
+export type BannerAction = 'sign-in' | 'sign-out' | 'retry';
 
 /**
  * The Home and Ask banner for each state: its sentence and the buttons it offers, in order. The sentences are the ones an answer, the
  * notes build and Settings use for the same state, so no screen words it differently.
  */
 export const ACCOUNT_BANNERS: Record<AccountBlock, { text: string; actions: readonly BannerAction[] }> = {
-  'signed-out': { text: ACCOUNT_SENTENCES.not_signed_in, actions: ['sign-in', 'own-keys'] },
-  stopped: { text: ACCOUNT_SENTENCES.account_stopped, actions: ['own-keys', 'sign-out'] },
+  'signed-out': { text: ACCOUNT_SENTENCES.not_signed_in, actions: ['sign-in'] },
+  stopped: { text: ACCOUNT_SENTENCES.account_stopped, actions: ['sign-out'] },
   paused: { text: ACCOUNT_SENTENCES.hosted_paused, actions: ['retry'] },
   unreachable: { text: "Howdunnit can't be reached. Check your connection.", actions: ['retry'] },
 };

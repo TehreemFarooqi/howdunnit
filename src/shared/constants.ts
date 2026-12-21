@@ -1,12 +1,12 @@
 import { ROLE_MODELS } from './models';
-import { DEFAULT_PROVIDER } from './providers';
+import { buildDefaultProvider } from './providers';
 import { defaultEndpoints } from './provider-endpoints';
 import { DEEPGRAM } from './stt-providers';
 import type { Settings } from './types';
 
 export const DEFAULT_SETTINGS: Settings = {
   llm: {
-    provider: DEFAULT_PROVIDER,
+    provider: buildDefaultProvider(),
     model: ROLE_MODELS.answer,
     maxTokens: 2000,
     endpoints: defaultEndpoints(),

@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   agreed: new Set<string>(),
 }));
 
+// The account is the Store build's one answers provider.
+vi.mock('../../../src/shared/flavour', () => ({ FLAVOUR: 'store', accountAvailable: () => true }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => h.dir, getVersion: () => '0', getAppPath: () => h.dir, quit: vi.fn() },
   ipcMain: {
@@ -189,8 +191,6 @@ describe('a meeting running (T26)', () => {
       state.meeting = true;
       await expect(invoke(channel, event(MAIN), ...ARGS_OK[channel])).rejects.toThrow(MEETING_RUNNING);
       for (const fn of Object.values(svc)) expect(fn).not.toHaveBeenCalled();
-      const { settings } = await import('../../../src/main/services/config/settings');
-      expect(settings().get().llm.provider).not.toBe('howdunnit');
     },
   );
 
@@ -267,7 +267,7 @@ describe('account:hosted-projects and account:use', () => {
     expect(settings().get().llm).toEqual(before);
   });
 
-  it('switches the provider and its answer model when the ids are exactly the prepared ones, in any order', async () => {
+  it('answers on the account, with its answer model, when the ids are exactly the prepared ones, in any order', async () => {
     const settings = await registerReal(projects);
     h.agreed.add('p1');
     h.agreed.add('p2');

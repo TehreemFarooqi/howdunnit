@@ -2,9 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SttSection } from '../../../../src/renderer/app/fields/SttSection';
-import { Setup } from '../../../../src/renderer/app/setup/Setup';
 import { servicesNamedIn } from '../../../helpers/account-wording';
-import { DEEPGRAM } from '../../../../src/shared/stt-providers';
 import { DEFAULT_SETTINGS } from '../../../../src/shared/constants';
 import { sttNeedsKeyField } from '../../../../src/renderer/app/fields/stt-key-field';
 
@@ -26,7 +24,7 @@ describe('sttNeedsKeyField', () => {
   });
 });
 
-describe('the transcription section with the account', () => {
+describe('the transcription section by build', () => {
   const settingsFor = (llmProvider: string): typeof DEFAULT_SETTINGS => ({
     ...DEFAULT_SETTINGS,
     llm: { ...DEFAULT_SETTINGS.llm, provider: llmProvider },
@@ -45,15 +43,18 @@ describe('the transcription section with the account', () => {
     h.store = true;
   });
 
-  it('answers on the account: one note naming the account, and nothing to choose, type or test', () => {
-    const html = render('howdunnit');
-    expect(html).toContain('Howdunnit account');
-    expect(servicesNamedIn(html)).toEqual([]);
-    expect(controls(html)).toEqual({ combobox: false, textbox: false, testButton: false });
-    expect(html).not.toContain('<label');
+  it('the Store build: one note naming the account, and nothing to choose, type or test, whatever provider is stored', () => {
+    for (const provider of ['howdunnit', 'anthropic']) {
+      const html = render(provider);
+      expect(html).toContain('Howdunnit account');
+      expect(servicesNamedIn(html)).toEqual([]);
+      expect(controls(html)).toEqual({ combobox: false, textbox: false, testButton: false });
+      expect(html).not.toContain('<label');
+    }
   });
 
-  it('own keys: the provider list, the key field and Test, and no account note', () => {
+  it('the GitHub build: the provider list, the key field and Test, and no account note', () => {
+    h.store = false;
     const html = render('anthropic');
     expect(html).not.toContain('Howdunnit account');
     expect(controls(html)).toEqual({ combobox: true, textbox: true, testButton: true });
@@ -64,39 +65,5 @@ describe('the transcription section with the account', () => {
     h.store = false;
     const html = render('howdunnit');
     expect(controls(html)).toEqual({ combobox: true, textbox: true, testButton: true });
-  });
-
-  it('first-run setup with the account does not show the transcription key section', () => {
-    const html = renderToStaticMarkup(
-      React.createElement(Setup, {
-        settings: settingsFor('howdunnit'),
-        update: async () => undefined,
-        onFinished: () => undefined,
-        initialStep: 2,
-        accountListed: true,
-      }),
-    );
-    expect(controls(html).combobox).toBe(false);
-    expect(controls(html).textbox).toBe(false);
-    expect(controls(html).testButton).toBe(false);
-  });
-
-  it('first-run setup says where heard audio and turns go: the account with it, the speech service and the provider with own keys', () => {
-    const step2 = (p: string): string =>
-      renderToStaticMarkup(
-        React.createElement(Setup, {
-          settings: settingsFor(p),
-          update: async () => undefined,
-          onFinished: () => undefined,
-          initialStep: 2,
-          accountListed: true,
-        }),
-      );
-    const account = step2('howdunnit');
-    expect(account).toContain('Howdunnit account');
-    expect(servicesNamedIn(account)).toEqual([]);
-    const own = step2('anthropic');
-    expect(own).toContain(DEEPGRAM.name);
-    expect(own).not.toContain('Howdunnit account');
   });
 });

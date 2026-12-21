@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The account provider exists only in the Store build.
-vi.mock('../../../../../src/shared/flavour', () => ({ FLAVOUR: 'store', accountAvailable: () => true }));
+// The account provider exists only in the Store build, and the Store build offers no other: the one test on the account switches it on.
+const flavour = vi.hoisted(() => ({ store: false }));
+vi.mock('../../../../../src/shared/flavour', () => ({
+  get FLAVOUR() {
+    return flavour.store ? 'store' : 'github';
+  },
+  accountAvailable: () => flavour.store,
+}));
 
 import type { Store } from '../../../../../src/main/brain/index/store';
 import type { RunAgentOptions } from '../../../../../src/main/services/llm/ai-sdk';
@@ -37,6 +43,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  flavour.store = false;
   store.close();
 });
 
@@ -287,6 +294,7 @@ describe('rate limits', () => {
       }
       return agent.run(opts);
     };
+    flavour.store = true;
     const r = await buildNotes(
       buildDeps(store, {
         run,

@@ -302,12 +302,11 @@ describe('the account panel, signed in', () => {
     expect(accountState(state).canUse).toBe(false);
   });
 
-  it('a stopped account that answers use says so and offers own keys and Sign out, not "Answers use this account"', () => {
-    const onOwnKeys = vi.fn();
-    const m = panel({ status: signedIn('stopped'), inUse: true, onOwnKeys });
+  it('a stopped account that answers use says so and offers only Sign out, not "Answers use this account"', () => {
+    const m = panel({ status: signedIn('stopped'), inUse: true });
     expect(strip(outsideRegion(m))).toContain(ACCOUNT_SENTENCES.account_stopped);
     expect(strip(m)).not.toContain('Answers use this account.');
-    expect(buttonNamed(m, 'Use your own API keys')).toBeDefined();
+    expect(buttonNamed(m, 'Use your own API keys')).toBeUndefined();
     expect(buttonNamed(m, 'Sign out')).toBeDefined();
     expect(buttonNamed(m, 'Use Howdunnit account for answers')).toBeUndefined();
     expect(strip(panel({ status: signedIn('active'), inUse: true }))).toContain('Answers use this account.');

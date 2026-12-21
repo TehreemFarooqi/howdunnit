@@ -13,7 +13,6 @@ import { useSettings } from './useSettings';
 import { useProjects } from './home/useProjects';
 import { useAccountView } from './account/useAccountView';
 import { homeBody } from './account/account-view';
-import { keysModePatch } from './setup/setup-steps';
 import {
   askPresence,
   effectiveView,
@@ -83,13 +82,6 @@ export function App(): React.JSX.Element {
 
   // The account state, read once for the whole shell: Home, the Ask view and the meeting screen all show it, and each change main reports reaches all.
   const { view: account, retry: retryAccount } = useAccountView(settings?.llm.provider ?? '', view);
-  /** Leaves the account for own keys: the default own-key provider, then Settings, Answers where the key goes. */
-  const useOwnKeys = (): void => {
-    const patch = settings ? keysModePatch(settings.llm.provider) : null;
-    if (patch) void update(patch);
-    dispatch({ type: 'go', view: 'settings', section: 'answers' });
-  };
-
   // A view that shows the statuses reads them again when it is shown: storing a key in Settings has no event of its own, and the statuses say
   // whether one is missing.
   useEffect(() => {
@@ -153,7 +145,6 @@ export function App(): React.JSX.Element {
             projects={projects}
             account={account}
             provider={settings.llm.provider}
-            onUseOwnKeys={useOwnKeys}
             onAccountRetry={retryAccount}
           />
         )}
@@ -191,7 +182,6 @@ export function App(): React.JSX.Element {
             onOpenSettings={() => dispatch({ type: 'go', view: 'settings', section: 'answers' })}
             onProject={(projectId) => dispatch({ type: 'ask-project', projectId })}
             account={account}
-            onUseOwnKeys={useOwnKeys}
             onAccountRetry={retryAccount}
           />
         )}

@@ -1,12 +1,18 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RunAgentOptions } from '../../../../../src/main/services/llm/ai-sdk';
 import { buildNotes, rebuildPage } from '../../../../../src/main/services/notes/build/orchestrator';
 import { PAGE_HEADER } from '../../../../../src/main/services/notes/build/page-key';
 import { buildDeps, newStore, seedMap, stagedAgent, MODEL } from '../../../../helpers/staged-agent';
 import { kindOf } from '../../../../helpers/build-scenarios';
 
-// The account provider exists only in the Store build.
-vi.mock('../../../../../src/shared/flavour', () => ({ FLAVOUR: 'store', accountAvailable: () => true }));
+// The account provider exists only in the Store build, and the Store build offers no other.
+const flavour = vi.hoisted(() => ({ store: false }));
+vi.mock('../../../../../src/shared/flavour', () => ({
+  get FLAVOUR() {
+    return flavour.store ? 'store' : 'github';
+  },
+  accountAvailable: () => flavour.store,
+}));
 
 const HEADER = /^(new|update):[0-9a-f]{32}$/;
 
@@ -30,6 +36,7 @@ function depsFor(store: ReturnType<typeof newStore>, run: ReturnType<typeof stag
 }
 
 async function build(provider: 'howdunnit' | 'anthropic') {
+  flavour.store = provider === 'howdunnit';
   const store = newStore();
   seedMap(store);
   const agent = recording();
@@ -39,6 +46,10 @@ async function build(provider: 'howdunnit' | 'anthropic') {
 }
 
 describe('the page header', () => {
+  afterEach(() => {
+    flavour.store = false;
+  });
+
   it('rides on every request of a topic-page write and on nothing else, in the account provider', async () => {
     const { agent } = await build('howdunnit');
     const withHeader = agent.seen.filter((o) => o.headers?.[PAGE_HEADER] !== undefined);

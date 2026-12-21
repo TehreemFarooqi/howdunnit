@@ -1,27 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   autoUseNow,
-  backFromStep1,
   firstStep,
   PANEL_CLOSED,
   finishesSetup,
-  keysModePatch,
   previousStep,
 } from '../../../../src/renderer/app/setup/setup-steps';
-import { DEFAULT_SETTINGS } from '../../../../src/shared/constants';
-import { DEFAULT_PROVIDER } from '../../../../src/shared/providers';
 
 describe('first-run wording', () => {
-  it('on a Mac the leads say this Mac, and on Windows and Linux they say this PC', async () => {
+  it('on a Mac the lead says this Mac, and on Windows and Linux it says this PC', async () => {
     const mod = (await import('../../../../src/renderer/app/setup/setup-steps')) as Record<string, unknown>;
     const welcomeLead = mod.welcomeLead as ((platform: string) => string) | undefined;
-    const keysLead = mod.keysLead as ((platform: string) => string) | undefined;
     expect(welcomeLead).toEqual(expect.any(Function));
-    expect(keysLead).toEqual(expect.any(Function));
     expect(welcomeLead!('darwin')).toMatch(/this Mac/);
     expect(welcomeLead!('darwin')).not.toMatch(/this PC/);
-    expect(keysLead!('darwin')).toMatch(/this Mac/);
-    expect(keysLead!('darwin')).not.toMatch(/this PC/);
     expect(welcomeLead!('win32')).toMatch(/this PC/);
     expect(welcomeLead!('linux')).toMatch(/this PC/);
   });
@@ -33,21 +25,8 @@ describe('welcome step logic', () => {
     expect(firstStep(false)).toBe(1);
   });
 
-  it('offers Back from step 1 to the welcome step only when the account is listed', () => {
-    expect(backFromStep1(true)).toBe(0);
-    expect(backFromStep1(false)).toBeNull();
-  });
-
   it('keeps Back from step 2 on step 1', () => {
     expect(previousStep(2)).toBe(1);
-  });
-
-  it('moves a stored account provider to the default pair when switching to own keys', () => {
-    expect(keysModePatch('howdunnit')).toEqual({
-      llm: { provider: DEFAULT_PROVIDER, model: DEFAULT_SETTINGS.llm.model },
-    });
-    expect(keysModePatch('openai')).toBeNull();
-    expect(keysModePatch(DEFAULT_PROVIDER)).toBeNull();
   });
 
   it('uses the account at once only when active, not yet in use and not yet tried', () => {

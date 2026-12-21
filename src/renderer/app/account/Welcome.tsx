@@ -22,14 +22,13 @@ function focusFirstControl(root: () => HTMLElement | null): void {
 }
 
 /**
- * The welcome page: the film strip, Create account, Sign in, and "Use your own API keys". First-run setup shows it first, and Home shows
+ * The welcome page: the film strip, Create account and Sign in. First-run setup shows it first, and Home shows
  * it when the account is the answers provider, nobody is signed in and there is no project to list. Sign-in runs on the page; once the
  * account is active (or pending) and answers use it, `onSignedIn` is called once and the caller moves on.
  */
 export function Welcome({
   provider,
   onSignedIn,
-  onOwnKeys,
   initialIntent,
   extra = null,
   testId = 'setup',
@@ -37,7 +36,6 @@ export function Welcome({
   /** The stored answers provider, to know whether answers already use the account. */
   provider: string;
   onSignedIn: () => void;
-  onOwnKeys: () => void;
   /** Tests: open with the sign-in panel already in place. */
   initialIntent?: 'sign-up' | 'sign-in';
   /** Shown under the panel (setup's save error). */
@@ -49,7 +47,7 @@ export function Welcome({
   const [account, setAccount] = useState<SetupAccountStatus>('signed-out');
   const signInButton = useRef<HTMLButtonElement>(null);
   const panelRoot = useRef<HTMLDivElement>(null);
-  const ownKeysButton = useRef<HTMLButtonElement>(null);
+  const signOutButton = useRef<HTMLButtonElement>(null);
   const inUse = isAccountProviderId(provider);
 
   const closePanel = (): void => {
@@ -57,10 +55,10 @@ export function Welcome({
     setAccount(PANEL_CLOSED.account);
   };
 
-  // A stopped account has nothing to wait for: the page offers own keys or signing out, and focus goes to the first of them.
+  // A stopped account has nothing to wait for: the page offers signing out, and focus goes to it.
   const stopped = intent !== undefined && account === 'stopped';
   useEffect(() => {
-    if (stopped) ownKeysButton.current?.focus();
+    if (stopped) signOutButton.current?.focus();
   }, [stopped]);
   const signOut = async (): Promise<void> => {
     try {
@@ -116,9 +114,6 @@ export function Welcome({
                 Sign in
               </button>
             </div>
-            <button className="hd-btn hd-btn--link" data-testid="welcome-own-keys" onClick={onOwnKeys}>
-              Use your own API keys
-            </button>
           </>
         ) : account === 'stopped' ? (
           <div className="home-empty__panel" data-testid="welcome-stopped">
@@ -126,10 +121,7 @@ export function Welcome({
               {ACCOUNT_BANNERS.stopped.text}
             </p>
             <div className="app-setup__welcome">
-              <button ref={ownKeysButton} className="hd-btn hd-btn--primary" onClick={onOwnKeys}>
-                Use your own API keys
-              </button>
-              <button className="hd-btn hd-btn--secondary" onClick={() => void signOut()}>
+              <button ref={signOutButton} className="hd-btn hd-btn--primary" onClick={() => void signOut()}>
                 Sign out
               </button>
             </div>

@@ -90,8 +90,8 @@ describe('ACCOUNT_BANNERS', () => {
   it('offers a way forward for every state, and only controls that exist', () => {
     const blocks: AccountBlock[] = ['signed-out', 'stopped', 'paused', 'unreachable'];
     for (const b of blocks) expect(ACCOUNT_BANNERS[b].actions.length).toBeGreaterThan(0);
-    expect(ACCOUNT_BANNERS['signed-out'].actions).toEqual(['sign-in', 'own-keys']);
-    expect(ACCOUNT_BANNERS.stopped.actions).toEqual(['own-keys', 'sign-out']);
+    expect(ACCOUNT_BANNERS['signed-out'].actions).toEqual(['sign-in']);
+    expect(ACCOUNT_BANNERS.stopped.actions).toEqual(['sign-out']);
     expect(ACCOUNT_BANNERS.paused.actions).toEqual(['retry']);
     expect(ACCOUNT_BANNERS.unreachable.actions).toEqual(['retry']);
   });

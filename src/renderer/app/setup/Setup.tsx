@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { VerifyResult } from '../../../shared/types';
 import { accountAvailable } from '../../../shared/flavour';
 import { rendererPlatform } from '../../common/host-platform';
-import { isAccountProviderId } from '../../../shared/providers';
 import type { SettingsProps } from '../useSettings';
 import { LlmSection } from '../fields/LlmSection';
 import { SttSection } from '../fields/SttSection';
@@ -11,14 +10,10 @@ import { focusViewHeading } from '../focus';
 import { Welcome } from '../account/Welcome';
 import { Strip } from '../home/EmptyHome';
 import {
-  KEYS_INTRO,
-  keysLead,
-  backFromStep1,
   canAdvance,
   canSkip,
   finishHint,
   firstStep,
-  keysModePatch,
   nextHint,
   previousStep,
   WELCOME,
@@ -27,9 +22,8 @@ import {
 } from './setup-steps';
 
 /**
- * First-run setup. In the Store build it opens on the welcome page, drawn as the empty home page is: Create account, Sign in, or
- * "Use your own API keys". Sign-in happens on that page, and the app goes home once the account is signed in. With own keys the
- * answers key is needed first: Next waits for a good test of the answers provider, so a project is never connected with that key
+ * First-run setup. The Store build is the welcome page alone, drawn as the empty home page is: Create account or Sign in. Sign-in
+ * happens on that page, and the app goes home once the account is signed in. The GitHub build asks for the answers key first: Next waits for a good test of the answers provider, so a project is never connected with that key
  * missing. The transcription key is optional: Finish waits for a good test, and "Skip for now" finishes with no key. Each step's
  * section starts with no result when it is shown, so the button is enabled only by a test the person can see.
  */
@@ -51,7 +45,7 @@ export function Setup({
   saveError?: string | null;
 }): React.JSX.Element {
   const [stepState, setStepState] = useState<SetupStep | undefined>(initialStep);
-  const step: SetupStep = stepState ?? firstStep(accountListed);
+  const step: SetupStep = accountListed ? 0 : (stepState ?? firstStep(accountListed));
   const [llmVerify, setLlmVerify] = useState<VerifyResult | null>(null);
   const [sttVerify, setSttVerify] = useState<VerifyResult | null>(null);
   const sttName = useSttName(settings.stt.provider);
@@ -62,13 +56,6 @@ export function Setup({
     setStepState(next);
   };
 
-  const chooseKeys = (): void => {
-    const patch = keysModePatch(settings.llm.provider);
-    if (patch) void update(patch);
-    go(1);
-  };
-  const backToWelcome = (): void => go(0);
-
   const finish = async (): Promise<void> => {
     // The update is optimistic: start it, then move on, so the saved flag and the view change land in one render.
     const p = update({ setupDone: true });
@@ -78,7 +65,6 @@ export function Setup({
 
   const answers = { verifyOk: !!llmVerify?.ok, modelStored: settings.llm.model.trim() !== '' };
   const transcription = { verifyOk: !!sttVerify?.ok, modelStored: true };
-  const back = backFromStep1(accountListed);
   const hint = nextHint(answers);
   const doneHint = finishHint(transcription);
   const saveAlert = saveError ? (
@@ -99,7 +85,6 @@ export function Setup({
         provider={settings.llm.provider}
         initialIntent={initialIntent}
         onSignedIn={() => void finish()}
-        onOwnKeys={chooseKeys}
         extra={saveAlert}
       />
     );
@@ -118,13 +103,7 @@ export function Setup({
 
   const keysBody = (
     <div className="app-setup__body">
-      <LlmSection
-        settings={settings}
-        update={update}
-        onVerify={setLlmVerify}
-        hideAccount={accountListed}
-        hideModelHint
-      />
+      <LlmSection settings={settings} update={update} onVerify={setLlmVerify} hideModelHint />
       {hint && (
         <p id="setup-next-hint" className="hd-muted body-s" data-testid="setup-next-hint">
           {hint}
@@ -132,11 +111,6 @@ export function Setup({
       )}
       {saveAlert}
       <div className="app-setup__buttons">
-        {back !== null && (
-          <button className="hd-btn hd-btn--link" data-testid="setup-back-welcome" onClick={backToWelcome}>
-            Back
-          </button>
-        )}
         <button
           className="hd-btn hd-btn--primary"
           data-testid="setup-next"
@@ -155,11 +129,9 @@ export function Setup({
       <p className="body hd-muted">Turns what is said in a meeting into text.</p>
       <SttSection settings={settings} update={update} onVerify={setSttVerify} />
       <p className="body-s hd-muted">
-        In a meeting, everything your PC plays, including other apps and notifications, goes to{' '}
-        {isAccountProviderId(settings.llm.provider) ? 'your Howdunnit account' : sttName} only while the meeting is on
-        and only after you agree. When you ask about what was said, the recent heard turns go with the question to{' '}
-        {isAccountProviderId(settings.llm.provider) ? 'your Howdunnit account' : 'your AI provider'}. Nothing heard is
-        saved.
+        In a meeting, everything your PC plays, including other apps and notifications, goes to {sttName} only while the
+        meeting is on and only after you agree. When you ask about what was said, the recent heard turns go with the
+        question to your AI provider. Nothing heard is saved.
       </p>
       {doneHint && (
         <p id="setup-finish-hint" className="hd-muted body-s" data-testid="setup-finish-hint">
@@ -189,36 +161,19 @@ export function Setup({
     </div>
   );
 
-  // Without the account both screens keep the welcome page's layout, so the page does not change under the person between steps: the
-  // answers key's fields where the account buttons would be, then the transcription.
-  if (!accountListed) {
-    return (
-      <div className="home-empty" data-testid="setup">
-        <div className="home-empty__text">
-          <h1 className="display-l" tabIndex={-1} data-view-heading>
-            {WELCOME.heading}
-          </h1>
-          <p className="body hd-muted">{welcomeLead(rendererPlatform())}</p>
-          {stepList}
-          {step === 1 ? keysBody : transcriptionBody}
-        </div>
-        <Strip />
-      </div>
-    );
-  }
-
+  // Both screens keep the welcome page's layout, so the page does not change under the person between steps: the answers key's fields
+  // where the account buttons would be, then the transcription.
   return (
-    <section className="app-setup" data-testid="setup">
-      <h1 className="display-m" tabIndex={-1} data-view-heading>
-        {KEYS_INTRO.heading}
-      </h1>
-      <p className="lead hd-muted">{keysLead(rendererPlatform())}</p>
-
-      {stepList}
-
-      {step === 1 && keysBody}
-
-      {step === 2 && transcriptionBody}
-    </section>
+    <div className="home-empty" data-testid="setup">
+      <div className="home-empty__text">
+        <h1 className="display-l" tabIndex={-1} data-view-heading>
+          {WELCOME.heading}
+        </h1>
+        <p className="body hd-muted">{welcomeLead(rendererPlatform())}</p>
+        {stepList}
+        {step === 1 ? keysBody : transcriptionBody}
+      </div>
+      <Strip />
+    </div>
   );
 }

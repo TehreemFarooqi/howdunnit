@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { KeyField } from '../../../../src/renderer/app/fields/KeyField';
 import { Setup } from '../../../../src/renderer/app/setup/Setup';
-import { LlmSection, listedProviders, VerifyResultView } from '../../../../src/renderer/app/fields/LlmSection';
+import { LlmSection, VerifyResultView } from '../../../../src/renderer/app/fields/LlmSection';
 import { SttSection } from '../../../../src/renderer/app/fields/SttSection';
 import {
   canAdvance,
@@ -157,12 +157,6 @@ describe('the GitHub build opens like the Store build', () => {
     expect(setup(2)).toContain('data-testid="setup-finish"');
   });
 
-  it('with the account listed, own keys keep their own page, with their own heading', () => {
-    const html = noModel(1, true);
-    expect(heading(html)).not.toBe('');
-    expect(heading(html)).not.toBe(heading(setup(1)));
-  });
-
   it('says a missing model once, under Next, not also under the field', () => {
     const html = noModel(1, false);
     expect(html).toContain('data-testid="setup-next-hint"');
@@ -271,11 +265,13 @@ const storeSetup = (over: Record<string, unknown>): string =>
   );
 
 describe('the welcome screen (Store build)', () => {
-  it('opens on three choices, the film strip and no steps list', () => {
+  it('opens on Create account and Sign in, the film strip and no steps list, and offers no own keys', () => {
     const html = storeSetup({});
-    for (const id of ['welcome-create', 'welcome-sign-in', 'welcome-own-keys']) {
+    for (const id of ['welcome-create', 'welcome-sign-in']) {
       expect(buttonTag(html, id)).not.toBe('');
     }
+    expect(html).not.toContain('welcome-own-keys');
+    expect(html).not.toMatch(/own API keys/i);
     expect(html).not.toContain('aria-current="step"');
     expect(html).not.toContain('data-testid="setup-next"');
     expect(html).toMatch(/<h1[^>]*data-view-heading/);
@@ -300,30 +296,19 @@ describe('the welcome screen (Store build)', () => {
     expect(html).toContain('data-testid="llm-provider"');
   });
 
-  it('own-keys step 1 has no account in the provider list and a Back to the welcome screen', () => {
-    const html = storeSetup({ initialStep: 1 });
-    expect(html).toContain('data-testid="llm-provider"');
-    expect(html).not.toContain('value="howdunnit"');
-    expect(html).toContain('data-testid="setup-back-welcome"');
+  it('never shows the own-key steps, even when asked for one', () => {
+    for (const initialStep of [1, 2]) {
+      const html = storeSetup({ initialStep });
+      expect(buttonTag(html, 'welcome-create')).not.toBe('');
+      for (const id of ['llm-provider', 'setup-next', 'setup-finish', 'stt-provider']) expect(html).not.toContain(id);
+    }
   });
 
   it('with a sign-in chosen, the panel stands in place of the buttons, with a Back and no steps', () => {
     const html = storeSetup({ initialIntent: 'sign-in' });
     expect(buttonTag(html, 'welcome-back')).not.toBe('');
-    for (const id of ['welcome-create', 'welcome-sign-in', 'welcome-own-keys']) expect(html).not.toContain(id);
+    for (const id of ['welcome-create', 'welcome-sign-in']) expect(html).not.toContain(id);
     expect(html).not.toContain('data-testid="llm-provider"');
     expect(html).not.toContain('aria-current="step"');
-  });
-});
-
-describe('the own-keys provider list', () => {
-  const list = [
-    { id: 'anthropic', displayName: 'Anthropic', needsApiKey: true },
-    { id: 'howdunnit', displayName: 'Howdunnit account', needsApiKey: false },
-  ] as unknown as Parameters<typeof listedProviders>[0];
-  it('leaves the account out when hidden and keeps it otherwise', () => {
-    expect(listedProviders(list, true).map((p) => p.id)).toEqual(['anthropic']);
-    expect(listedProviders(list, false).map((p) => p.id)).toEqual(['anthropic', 'howdunnit']);
-    expect(listedProviders(list, undefined)).toHaveLength(2);
   });
 });

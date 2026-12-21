@@ -1,6 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
-// The account provider exists only in the Store build.
-vi.mock('../../../../../src/shared/flavour', () => ({ FLAVOUR: 'store', accountAvailable: () => true }));
+import { afterEach, describe, expect, it, vi } from 'vitest';
+// The account provider exists only in the Store build, and the Store build offers no other: a build on the account switches the flavour on.
+const flavour = vi.hoisted(() => ({ store: false }));
+vi.mock('../../../../../src/shared/flavour', () => ({
+  get FLAVOUR() {
+    return flavour.store ? 'store' : 'github';
+  },
+  accountAvailable: () => flavour.store,
+}));
 
 import { Store } from '../../../../../src/main/brain/index/store';
 import { NoteTree } from '../../../../../src/main/brain/understand/tree';
@@ -42,10 +48,16 @@ const accountRefusal = (reason: string, status: number, headers: Record<string, 
     responseHeaders: headers,
   });
 /** A build on the Howdunnit account. */
-const onAccount = {
-  llm: () => ({ provider: 'howdunnit' as const, model: MODEL, apiKey: 'session-token', pricing: 'known' as const }),
-  currentProvider: () => 'howdunnit' as string,
+const onAccount = () => {
+  flavour.store = true;
+  return {
+    llm: () => ({ provider: 'howdunnit' as const, model: MODEL, apiKey: 'session-token', pricing: 'known' as const }),
+    currentProvider: () => 'howdunnit' as string,
+  };
 };
+afterEach(() => {
+  flavour.store = false;
+});
 
 /** A value that changes once the first page has handed in its text. */
 function afterFirstPage<T>(before: T, after: T): { value: () => T; afterStep: (c: CallInfo) => void } {
@@ -174,7 +186,7 @@ const ENDINGS: Record<string, Ending> = {
     make: seeded((s) =>
       buildNotes(
         buildDeps(s, {
-          ...onAccount,
+          ...onAccount(),
           run: failPages(() => accountRefusal('rate_limited', 403, { 'retry-after': '30' })),
         }),
       ),
@@ -186,7 +198,7 @@ const ENDINGS: Record<string, Ending> = {
     stages: ['pages'],
     errorText: ERROR_TEXT['account:allowance_used'],
     make: seeded((s) =>
-      buildNotes(buildDeps(s, { ...onAccount, run: failPages(() => accountRefusal('allowance_used', 402)) })),
+      buildNotes(buildDeps(s, { ...onAccount(), run: failPages(() => accountRefusal('allowance_used', 402)) })),
     ),
   },
   // Something changes mid-build: the page already written stays, the build stops with the reason.
@@ -401,7 +413,7 @@ describe('what a build reports for each way it ends', () => {
     await onSeeded((s) =>
       buildNotes(
         buildDeps(s, {
-          ...onAccount,
+          ...onAccount(),
           clock: limited,
           run: failPages(() => accountRefusal('rate_limited', 403, { 'retry-after': '30' })),
         }),
@@ -412,7 +424,7 @@ describe('what a build reports for each way it ends', () => {
     const used = instantClock();
     await onSeeded((s) =>
       buildNotes(
-        buildDeps(s, { ...onAccount, clock: used, run: failPages(() => accountRefusal('allowance_used', 402)) }),
+        buildDeps(s, { ...onAccount(), clock: used, run: failPages(() => accountRefusal('allowance_used', 402)) }),
       ),
     );
     expect(used.slept).toEqual([]);
@@ -428,7 +440,7 @@ describe('what a build reports for each way it ends', () => {
     const r = await onStore(store, (s) =>
       buildNotes(
         buildDeps(s, {
-          ...onAccount,
+          ...onAccount(),
           clock,
           run: async (opts) => {
             if (Object.keys(opts.tools).length === 0) {

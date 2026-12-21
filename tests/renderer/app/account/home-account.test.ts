@@ -42,10 +42,11 @@ const tagOf = (html: string, testId: string): string =>
 const blockOf = (html: string): string | undefined => /data-block="([^"]*)"/.exec(html)?.[1];
 
 describe('Home with the account as the answers provider', () => {
-  it('signed out with no project is the welcome page, which offers the account and own keys, and no Connect a project', () => {
+  it('signed out with no project is the welcome page, which offers Create account and Sign in and nothing about own keys, and no Connect a project', () => {
     const html = home('signed-out', []);
     expect(html).toContain('data-testid="home-welcome"');
-    expect(buttonNames(html)).toEqual(expect.arrayContaining(['Create account', 'Sign in', 'Use your own API keys']));
+    expect(buttonNames(html)).toEqual(expect.arrayContaining(['Create account', 'Sign in']));
+    expect(buttonNames(html)).not.toContain('Use your own API keys');
     expect(html).not.toContain('data-testid="home-empty"');
     expect(buttonNames(html)).not.toContain('Connect a project');
   });
@@ -58,11 +59,12 @@ describe('Home with the account as the answers provider', () => {
     }
   });
 
-  it('signed out with projects keeps the list, says so in one banner with Sign in and own keys, and greys Connect with the banner as its reason', () => {
+  it('signed out with projects keeps the list, says so in one banner with Sign in alone, and greys Connect with the banner as its reason', () => {
     const html = home('signed-out');
     expect(html).toContain('project-card');
     expect(blockOf(html)).toBe('signed-out');
-    expect(buttonNames(html)).toEqual(expect.arrayContaining(['Sign in', 'Use your own API keys']));
+    expect(buttonNames(html)).toEqual(expect.arrayContaining(['Sign in']));
+    expect(buttonNames(html)).not.toContain('Use your own API keys');
     expect(buttonNames(html)).not.toContain('Open Settings');
     const connect = tagOf(html, 'connect-project');
     expect(connect).toMatch(/disabled/);
@@ -87,7 +89,7 @@ describe('Home with the account as the answers provider', () => {
   });
 
   it.each([
-    ['stopped', 'Use your own API keys'],
+    ['stopped', 'Sign out'],
     ['paused', 'Try again'],
     ['unreachable', 'Try again'],
   ] as const)('%s says so in one banner with its action, and the card greys what needs answers', (v, action) => {

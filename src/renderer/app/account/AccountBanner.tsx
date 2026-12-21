@@ -5,24 +5,20 @@ import { ACCOUNT_BANNERS, isAccountFailure, type AccountBlock, type BannerAction
 import { SignInInPlace } from './SignInInPlace';
 
 const LABELS: Record<Exclude<BannerAction, 'sign-in'>, string> = {
-  'own-keys': 'Use your own API keys',
   'sign-out': 'Sign out',
   retry: 'Try again',
 };
 
 /**
  * What Home, the Ask view and the meeting screen say when the account cannot be used: the sentence in the error style and the way
- * forward in the same place, with no trip to Settings. Sign in runs here (SignInInPlace); "Use your own API keys" opens Settings,
- * Answers on the own-key provider; Sign out and Try again act on the account at once.
+ * forward in the same place, with no trip to Settings. Sign in runs here (SignInInPlace); Sign out and Try again act on the account at once.
  */
 export function AccountBanner({
   block,
-  onUseOwnKeys,
   onRetry,
   textId,
 }: {
   block: AccountBlock;
-  onUseOwnKeys: () => void;
   onRetry: () => void | Promise<void>;
   /** An id on the sentence, for a control that is greyed out by it to point at. */
   textId?: string;
@@ -33,7 +29,6 @@ export function AccountBanner({
   const [busy, setBusy] = useState<BannerAction | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const run = async (a: Exclude<BannerAction, 'sign-in'>): Promise<void> => {
-    if (a === 'own-keys') return onUseOwnKeys();
     if (busy !== null) return;
     setBusy(a);
     setFailed(null);
@@ -52,7 +47,7 @@ export function AccountBanner({
       <button
         key={a}
         type="button"
-        className={a === 'own-keys' ? 'hd-btn hd-btn--link hd-btn--sm' : 'hd-btn hd-btn--secondary hd-btn--sm'}
+        className="hd-btn hd-btn--secondary hd-btn--sm"
         data-testid={`account-${a}`}
         aria-disabled={busy === a ? true : undefined}
         onClick={() => void run(a)}

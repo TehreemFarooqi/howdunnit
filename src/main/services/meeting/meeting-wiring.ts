@@ -43,7 +43,7 @@ export interface MeetingOverrides {
 }
 
 /** Answers use the account in the Store build, so meetings listen through it: Deepgram, paid by Howdunnit, no key of the user's. */
-const listensNow = (): boolean => listensThroughAccount(settings().get().llm.provider);
+const listensNow = (): boolean => listensThroughAccount();
 
 /** The speech provider: in account mode Deepgram (or the test build's fake); otherwise the one the settings name. */
 const sttProviderNow = (o: MeetingOverrides) =>
