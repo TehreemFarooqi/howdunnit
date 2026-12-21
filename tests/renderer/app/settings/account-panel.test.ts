@@ -350,6 +350,25 @@ describe('focus after the confirmation closes', () => {
   });
 });
 
+describe('focus after the plan step closes', () => {
+  const plan = { signOut: true, signIn: false, plan: true };
+  it('waits for the read that follows a payment: the control drawn before it settles is about to go', () => {
+    // The old Choose a plan button is still on screen while the read is on its way: focus must not go to it.
+    expect(focusRequest({ target: 'plan', since: 4 }, plan, 4)).toEqual({ focus: null, keep: true });
+    expect(focusRequest({ target: 'plan', since: 4 }, plan, 5)).toEqual({ focus: 'plan', keep: false });
+  });
+  it('after a cancel, with no read, it goes at once', () => {
+    // A cancel asks with `since` one below the settled count.
+    expect(focusRequest({ target: 'plan', since: 3 }, plan, 4)).toEqual({ focus: 'plan', keep: false });
+  });
+  it('is dropped, not held, when the settled state has no plan control', () => {
+    expect(focusRequest({ target: 'plan', since: 4 }, { ...plan, plan: false }, 5)).toEqual({
+      focus: null,
+      keep: false,
+    });
+  });
+});
+
 describe('a focus request made while an earlier draw is still being settled', () => {
   const made = { target: 'sign-out', since: 3 } as const;
   it('survives: only the request that draw saw is cleared', () => {

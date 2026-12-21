@@ -93,7 +93,8 @@ export function planStepOpen(open: boolean, status: AccountStatus | null): boole
 
 /** A request to focus a control once it is drawn; `since` is how many status reads had settled when it was made. */
 export interface FocusRequest {
-  target: 'sign-out' | 'sign-in';
+  /** `plan` is the plan control that stands in place of the one that opened the plan step: Choose a plan, or Manage account once paid. */
+  target: 'sign-out' | 'sign-in' | 'plan';
   since: number;
 }
 
@@ -103,11 +104,15 @@ export interface FocusRequest {
  */
 export function focusRequest(
   pending: FocusRequest | null,
-  present: { signOut: boolean; signIn: boolean },
+  present: { signOut: boolean; signIn: boolean; plan?: boolean },
   settled: number,
-): { focus: 'sign-out' | 'sign-in' | null; keep: boolean } {
+): { focus: 'sign-out' | 'sign-in' | 'plan' | null; keep: boolean } {
   if (pending === null) return { focus: null, keep: false };
-  const there = pending.target === 'sign-out' ? present.signOut : present.signIn;
+  // A plan control is drawn from the account state a read is still fetching: until that read has settled, what is on screen is the old
+  // state, whose button is about to go. Wait for the settle, then take the control that is there.
+  if (pending.target === 'plan' && settled <= pending.since) return { focus: null, keep: true };
+  const there =
+    pending.target === 'sign-out' ? present.signOut : pending.target === 'sign-in' ? present.signIn : !!present.plan;
   if (there) return { focus: pending.target, keep: false };
   return { focus: null, keep: settled <= pending.since };
 }

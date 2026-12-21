@@ -420,10 +420,15 @@ export function AccountPanel({
   useEffect(() => {
     const r = focusRequest(
       pendingFocus,
-      { signOut: signOutButton.current !== null, signIn: signInButton.current !== null },
+      {
+        signOut: signOutButton.current !== null,
+        signIn: signInButton.current !== null,
+        plan: (choosePlanButton.current ?? manageAccountButton.current) !== null,
+      },
       settled,
     );
-    if (r.focus) (r.focus === 'sign-out' ? signOutButton : signInButton).current?.focus();
+    if (r.focus === 'plan') (choosePlanButton.current ?? manageAccountButton.current)?.focus();
+    else if (r.focus) (r.focus === 'sign-out' ? signOutButton : signInButton).current?.focus();
     // Clear what this draw saw, not what is held by now: a request made after this draw began is for the next one.
     setPendingFocus((now) => settleFocusRequest(now, pendingFocus, r.keep));
   }, [pendingFocus, status, settled]);
@@ -523,8 +528,9 @@ export function AccountPanel({
   /** The plan step is over: paid for (the state is read again, so the panel shows the plan) or left. Focus goes to what stands in the opener's place. */
   const closePlan = async (paid: boolean): Promise<void> => {
     setPlanOpen(false);
+    // Focus waits for the read to settle and the panel to draw its result (see focusRequest), so it lands on a control that stays.
+    setPendingFocus({ target: 'plan', since: paid ? settled : settled - 1 });
     if (paid) await refresh();
-    requestAnimationFrame(() => (choosePlanButton.current ?? manageAccountButton.current)?.focus());
   };
 
   return (
