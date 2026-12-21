@@ -8,6 +8,10 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 - **Store build: plans are bought on the website.** The plan step has one button that opens the pricing page in your browser, where you buy a plan with the same account, and then waits for the payment. Settings shows **Manage account**, which opens the account page on the website, in place of **Manage billing**. Usage meters stay in Settings.
 
+### Fixed
+
+- **History left unread is read again.** When the app closed while a preparation was reading the project's history, or a preparation stopped at its limit of history for one build, the card said Ready and the rest of the history was never read. The card now says **Ready, history left** with how many pieces are left, and **Continue preparing** or **Catch up on changes** reads them.
+
 ## [0.4.0] - 2026-12-19 · Linux and macOS
 
 ### Added

@@ -107,13 +107,18 @@ const sleep = (ms: number, signal: AbortSignal | undefined): Promise<void> =>
 /**
  * A stand-in for the agent loop that plays every stage of the staged build about the synthetic fixture project
  * (tests/helpers/fixture-project.ts): the planner hands in a map of three topics, the system writer a system page, the page
- * writer a page. It looks at which submit tool the stage offers. `pauseMs` is waited before each submission so a test can
+ * writer a page, and a history read finds no decisions. It looks at which submit tool the stage offers. `pauseMs` is waited before each submission so a test can
  * watch the progress move.
  */
 export function scriptedNotesRun(pauseMs: number): (opts: RunAgentOptions) => Promise<RunAgentResult> {
   return async (opts) => {
     const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, estimatedCost: 0 };
     const tools = opts.tools as Record<string, Tool | undefined>;
+    // A history read is the one call with no tools: it hands back the decisions it found, here none, as a model would.
+    if (Object.keys(tools).length === 0) {
+      opts.onStep?.({ stepNumber: 1, text: '{"decisions": []}', toolCalls: [], usage });
+      return { text: '{"decisions": []}', toolCalls: [], usage, stoppedAtStepLimit: false };
+    }
     const submission: Array<[string, unknown]> = [];
     // The fixture project has its own scripted text; any other project gets one topic per source file, with text that cites its first file.
     const files = await sourceFiles(tools, opts.signal);

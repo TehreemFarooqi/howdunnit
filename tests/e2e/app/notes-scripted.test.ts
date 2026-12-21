@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { mapInput } from '../../../src/main/brain/understand/map';
 import { pageInput } from '../../../src/main/brain/understand/page-text';
 import { systemInput } from '../../../src/main/brain/understand/system-page';
+import { parseDecisions } from '../../../src/main/brain/understand/decisions/parse';
 import { scriptedNotesRun } from './notes-scripted';
 import type { RunAgentOptions } from '../../../src/main/services/llm/ai-sdk';
 
@@ -20,5 +21,10 @@ describe('scriptedNotesRun', () => {
     expect(mapInput.safeParse(await handIn('submit_map')).success).toBe(true);
     expect(systemInput.safeParse(await handIn('submit_system')).success).toBe(true);
     expect(pageInput.safeParse(await handIn('submit_page')).success).toBe(true);
+  });
+
+  it('answers a history read (a call with no tools) with a reply the real parser accepts', async () => {
+    const out = await scriptedNotesRun(0)({ tools: {}, signal: undefined } as unknown as RunAgentOptions);
+    expect(parseDecisions(out.text).malformed).toBe(false);
   });
 });

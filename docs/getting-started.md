@@ -40,7 +40,7 @@ Under **Sources** are the code files behind the answer, including the files a ci
 
 Select **Connect new project**, choose a folder, read the sheet and select **Prepare project**. Preparing has no spending cap. The sheet says who bills you for the build and gives a typical time; your provider's bill is the real figure. The card shows progress and the time left, and no dollar amount. **Stop** keeps the pages already written, and **Continue preparing** picks up where the build left off, also after a restart.
 
-After you change the code, **Catch up on changes** rewrites the pages that are out of date or missing. **Remove project**, in the card's menu, deletes the project's index, project notes and agreement from your PC. [Privacy and consent](privacy-and-consent.md) says what each action sends.
+After you change the code, **Catch up on changes** rewrites the pages that are out of date or missing, and reads any history a preparation left unread. A card that says **Ready, history left** can answer already; **Continue preparing** reads the rest. **Remove project**, in the card's menu, deletes the project's index, project notes and agreement from your PC. [Privacy and consent](privacy-and-consent.md) says what each action sends.
 
 ## Meetings
 

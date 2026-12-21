@@ -28,7 +28,7 @@ Once recorded, the agreement belongs to the project, not to one provider. If you
 
 A build that is running when the provider changes stops before its next request and keeps the pages already written; **Continue preparing** carries on with the new provider.
 
-Nothing is rewritten on its own when the project changes. **Catch up on changes** reads the folder again and, under the agreement you gave, rewrites the pages that are out of date or missing.
+Nothing is rewritten on its own when the project changes. **Catch up on changes** reads the folder again and, under the agreement you gave, rewrites the pages that are out of date or missing, and reads history a preparation left unread.
 
 ## Questions
 
