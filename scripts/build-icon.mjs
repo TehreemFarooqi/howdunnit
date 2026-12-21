@@ -1,4 +1,4 @@
-// Renders design-system/assets/Logo/app-icon.svg into build/icon.png and build/icon.ico.
+// Renders design-system/assets/Logo/app-icon.svg into build/icon.png, build/icon.ico and the MSIX tiles in build/appx/.
 // Run with Electron (ELECTRON_RUN_AS_NODE unset): npx electron scripts/build-icon.mjs
 // The ICO writer is pure and importable without Electron; Electron is loaded only when this file runs as the main script.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -6,8 +6,22 @@ import { dirname, join } from 'node:path';
 import { Buffer } from 'node:buffer';
 import { setTimeout, clearTimeout } from 'node:timers';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { APPX_TILES, UNPLATED_SIZES } from './store-package.mjs';
 
 const SIZES = [256, 48, 32, 16];
+// Share of the tile's shorter side the icon fills: the small icons fill their tile, the Start tiles get a margin.
+const TILE_FILL = {
+  'StoreLogo.png': 1,
+  'Square44x44Logo.png': 1,
+  'Square150x150Logo.png': 0.66,
+  'Wide310x150Logo.png': 0.66,
+};
+const TILE_SCALES = [100, 200];
+
+/** File name of a tile at a scale: the scale-100 file keeps the manifest's name. */
+export function tileFileName(name, scale) {
+  return scale === 100 ? name : name.replace(/\.png$/, `.scale-${scale}.png`);
+}
 
 export function icoFromPngs(pngs) {
   const head = Buffer.alloc(6);
@@ -31,29 +45,40 @@ export function icoFromPngs(pngs) {
   return Buffer.concat([head, dir, ...pngs.map((p) => p.data)]);
 }
 
-async function render(root) {
-  const { app, BrowserWindow } = await import('electron');
-  await app.whenReady();
-  const svg = readFileSync(join(root, 'design-system', 'assets', 'Logo', 'app-icon.svg'), 'utf8');
-  const html = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}svg{display:block;width:256px;height:256px}</style></head><body>${svg}</body></html>`;
+async function capture(BrowserWindow, svg, width, height, iconPx) {
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;width:${width}px;height:${height}px;display:flex;align-items:center;justify-content:center}svg{display:block;width:${iconPx}px;height:${iconPx}px}</style></head><body>${svg}</body></html>`;
   const win = new BrowserWindow({
     show: false,
-    width: 256,
-    height: 256,
+    width,
+    height,
     useContentSize: true,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
     webPreferences: { offscreen: true, zoomFactor: 1 },
   });
-  await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-  await new Promise((r) => setTimeout(r, 300));
-  let img = await win.webContents.capturePage({ x: 0, y: 0, width: 256, height: 256 });
-  if (img.isEmpty()) throw new Error('capture is empty');
-  let { width, height } = img.getSize();
-  if (width !== 256 || height !== 256) img = img.resize({ width: 256, height: 256, quality: 'best' });
-  ({ width, height } = img.getSize());
-  if (width !== 256 || height !== 256) throw new Error(`capture is ${width}x${height}, not 256x256`);
+  try {
+    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    await new Promise((r) => setTimeout(r, 300));
+    let img = await win.webContents.capturePage({ x: 0, y: 0, width, height });
+    if (img.isEmpty()) throw new Error('capture is empty');
+    let size = img.getSize();
+    if (size.width !== width || size.height !== height) img = img.resize({ width, height, quality: 'best' });
+    size = img.getSize();
+    if (size.width !== width || size.height !== height)
+      throw new Error(`capture is ${size.width}x${size.height}, not ${width}x${height}`);
+    return img;
+  } finally {
+    win.destroy();
+  }
+}
+
+async function render(root) {
+  const { app, BrowserWindow } = await import('electron');
+  app.on('window-all-closed', () => {}); // each capture closes its window; the app quits when rendering ends
+  await app.whenReady();
+  const svg = readFileSync(join(root, 'design-system', 'assets', 'Logo', 'app-icon.svg'), 'utf8');
+  const img = await capture(BrowserWindow, svg, 256, 256, 256);
   const bmp = img.toBitmap(); // BGRA
   const alpha = (x, y) => bmp[(y * 256 + x) * 4 + 3];
   const corner = alpha(0, 0);
@@ -70,7 +95,21 @@ async function render(root) {
     data: size === 256 ? png256 : img.resize({ width: size, height: size, quality: 'best' }).toPNG(),
   }));
   writeFileSync(join(outDir, 'icon.ico'), icoFromPngs(pngs));
-  win.destroy();
+  const appxDir = join(outDir, 'appx');
+  mkdirSync(appxDir, { recursive: true });
+  for (const [name, { width, height }] of Object.entries(APPX_TILES)) {
+    for (const scale of TILE_SCALES) {
+      const w = (width * scale) / 100;
+      const h = (height * scale) / 100;
+      const tile = await capture(BrowserWindow, svg, w, h, Math.round(Math.min(w, h) * TILE_FILL[name]));
+      writeFileSync(join(appxDir, tileFileName(name, scale)), tile.toPNG());
+    }
+  }
+  for (const size of UNPLATED_SIZES) {
+    const png = (await capture(BrowserWindow, svg, size, size, size)).toPNG();
+    for (const form of ['unplated', 'lightunplated'])
+      writeFileSync(join(appxDir, `Square44x44Logo.targetsize-${size}_altform-${form}.png`), png);
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -15,6 +15,7 @@
     "build": "electron-vite build && node scripts/copy-grammars.mjs && node scripts/notices.mjs",
     "start": "electron-vite preview",
     "dist": "npm run build && electron-builder",
+    "dist:store": "node scripts/store-package.mjs",
     "setup": "node scripts/setup.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
