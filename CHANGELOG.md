@@ -12,6 +12,8 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 ### Fixed
 
+- **A question at the end of a long turn is heard.** When someone talked for a while and asked at the end, the step that writes the question out in full got only the first 400 characters of what they said, so the question could be missing. It now gets the end of the turn, the same part the check for a question reads.
+- **A clear question is not offered up for skipping.** When the check had already found that a turn asks something, the same step was still told that it could reply that nothing was asked, and then no automatic answer came. It is now told only to write the question out.
 - **History left unread is read again.** When the app closed while a preparation was reading the project's history, or a preparation stopped at its limit of history for one build, the card said Ready and the rest of the history was never read. The card now says **Ready, history left** with how many pieces are left, and **Continue preparing** or **Catch up on changes** reads them.
 
 ## [0.4.0] - 2026-12-19 · Linux and macOS

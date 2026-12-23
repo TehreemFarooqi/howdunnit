@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { TRANSCRIPT_CLOSE, TRANSCRIPT_OPEN } from '../../../../src/shared/evidence';
 import {
+  REPLY_ONE_LINE,
+  REPLY_SKIP_OR_LINE,
   UNTRUSTED,
   buildQuestionCall,
   parseQuestionCall,
   type QuestionCallInput,
 } from '../../../../src/main/brain/meeting/question-call';
+import { checkQuestion, judgedPart } from '../../../../src/main/brain/meeting/question-rules';
 
 const input = (over: Partial<QuestionCallInput> = {}): QuestionCallInput => ({
   projectName: 'Orders',
@@ -59,18 +62,29 @@ describe('the question call request', () => {
     expect(outside).toContain('Orders');
   });
 
-  it('sends only the last 6 turns and cuts each to 400 characters', () => {
+  it('sends only the last 6 turns and keeps the end of each: up to 400 characters, and of the turn to judge what the rule check reads', () => {
     const turns = Array.from({ length: 9 }, (_, i) => ({
       speaker: 'others' as const,
-      text: `turn${i} ${'x'.repeat(500)}`,
+      text: `${'x'.repeat(3000)} turn${i}`,
     }));
-    const f = fenced(buildQuestionCall(input({ turns })).user);
-    expect(f).not.toContain('turn2 ');
-    expect(f).toContain('turn3 ');
-    expect(f).toContain('turn8 ');
-    const lines = f.split('\n').filter((l) => l.startsWith('Heard '));
-    expect(lines).toHaveLength(6);
-    for (const l of lines) expect(l.length).toBeLessThanOrEqual('Heard 1: Others: '.length + 400);
+    const lines = fenced(buildQuestionCall(input({ turns })).user)
+      .split('\n')
+      .filter((l) => l.startsWith('Heard '));
+    expect(lines.map((l) => l.split(' ').at(-1))).toEqual(['turn3', 'turn4', 'turn5', 'turn6', 'turn7', 'turn8']);
+    const label = 'Heard 1: Others: '.length;
+    expect(lines.map((l) => l.length - label)).toEqual([400, 400, 400, 400, 400, judgedPart(turns[8].text).length]);
+    expect(lines[5].length).toBeLessThan(turns[8].text.length);
+  });
+
+  it('sends the question of a long turn, whether it ends the turn or the speaker talks on after it', () => {
+    const talk = 'We looked at the logs of the last run again and nothing in them stood out to anyone.';
+    const ask = 'So does the worker retry a failed job, or is that job lost for good?';
+    for (const after of [0, 1, 3, 5]) {
+      const text = [...Array<string>(20).fill(talk), ask, ...Array<string>(after).fill(talk)].join(' ');
+      expect(checkQuestion(text), `${after} sentences after the question`).toBe('ask');
+      const { user } = buildQuestionCall(input({ mode: 'ask', turns: [{ speaker: 'others', text }] }));
+      expect(fenced(user), `${after} sentences after the question`).toContain(ask);
+    }
   });
 
   it('lists only the last 3 questions already answered, and none when there are none', () => {
@@ -121,6 +135,20 @@ describe('the two modes of the question call', () => {
       );
     }
     expect(buildQuestionCall(input({ mode: 'unsure' })).system).toContain('SKIP');
+  });
+});
+
+describe('the form of the reply the call is told to give', () => {
+  it('offers SKIP only when the call is there to decide whether anything was asked', () => {
+    const forms = (over: Partial<QuestionCallInput>): { skip: boolean; line: boolean } => {
+      const { system } = buildQuestionCall(input(over));
+      return { skip: system.includes(REPLY_SKIP_OR_LINE), line: system.includes(REPLY_ONE_LINE) };
+    };
+    expect(forms({ mode: 'unsure' })).toEqual({ skip: true, line: false });
+    expect(forms({})).toEqual({ skip: true, line: false });
+    expect(forms({ mode: 'ask' })).toEqual({ skip: false, line: true });
+    expect(forms({ mode: 'unsure', mustAnswer: true })).toEqual({ skip: false, line: true });
+    expect(forms({ mode: 'ask', mustAnswer: true })).toEqual({ skip: false, line: true });
   });
 });
 

@@ -55,7 +55,7 @@ PC audio is everything your computer plays on its default output, including othe
 
 While a meeting runs, Settings shows only the bar's look and auto-answer, and Howdunnit refuses any other change of settings or keys until the meeting ends. Deepgram is the only transcription service. The transcript lives in memory and is dropped when the meeting ends.
 
-**Auto-answer** acts only on what the other side says (the PC audio), never on your microphone. Howdunnit drops greetings, audio checks and very short turns on your PC. Each remaining turn goes to the answer provider with the last six turns of the conversation from both sides (up to 400 characters each) and the last three questions already answered, so it can write the question out or decide the turn is not a question.
+**Auto-answer** acts only on what the other side says (the PC audio), never on your microphone. Howdunnit drops greetings, audio checks and very short turns on your PC. Each remaining turn (at most its last 150 words) goes to the answer provider with the five turns before it from both sides (at most the last 400 characters of each) and the last three questions already answered, so it can write the question out or, when it is not clear that the turn asks anything, decide that it does not.
 
 Auto-answer may start when a turn shows an early sign of ending. If the answer provider, its address or its model changes, auto-answer pauses for the rest of the meeting.
 
