@@ -124,8 +124,8 @@ async function check(gitDir: string, folder: string): Promise<void> {
   for (const name of worktrees) near(common, oneLine((await read(join(common, 'worktrees', name, 'gitdir'))) ?? ''));
 }
 
-/** A link's text that names another computer; `\\?\C:\` and `\\?\Volume{…}` are of this one. */
-const AWAY_LINK = /^[\\/]{2}(?![?.][\\/]+(?:[A-Za-z]:|Volume\{))/;
+/** A path that names another computer; `\\?\C:\` and `\\?\Volume{…}` are of this one. */
+export const ON_ANOTHER_COMPUTER = /^[\\/]{2}(?![?.][\\/]+(?:[A-Za-z]:|Volume\{))/;
 /** The most links followed one after another; Windows gives up at this many. Past it counts as away. */
 const MAX_HOPS = 63;
 
@@ -155,7 +155,7 @@ export async function linksAway(
       to = await textOf(at);
     }
     if (to === undefined) return false;
-    if (AWAY_LINK.test(to)) return true;
+    if (ON_ANOTHER_COMPUTER.test(to)) return true;
     next = resolve(dirname(at), to, ...parts);
   }
   return true;

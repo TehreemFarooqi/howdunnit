@@ -532,7 +532,6 @@ describe('syncProject', () => {
       const t = setup();
       const wt = rel(t.project);
       mkdirSync(wt, { recursive: true });
-      writeFileSync(join(wt, '.git'), 'gitdir: ../../.git/worktrees/x\n'); // a worktree's link file
       const wtHistory = join(t.claude, 'projects', encodeProjectPath(wt));
       t.session('wt', [t.line(wt, 'worktreenote about flags')], wtHistory);
       let listed = `worktree ${t.project}${nl}${nl}worktree ${wt}${nl}`;
@@ -558,7 +557,6 @@ describe('syncProject', () => {
       const t = setup();
       const wt = rel(t.project);
       mkdirSync(wt, { recursive: true });
-      writeFileSync(join(wt, '.git'), 'gitdir: ../../.git/worktrees/x\n'); // a worktree's link file
       const history = join(t.claude, 'projects', encodeProjectPath(wt));
       let listed = `worktree ${t.project}${nl}${nl}worktree ${wt}${nl}`;
       const git = fakeGit({ files: () => filesUnder(t.project), worktrees: () => listed });
@@ -725,7 +723,6 @@ the memory key is ${key}`,
     mkdirSync(project, { recursive: true });
     mkdirSync(wt, { recursive: true });
     writeFileSync(join(project, 'README.md'), '# My app\n');
-    writeFileSync(join(wt, '.git'), 'gitdir: ../../.git/worktrees/x\n');
     const claude = join(base, 'claude');
     const dir = join(claude, 'projects', encodeProjectPath(project));
     mkdirSync(dir, { recursive: true });

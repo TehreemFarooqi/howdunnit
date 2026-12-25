@@ -763,7 +763,7 @@ describe('Cursor history on by default', () => {
 
   it('keeps a Cursor chat from a retired worktree and does not read its new text', async () => {
     const h = home();
-    const wt = 'C:\\wt';
+    const wt = tempDir('cursor-wt-');
     const nl = '\n';
     let listed = `worktree ${h.project}${nl}${nl}worktree ${wt}${nl}`;
     const git = fakeGit({ files: () => ['src.ts'], worktrees: () => listed });

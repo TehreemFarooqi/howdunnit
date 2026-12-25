@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
-import { join } from 'node:path';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { commitHeadLine, validBranchName } from './commit-branch';
-import { reachesAway } from './git-reach';
+import { linksAway, reachesAway, ON_ANOTHER_COMPUTER } from './git-reach';
 import { pathKey } from './paths';
 import { chunkText } from './text';
 import type { NewDoc } from '../types';
@@ -485,6 +486,28 @@ export async function gitCommitFiles(
 }
 
 /**
+ * Whether the folder git lists as `top` is still a worktree of the repository whose git folder is `common`. git goes on
+ * listing a worktree removed by hand, and another repository may stand there now.
+ */
+async function ownWorktree(top: string, common: string, root: string): Promise<boolean> {
+  const is = async (path: string, folder: string) => pathKey(await realpath(path)) === pathKey(folder);
+  const dotGit = join(top, '.git');
+  try {
+    if (await linksAway(dotGit, root)) return false;
+    // A bare repository, and a git folder that lies apart from its files, are listed as themselves.
+    if (await is(top, common)) return true;
+    if ((await stat(dotGit)).isDirectory()) return await is(dotGit, common);
+    const line = /^gitdir: (.+?)[\r\n]*$/.exec(await readFile(dotGit, 'utf8'))?.[1];
+    if (line === undefined || (ON_ANOTHER_COMPUTER.test(line) && !ON_ANOTHER_COMPUTER.test(common))) return false;
+    const gitDir = resolve(top, line);
+    if (await linksAway(gitDir, root)) return false;
+    return (await is(dirname(gitDir), join(common, 'worktrees'))) || (await is(gitDir, common));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The project's folder in each other worktree of its repo (their sessions belong to the project too). git lists
  * each worktree's top folder; for a project below the top, that would be the whole repo, so the project's
  * subfolder is used instead.
@@ -494,11 +517,16 @@ export async function gitWorktrees(root: string, runner: GitRunner = runGit): Pr
   if (prefix === undefined) return [];
   try {
     const { stdout } = await runner('git', [...SAFE_GIT, '-C', root, 'worktree', 'list', '--porcelain'], SMALL);
-    return stdout
-      .split(/\r?\n/)
-      .filter((l) => l.startsWith('worktree '))
-      .map((l) => join(l.slice('worktree '.length).trim(), prefix))
-      .filter((p) => pathKey(p) !== pathKey(root));
+    const named = await runner('git', [...SAFE_GIT, '-C', root, 'rev-parse', '--git-common-dir'], SMALL);
+    const common = await realpath(resolve(await realpath(root), named.stdout.trim()));
+    const found: string[] = [];
+    for (const line of stdout.split(/\r?\n/)) {
+      if (!line.startsWith('worktree ')) continue;
+      const top = line.slice('worktree '.length).trim();
+      const folder = join(top, prefix);
+      if (pathKey(folder) !== pathKey(root) && (await ownWorktree(top, common, root))) found.push(folder);
+    }
+    return found;
   } catch {
     return [];
   }
