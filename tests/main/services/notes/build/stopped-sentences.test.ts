@@ -70,6 +70,32 @@ describe('the sentence of a preparation the provider stopped', () => {
     expect(message).toContain('Continue preparing');
   });
 
+  it.each<[string, unknown]>([
+    ['a refused key', reply(401)],
+    ['no credit', reply(402)],
+    ['a refused request', reply(400)],
+    ['no connection', Object.assign(new Error('x'), { code: 'ECONNREFUSED' })],
+  ])('for an own address speaks of the server and the address, not of an account: %s', async (_name, err) => {
+    const message = await stopped('openai-compatible', 'local-model', err);
+    expect(message).toMatch(/server/);
+    expect(message).toMatch(/address.*Settings|Settings.*address/);
+    expect(message).not.toMatch(/account|billing/i);
+    expect(message).toContain('Continue preparing');
+  });
+
+  it.each<[string, unknown]>([
+    ['no connection', Object.assign(new Error('x'), { code: 'ECONNREFUSED' })],
+    ['an error of no known kind', new Error('x')],
+  ])('names what to press after %s', async (_name, err) => {
+    expect(await stopped('openai', 'gpt-main', err)).toContain('Continue preparing');
+  });
+
+  it('tells the account that a project is too large without saying to try again', async () => {
+    const message = await stopped('howdunnit', 'claude-sonnet-5-5', reply(413));
+    expect(message).toMatch(/more text than Howdunnit can take/);
+    expect(message).not.toMatch(/try again/i);
+  });
+
   it('for an own address names the model and says to check the address', async () => {
     const message = await stopped('openai-compatible', 'local-model', reply(404));
     expect(message).toContain('local-model');
@@ -77,7 +103,6 @@ describe('the sentence of a preparation the provider stopped', () => {
   });
 
   it.each<[string, unknown]>([
-    ['a text too large', reply(413)],
     ['a refused request', reply(400)],
     ['a declined reply', reply(400, 'content_policy_violation')],
   ])('names no key, model or billing to the account: %s', async (_name, err) => {

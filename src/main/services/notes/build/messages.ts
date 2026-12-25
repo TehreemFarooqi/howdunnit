@@ -53,9 +53,9 @@ export const ERROR_TEXT: Record<string, string> = {
   declined: 'The AI provider declined to write this under its safety rules. Continue preparing tries again.',
   'rate limit': `The AI provider kept rate limiting for ${TEMPORARY_GIVE_UP_TEXT}. Continue preparing to carry on when it allows more.`,
   overloaded: `The AI provider stayed busy for ${TEMPORARY_GIVE_UP_TEXT}. Continue preparing to carry on.`,
-  network: 'The AI provider could not be reached. Check the connection.',
+  network: 'The AI provider could not be reached. Check the connection, then press Continue preparing.',
   timeout: 'The AI provider took too long three times. Press Continue preparing to try again.',
-  'provider error': 'The AI provider returned an error. Try again.',
+  'provider error': 'The AI provider returned an error. Press Continue preparing to try again.',
   // A refusal by the Howdunnit account server: one sentence per reason code, keyed `account:<code>` as classifyAgentError names it.
   ...Object.fromEntries(ACCOUNT_REASONS.map((r) => [`account:${r}`, ACCOUNT_SENTENCES[r]])),
   // The build waits out the account's per-minute limit, so it ends on this one only after TEMPORARY_GIVE_UP_MS of it.
@@ -64,8 +64,19 @@ export const ERROR_TEXT: Record<string, string> = {
 
 /** The Howdunnit account has no key, model or billing to check, so these say what happened in its own words. */
 const ACCOUNT_ERROR_TEXT: Record<string, string> = {
-  'too large': 'Howdunnit could not take a request this large. Continue preparing to try again.',
+  'too large': 'This project holds more text than Howdunnit can take in one request.',
   'request refused': `${ACCOUNT_SENTENCES.request_not_allowed} Continue preparing to try again.`,
+};
+
+/** An own address may have no account and no billing behind it: these speak of the server and the address instead. */
+const ADDRESS_ERROR_TEXT: Record<string, string> = {
+  auth: 'The server refused the key. Check the key and the address in Settings, then press Continue preparing.',
+  'no credit':
+    'The server says no credit or quota is left for this key. Check the key and the address in Settings, then press Continue preparing.',
+  'request refused':
+    'The server did not accept the request. Check the address and the model in Settings, then press Continue preparing.',
+  network:
+    'The server could not be reached. Check that it is running and the address in Settings, then press Continue preparing.',
 };
 
 /** A model the key may not use, or that is not at the address: the sentence names what the notes are written with. */
@@ -82,7 +93,11 @@ function noModelText(provider: string, model: string): string {
 /** The sentence of a build that a provider's error stopped, by the error's category. */
 export function errorText(category: string, provider: string, model: string): string {
   if (category === 'model') return noModelText(provider, model);
-  const own = isAccountProviderId(provider) ? ACCOUNT_ERROR_TEXT[category] : undefined;
+  const own = isAccountProviderId(provider)
+    ? ACCOUNT_ERROR_TEXT[category]
+    : specOf(provider)?.kind === 'address'
+      ? ADDRESS_ERROR_TEXT[category]
+      : undefined;
   return own ?? ERROR_TEXT[category] ?? ERROR_TEXT['provider error'];
 }
 

@@ -141,9 +141,9 @@ export interface MiningResult {
   merged: number;
   /** Quotes repaired by rule, reasons left empty, and replacements established or not (numbers only). */
   quality: QualityCounts;
-  /** Set when the pass gave up because the provider stayed overloaded or rate limiting for TEMPORARY_GIVE_UP_MS without answering a call. */
   /** Set when a call failed for a reason that neither waiting nor another piece cures (the key, money, the model, the account): the pass ended at once. */
   refused?: AgentErrorCategory;
+  /** Set when the pass gave up because the provider stayed overloaded or rate limiting for TEMPORARY_GIVE_UP_MS without answering a call. */
   gaveUp?: 'rate limit' | 'account:rate_limited' | 'overloaded' | 'network' | 'timeout';
   /** Pieces still unmined after this pass: the next build reads them. Pieces left out because they keep failing are not counted. */
   remaining: number;

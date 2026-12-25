@@ -172,9 +172,14 @@ export function classifyError(err: unknown, providerId: string): ClassifiedError
 
 /** What is wrong and what to do about it, for each category, of a provider the person chose. */
 const SENTENCES: Record<ErrorCategory, (name: string, ownAddress: boolean) => string> = {
-  auth: (name) => `${name} refused the key. Check it in Settings, and what it may do in your account there.`,
-  'no credit': (name) =>
-    `${name} has no credit or billing for this key, or the day's quota is used. Check billing with them.`,
+  auth: (name, ownAddress) =>
+    ownAddress
+      ? `${name} refused the key. Check the key and the server's address in Settings.`
+      : `${name} refused the key. Check it in Settings, and what it may do in your account there.`,
+  'no credit': (name, ownAddress) =>
+    ownAddress
+      ? `${name}: the server says no credit or quota is left for this key. Check the key and the address in Settings.`
+      : `${name} has no credit or billing for this key, or the day's quota is used. Check billing with them.`,
   'spend limit': (name) => `The spending limit set with ${name} is reached. Raise it there or wait for the reset.`,
   model: (name, ownAddress) =>
     ownAddress
@@ -182,11 +187,17 @@ const SENTENCES: Record<ErrorCategory, (name: string, ownAddress: boolean) => st
       : `This key may not use the chosen model at ${name}. Choose another model in Settings or check your account there.`,
   'too large': (name) =>
     `This question came with more text than the model at ${name} takes. Choose another model or provider in Settings.`,
-  'request refused': (name) => `${name} did not accept the request. Look for a notice in your account there.`,
-  refused: (name) => `${name} declined to answer this question.`,
+  'request refused': (name, ownAddress) =>
+    ownAddress
+      ? `${name}: the server did not accept the request. Check the model and the address in Settings.`
+      : `${name} did not accept the request. Look for a notice in your account there.`,
+  refused: (name) => `${name} declined to answer this question. Ask it in other words.`,
   'rate limit': (name) => `${name} is limiting requests. Wait a moment, then ask again.`,
   overloaded: (name) => `${name} is busy. Ask again in a moment.`,
-  network: (name) => `${name} could not be reached. Check your connection, then ask again.`,
+  network: (name, ownAddress) =>
+    ownAddress
+      ? `${name}: the server could not be reached. Check that it is running and the address in Settings, then ask again.`
+      : `${name} could not be reached. Check your connection, then ask again.`,
   timeout: (name) => `${name} took too long to answer. Ask again.`,
   'empty answer': (name) =>
     `${name}: the model returned no text, likely because its output went to reasoning. Pick a non-reasoning model or a longer answer length.`,
@@ -205,6 +216,8 @@ function describeError(providerId: string, classified: ClassifiedError): string 
   // and anything else says only to try again, all in the account's own words.
   if (isAccountProviderId(providerId)) {
     if (category === 'network') return ACCOUNT_UNREACHABLE_SENTENCE;
+    // Asking again cannot help with this one.
+    if (category === 'too large') return 'This project holds more text than Howdunnit can take in one request.';
     return category === 'rate limit' ? ACCOUNT_SENTENCES.rate_limited : ACCOUNT_TRY_AGAIN_SENTENCE;
   }
   return sentence(providerId, category);

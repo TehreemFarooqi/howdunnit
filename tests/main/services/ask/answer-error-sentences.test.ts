@@ -81,6 +81,31 @@ describe('the sentence of a failed question', () => {
     expect((await told('openai', reply(400))).reason).toBeUndefined();
   });
 
+  it.each<[string, unknown]>([
+    ['auth', reply(401)],
+    ['no credit', reply(402)],
+    ['request refused', reply(400)],
+    ['network', Object.assign(new Error('x'), { code: 'ECONNREFUSED' })],
+  ])('for an own address speaks of the server and the address, not of an account: %s', async (_name, err) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { text } = await told('openai-compatible', err);
+    expect(text).toMatch(/server/);
+    expect(text).toMatch(/address in Settings/);
+    expect(text).not.toMatch(/account|billing/i);
+  });
+
+  it('tells the account that a project is too large without saying to ask again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { text } = await told('howdunnit', reply(413));
+    expect(text).toMatch(/more text than Howdunnit can take/);
+    expect(text).not.toMatch(/again/i);
+  });
+
+  it('says what to do about a declined question', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await told('openai', reply(400, { code: 'content_policy_violation' }))).text).toMatch(/other words/);
+  });
+
   it('for an own address names the model or address as what to check', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect((await told('openai-compatible', reply(404))).text).toMatch(/address/);
