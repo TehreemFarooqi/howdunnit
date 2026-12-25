@@ -127,6 +127,8 @@ export interface BuildResult {
   reason: StopReason;
   /** One short sentence for the user. It never holds note text, a title or provider text. */
   message: string;
+  /** Set on a finished build that left something its message names, such as pages that could not be written. */
+  incomplete?: true;
   /** Every note stored by this build: functionality pages, the settings page and the system page. */
   written: string[];
   /** Topics whose page the model could not hand in. */

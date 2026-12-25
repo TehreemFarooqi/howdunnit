@@ -82,6 +82,7 @@ export function writeStopRecord(store: Store, last: LastRecord): void {
     written: last.written,
     ...(last.pages ? { pages: last.pages } : {}),
     ...(num(last.historyRemaining) ? { historyRemaining: last.historyRemaining } : {}),
+    ...(last.incomplete ? { incomplete: true } : {}),
   };
   store.meta.set(BUILD_LAST_KEY, JSON.stringify(record));
 }
@@ -102,6 +103,7 @@ export function readStopRecord(store: Store): LastRecord | null {
       written: v.written,
       ...(pages ? { pages } : {}),
       ...(num(v.historyRemaining) ? { historyRemaining: v.historyRemaining } : {}),
+      ...(v.incomplete === true ? { incomplete: true } : {}),
     };
   } catch {
     return null;

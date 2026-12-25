@@ -324,7 +324,8 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
       bc.stages.length === 0 && !files.entered && run.reading.decisions === null && run.reading.history === null;
     // What stays out of date for a declined page is said even by a run that had nothing else to do.
     if (didNothing && !guide.outdated) return run.result('nothing-to-do');
-    return run.result('finished', wrote());
+    const left = run.failed.size > 0 || guide.chapters.length > 0;
+    return { ...run.result('finished', wrote()), ...(left ? { incomplete: true as const } : {}) };
   } finally {
     guideStage.dispose();
     fileStage.dispose();

@@ -574,11 +574,16 @@ export class NotesService {
       coverage: result.coverage,
       stages: result.stages,
       historyRemaining: result.historyRemaining,
+      ...(result.incomplete ? { incomplete: true } : {}),
     };
     this.last.set(id, last);
-    // Why a build stopped is kept with the project, so a restart still shows it; a finished build (or one with nothing to do) leaves none.
+    // Why a build stopped is kept with the project, so a restart still shows it; so is what a finished build left unwritten.
+    // A build that finished whole, or had nothing to do, leaves no record.
     try {
-      if (result.reason === 'finished') clearBuildState(store);
+      if (result.reason === 'finished') {
+        clearBuildState(store);
+        if (result.incomplete) writeStopRecord(store, last);
+      }
       else if (result.reason === 'nothing-to-do') clearStopRecord(store);
       else writeStopRecord(store, last);
     } catch {

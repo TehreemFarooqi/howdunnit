@@ -179,8 +179,11 @@ function withCodeProblem(v: CardView, p: ProjectInfo, n: NotesStatus | null): Ca
   const problem = p.summary?.codeProblem;
   // While a read or a build runs, the summary is of the read before it; a missing folder has its own line.
   if (!problem || n === null || ['reading', 'preparing', 'folder-missing'].includes(v.status)) return v;
-  if (v.reason !== null || n.last?.reason === 'not-started') return v;
-  return { ...v, reason: problem };
+  // Continue preparing does not read the folder again; Catch up does, under the same agreement.
+  const continues = ['stopped', 'not-finished', 'history-left'].includes(v.status) && v.fix?.kind === 'continue';
+  const read = continues ? { ...v, fix: { ...v.fix!, kind: 'catch-up' as const, label: 'Catch up on changes' } } : v;
+  if (v.reason !== null || n.last?.reason === 'not-started') return read;
+  return { ...read, reason: problem };
 }
 
 /**
@@ -300,7 +303,7 @@ const plainLine = (...texts: Array<string | null>): CardView['stoppedLine'] => {
 
 export const FOLDER_MISSING_LINE =
   'The folder was moved, renamed or deleted. Put it back where it was, or remove the project and add the folder again.';
-export const BUILD_CUT_OFF_LINE = 'Preparing was cut off before it finished. Press Continue preparing to finish.';
+export const NOTES_INCOMPLETE_LINE = 'The project notes are not complete. Press Continue preparing to finish them.';
 export const READ_CUT_OFF_LINE = 'There is no finished reading of this folder. Press Prepare project to read it.';
 
 /** The stored reason a prepare did not start, or null. */
@@ -475,13 +478,14 @@ function cardViewBase(
       fix: fix('catch-up', 'Catch up on changes'),
     };
   }
-  // Pages missing, no page stale and no stop record: a build that was cut off (a crash, a closed app). It is not out of date; it was never finished.
+  // Pages missing, no page stale and no stop record: a build that ended without some of them, one that was cut off (a crash,
+  // a closed app), or code read since. It is not out of date; it is not complete.
   if (n.missing > 0)
     return {
       ...common,
       status: 'not-finished',
       statusText: 'Not finished',
-      stoppedLine: plainLine(BUILD_CUT_OFF_LINE, leftOut),
+      stoppedLine: plainLine(n.last?.incomplete ? n.last.message : null, NOTES_INCOMPLETE_LINE, leftOut),
       fix: fix('continue', 'Continue preparing'),
     };
   // History left unread (a build cut off in it, or one that reached its bound): not out of date, and Start meeting still works. Continue preparing reads the next pieces.

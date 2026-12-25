@@ -187,6 +187,8 @@ export interface NotesStatus {
     }>;
     /** Pieces of history the build left unread within its bounds; the next build reads them. */
     historyRemaining?: number;
+    /** The build finished and left something its message names, such as pages that could not be written. */
+    incomplete?: boolean;
   } | null;
   notes: NoteSummary[];
   /** Pages still to write: functionalities of the map with no page yet, and the system page when it is missing or not final. */

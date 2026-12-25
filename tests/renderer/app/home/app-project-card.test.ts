@@ -1084,3 +1084,42 @@ describe('cardView: an index another version made', () => {
     });
   });
 });
+
+describe('cardView: notes that are not complete', () => {
+  const notes = [note({ id: 'f', kind: 'feature', status: 'fresh' })];
+  const card = (over: Partial<NotesStatus>) => cardView(project(), status({ notes, missing: 1, ...over }), null);
+  const finished = { reason: 'finished', message: 'WHAT IS LEFT', spentUsd: 0, written: 1 };
+
+  it('claims no interruption that was not seen', () => {
+    expect(card({}).stoppedLine!.text).not.toMatch(/cut off/i);
+  });
+
+  it('shows what a finished build could name, and keeps what to press', () => {
+    const v = card({ last: { ...finished, incomplete: true } });
+    expect(v.stoppedLine!.text).toContain('WHAT IS LEFT');
+    expect(v.stoppedLine!.text).toContain('Continue preparing');
+  });
+
+  it('says nothing of a finished build that left nothing', () => {
+    expect(card({ last: finished }).stoppedLine!.text).not.toContain('WHAT IS LEFT');
+  });
+});
+
+describe('cardView: code that could not be read, on a prepared project', () => {
+  const p = project({ summary: { ...project().summary!, codeProblem: 'WHY' } });
+  const notes = [note({ id: 'f', kind: 'feature', status: 'fresh' })];
+  const stopped = { last: { reason: 'error', message: 'E', spentUsd: 0, written: 0 } };
+
+  it.each<[string, Partial<NotesStatus>]>([
+    ['stopped', stopped],
+    ['not finished', { missing: 2 }],
+    ['history left', { pendingHistory: 3 }],
+  ])('offers Catch up, which reads the folder again, where it would only continue: %s', (_name, over) => {
+    expect(cardView(p, status({ notes, ...over }), null).fix).toMatchObject({ kind: 'catch-up' });
+    expect(cardView(project(), status({ notes, ...over }), null).fix).toMatchObject({ kind: 'continue' });
+  });
+
+  it('leaves the way in to a project with no agreement as it was', () => {
+    expect(cardView(p, status({ notes, consent: null, usable: false }), null).fix).toMatchObject({ kind: 'prepare' });
+  });
+});
