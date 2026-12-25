@@ -430,3 +430,24 @@ describe('the tile', () => {
     expect(tile(0)).toContain('bar-nodrag');
   });
 });
+
+describe('the microphone button while Windows has not decided', () => {
+  const button = (html: string): string => /<button[^>]*data-testid="mic-control"[^>]*>/.exec(html)![0];
+  const off: MeetingStatus = { ...listening, micOn: false };
+
+  it('says it is waiting, and cannot be pressed', () => {
+    const b = button(barHtml({ meeting: off, busy: { pc: false, mic: true } }));
+    expect(b).toContain('aria-label="Waiting for the microphone"');
+    expect(b).toContain('aria-busy="true"');
+    expect(b).toContain('disabled');
+    // The PC audio's button is not touched by it.
+    expect(barHtml({ meeting: off, busy: { pc: false, mic: true } })).toContain('aria-label="Switch PC audio off"');
+  });
+
+  it('is as before with nothing pending, and while a live microphone is being switched off', () => {
+    expect(button(barHtml({ meeting: off, busy: { pc: false, mic: false } }))).toContain('Switch microphone on');
+    const stopping = button(barHtml({ busy: { pc: false, mic: true } }));
+    expect(stopping).toContain('Switch microphone off');
+    expect(stopping).not.toContain('aria-busy');
+  });
+});

@@ -76,6 +76,7 @@ export function App(): React.JSX.Element {
     autoPaused,
     expanded,
     answering,
+    busy,
   });
   const now = useNow(listening);
   const elapsed = formatElapsed(listeningSince === null ? 0 : now - listeningSince);
