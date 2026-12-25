@@ -8,7 +8,7 @@ import { pieceText } from '../../../brain/model/piece';
 import type { Fact } from '../../../brain/model/fact';
 import {
   BATCH_CHARS,
-  makeBatches,
+  batching,
   splitBatch,
   type Batch,
   type BatchFile,
@@ -281,7 +281,10 @@ export async function readFiles(
   dropSentencesWithoutText(ctx);
   const files = await unread(ctx);
   const hashes = new Map(files.map((f) => [f.rel, f.hash]));
-  const { batches, passed } = makeBatches(files);
+  const steps = batching(files);
+  let step = steps.next();
+  for (; !step.done; step = steps.next()) await breathe();
+  const { batches, passed } = step.value;
   const embedder = vectors && !ctx.checkStop() ? await vectors.embedder().catch(() => null) : null;
   const unvectored = embedder ? await withoutVectors(ctx, embedder.model) : [];
   /** The files with something to do, and of those the ones whose sentences and whose vectors are still to come. */

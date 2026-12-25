@@ -3,7 +3,6 @@ import { historyLabeller } from '../../../../src/main/brain/answer/pipeline';
 import { commitHeadLine } from '../../../../src/main/brain/index/commit-branch';
 import { Store } from '../../../../src/main/brain/index/store';
 import { allEpisodes } from '../../../../src/main/brain/understand/episodes';
-import { buildMapDigest } from '../../../../src/main/brain/understand/map-digest';
 
 const SHA1 = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const SHA2 = 'b2c3d4e5f60718293a4b5c6d7e8f901234567890';
@@ -73,13 +72,12 @@ describe('what each reader takes from commit, memory and session text', () => {
     expect([...store.docs.offBranchCommits()]).toEqual([[SHA2, 'feature/retry']]);
   });
 
-  it('feeds the episodes and the map digest', () => {
+  it('feeds the episodes', () => {
     const store = fixture();
     const e = allEpisodes(store).find((x) => x.id === `commits:${SHA1}`);
     expect(e?.text).toBe(
       'Commit a1b2c3d (2026-11-18) [commit:a1b2c3d]\nClaim jobs (fast): yes\n\nA long enough body to make this commit its own episode in the history pass.\nFiles: src/queue.ts\n\nCommit b2c3d4e (2026-11-18) [commit:b2c3d4e]\nRetry later\nFiles: src/queue.ts',
     );
-    expect(buildMapDigest(store).text).toContain('- Queue design');
   });
   it('cuts the commit label at any line break the subject holds', () => {
     const store = new Store(':memory:');

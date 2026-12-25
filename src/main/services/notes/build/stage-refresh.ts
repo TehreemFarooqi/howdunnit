@@ -1,5 +1,5 @@
 import type { Store } from '../../../brain/index/store';
-import { buildMapDigest } from '../../../brain/understand/map-digest';
+import { importantFiles } from '../../../brain/understand/important-files';
 import { FUNCTIONALITY_NOTE_KIND, MAX_TOPICS, attachDecisions, coverage } from '../../../brain/understand/map';
 import { decisionLinks, whyOfTopic, withWhy } from '../../../brain/understand/page-why';
 import { clearStaleReasons } from '../../../brain/understand/refresh';
@@ -465,11 +465,10 @@ interface Unit {
 
 /**
  * The new important files nothing is said about yet. One a paragraph rests on already, or with nothing to read, is seen.
- * The map digest it needs is long, so a run asks for this once.
  */
 function unseen(ctx: BuildContext, pages: readonly Page[]): string[] {
   const { store } = ctx;
-  const found = newImportantFiles(store, buildMapDigest(store));
+  const found = newImportantFiles(store, importantFiles(store));
   if (!found.length) return [];
   const spoken = new Set(pages.flatMap((p) => p.rests.flat().map((r) => r.rel)));
   const said: string[] = [];
@@ -901,8 +900,7 @@ function addTopics(store: Store, parts: readonly GuidePart[]): void {
     ],
     current.edges,
   );
-  const digest = buildMapDigest(store);
-  store.meta.set('map-coverage', JSON.stringify(coverage(digest.important, readMap(store).files)));
+  store.meta.set('map-coverage', JSON.stringify(coverage(importantFiles(store), readMap(store).files)));
 }
 
 /** Stores what one reply wrote, after the checks of the guide, in one transaction. */

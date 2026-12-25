@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Store } from '../../../../src/main/brain/index/store';
 import { lookupNotes } from '../../../../src/main/brain/retrieve/notes';
 import { recomputeStatuses, type Decision } from '../../../../src/main/brain/understand/decisions';
-import { buildMapDigest } from '../../../../src/main/brain/understand/map-digest';
 import { attachDecisions, isTopicPage } from '../../../../src/main/brain/understand/map';
 import type { Topic, TopicEdge, TopicFile } from '../../../../src/main/brain/model/topic';
 import { selectKnowledge } from '../../../../src/main/brain/retrieve/select';
@@ -238,7 +237,7 @@ describe('the map in the store', () => {
     s.close();
   });
 
-  it('attaches no old-rules record to a topic, writes no decision document for it and leaves its title out of the map digest', async () => {
+  it('attaches no old-rules record to a topic, and writes no decision document for it', async () => {
     const s = new Store(':memory:');
     s.decisions.putDecisions({ id: 'commit:dOld', hash: 'h', rules: 0, files: ['src/a.ts'] }, [decision('dOld')]);
     s.decisions.putDecisions({ id: 'commit:dNew', hash: 'h', files: ['src/a.ts'] }, [decision('dNew')]);
@@ -247,9 +246,6 @@ describe('the map in the store', () => {
     expect(rawSql(s, 'SELECT decision_id FROM decision_topics').all()).toEqual([{ decision_id: 'dNew' }]);
     await recomputeStatuses(s, { prune: false });
     expect(rawSql(s, "SELECT locator FROM docs WHERE kind = 'decision'").all()).toEqual([{ locator: 'dNew' }]);
-    const digest = buildMapDigest(s);
-    expect(digest.text).toContain('Decision dNew');
-    expect(digest.text).not.toContain('Decision dOld');
     s.close();
   });
 

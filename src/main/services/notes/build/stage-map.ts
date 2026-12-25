@@ -1,5 +1,4 @@
 import type { Store } from '../../../brain/index/store';
-import type { MapDigest } from '../../../brain/understand/map-digest';
 
 // Which important files of a project the map has not looked at: the reason a catch-up is started for new files.
 
@@ -18,7 +17,7 @@ const readJsonList = (store: Store, key: string): string[] => {
  */
 function mapState(
   store: Store,
-  digest: MapDigest,
+  important: readonly string[],
   present: Set<string>,
 ): { live: ReturnType<Store['topics']['all']>; update: boolean; newFiles: string[] } {
   const live = store.topics.all().filter((t) => {
@@ -31,7 +30,7 @@ function mapState(
   if (update) {
     const seen = new Set(readJsonList(store, 'map-seen'));
     const claimed = new Set(live.flatMap((t) => store.topics.topicFiles(t.id).map((f) => f.rel)));
-    newFiles = digest.important.filter((rel) => !seen.has(rel) && !claimed.has(rel));
+    newFiles = important.filter((rel) => !seen.has(rel) && !claimed.has(rel));
   }
   return { live, update, newFiles };
 }
@@ -41,8 +40,8 @@ function mapState(
  * the planner was offered is in `map-seen` whether or not it was given a functionality, so it is not reported again. This is the build's
  * own rule for calling the planner, so a build started because of these files always ends the reason for it.
  */
-export function newImportantFiles(store: Store, digest: MapDigest): string[] {
-  return mapState(store, digest, new Set(store.fileTable.fileIndexRows().map((r) => r.rel))).newFiles;
+export function newImportantFiles(store: Store, important: readonly string[]): string[] {
+  return mapState(store, important, new Set(store.fileTable.fileIndexRows().map((r) => r.rel))).newFiles;
 }
 
 /** These files left the project with what was said of them: one that comes back is new. */

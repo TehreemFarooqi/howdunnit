@@ -166,26 +166,6 @@ export class DocRepo {
     return this.core.st('SELECT sha, path FROM commit_files').all() as Array<{ sha: string; path: string }>;
   }
 
-  /** The text of the first document of each of the newest commits, newest first; the caller takes the first line. */
-  recentCommitHeads(limit: number): string[] {
-    return (
-      this.core
-        .st(
-          "SELECT d.locator AS locator, d.text AS text FROM docs d WHERE d.kind = 'commit' AND d.id = (SELECT MIN(id) FROM docs WHERE kind = 'commit' AND source = 'git' AND locator = d.locator) ORDER BY d.ts DESC, d.id LIMIT ?",
-        )
-        .all(limit) as Array<{ text: string }>
-    ).map((r) => String(r.text));
-  }
-
-  /** The raw text of the newest session titles. */
-  recentSessionTitleTexts(limit: number): string[] {
-    return (
-      this.core.st("SELECT text FROM docs WHERE kind = 'title' ORDER BY ts DESC, id LIMIT ?").all(limit) as Array<{
-        text: string;
-      }>
-    ).map((r) => String(r.text));
-  }
-
   /** True when at least one document of one of the kinds exists. */
   hasDocsOfKind(kinds: readonly DocKind[]): boolean {
     return (

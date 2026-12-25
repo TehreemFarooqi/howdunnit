@@ -1,7 +1,7 @@
 // What the tests of a build share: an invented project, its topics, the dependencies of a build and a clock that does not wait.
 
 import { Store, REPO_SCHEMA, type FileIndexInput } from '../../src/main/brain/index/store';
-import { buildMapDigest } from '../../src/main/brain/understand/map-digest';
+import { importantFiles } from '../../src/main/brain/understand/important-files';
 import type { NotesBuildDeps } from '../../src/main/services/notes/build/types';
 import type { Clock } from '../../src/main/services/temporary';
 
@@ -86,7 +86,7 @@ export function buildDeps(store: Store, over: Partial<NotesBuildDeps> = {}): Not
 
 /** A map as a first build leaves it (every topic planned, the planner not needed again), so a test can begin at the pages. */
 export function seedMap(store: Store, topics: Topic5[] = TOPICS): void {
-  const digest = buildMapDigest(store);
+  const important = importantFiles(store);
   const now = Date.now();
   store.topics.replaceMap(
     topics.map((t) => ({
@@ -104,5 +104,5 @@ export function seedMap(store: Store, topics: Topic5[] = TOPICS): void {
     topics.map((t) => ({ topicId: t.id, rel: t.file, role: 'core' as const })),
     [],
   );
-  store.meta.set('map-seen', JSON.stringify(digest.important));
+  store.meta.set('map-seen', JSON.stringify(important));
 }

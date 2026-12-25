@@ -67,6 +67,12 @@ export class FileTableRepo {
   }
 
   /** Insert or update one file's row (id stays stable; summary and rank are kept) and replace its symbols, imports and pieces. */
+  /** The id of the file indexed under exactly this path. */
+  fileIndexId(rel: string): number | undefined {
+    const r = this.core.st('SELECT id FROM file_index WHERE rel = ?').get(rel) as { id: number } | undefined;
+    return r && Number(r.id);
+  }
+
   replaceFileIndex(f: FileIndexInput): number {
     let id = 0;
     this.core.tx(() => {

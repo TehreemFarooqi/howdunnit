@@ -15,7 +15,7 @@ import { parseCommitHead } from '../index/commit-branch';
 import type { Store } from '../index/store';
 import type { Episode } from '../model/episode';
 import { hasWholeWords, topicNames } from './map';
-import { rankedCodeFiles } from './map-digest';
+import { rankedCodeFiles } from './important-files';
 
 export const EPISODE_CHARS = 24_000;
 /** The cut of each prompt and reply shown in a discussion episode. */

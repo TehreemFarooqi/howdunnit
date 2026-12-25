@@ -55,27 +55,4 @@ describe('Store surface', () => {
       s.close();
     }
   });
-
-  it('gives the first document of each of the newest commits once, newest first', () => {
-    const s = new Store(':memory:');
-    try {
-      const doc = (locator: string, ts: number, text: string) => ({
-        kind: 'commit' as const,
-        source: 'git',
-        locator,
-        ts,
-        text,
-      });
-      s.docs.replaceSource('git', [
-        doc('aaa', 1, 'older\nbody'),
-        doc('bbb', 3, 'newest\nfirst part'),
-        doc('bbb', 3, 'newest\nsecond part'),
-        doc('ccc', 2, 'middle'),
-      ]);
-      expect(s.docs.recentCommitHeads(2)).toEqual(['newest\nfirst part', 'middle']);
-      expect(s.docs.recentCommitHeads(9)).toEqual(['newest\nfirst part', 'middle', 'older\nbody']);
-    } finally {
-      s.close();
-    }
-  });
 });

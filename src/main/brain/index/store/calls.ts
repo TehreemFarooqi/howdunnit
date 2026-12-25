@@ -138,15 +138,6 @@ export class CallRepo {
     });
   }
 
-  /** The call edges that are certain or probable. */
-  confidentEdges(): Array<{ src: number; dst: number; kind: string }> {
-    return this.core.st("SELECT src, dst, kind FROM call_edges WHERE tier IN ('certain', 'probable')").all() as Array<{
-      src: number;
-      dst: number;
-      kind: string;
-    }>;
-  }
-
   callEdgeCount(): number {
     return Number((this.core.st('SELECT COUNT(*) AS n FROM call_edges').get() as { n: number }).n);
   }

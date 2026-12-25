@@ -64,11 +64,24 @@ const numbered = (text: string): string[] =>
       : [`${i + 1} ${line.replace(/\t/g, ' ').slice(0, LINE_CHARS)}`];
   });
 
+/** How many files are taken in between two pauses of `batching`. */
+const SLICE_FILES = 500;
+
+export function makeBatches(files: readonly BatchFile[], size = BATCH_CHARS): { batches: Batch[]; passed: string[] } {
+  const steps = batching(files, size);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
 /**
  * Every file is in the batches once, or in `passed`: the files that are not worth a model's reading, or hold nothing to
- * number.
+ * number. It pauses every few hundred files, so that a large project's can be made in slices.
  */
-export function makeBatches(files: readonly BatchFile[], size = BATCH_CHARS): { batches: Batch[]; passed: string[] } {
+export function* batching(
+  files: readonly BatchFile[],
+  size = BATCH_CHARS,
+): Generator<void, { batches: Batch[]; passed: string[] }> {
   const batches: Batch[] = [];
   const passed: string[] = [];
   let names: string[] = [];
@@ -100,7 +113,8 @@ export function makeBatches(files: readonly BatchFile[], size = BATCH_CHARS): { 
     const k = f.kind === 'config' ? alike.get(nameOf(f.rel))! : null;
     return k !== null && k.count > MANY_ALIKE && k.chars > MANY_ALIKE_CHARS && ++k.shown > SHOWN_ALIKE;
   };
-  for (const f of files) {
+  for (const [i, f] of files.entries()) {
+    if (i > 0 && i % SLICE_FILES === 0) yield;
     const left =
       breaksLine(f.rel) ||
       PASSED_FOLDER.test(f.rel) ||

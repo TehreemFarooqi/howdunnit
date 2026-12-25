@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FileTableRepo } from '../../../../src/main/brain/index/store/file-table';
 import { Store } from '../../../../src/main/brain/index/store';
 import {
   REASON_CHARS,
@@ -76,6 +77,14 @@ describe('the why section built from decision records', () => {
     expect(lines[2]).toBe(
       `**Decision old** (decided 2 February 2026). Statement of old. Reason of old. ${REPLACED_SENTENCE}`,
     );
+  });
+
+  it('does not read the whole file table for a topic', () => {
+    records([decision('done', { decidedAt: 1 })]);
+    const whole = vi.spyOn(FileTableRepo.prototype, 'fileIndexRows');
+    whyOfTopic(store, 'queue');
+    expect(whole).not.toHaveBeenCalled();
+    whole.mockRestore();
   });
 
   it('shows only records that carry a reason: one with no reason, or only blanks, stays in the index', () => {

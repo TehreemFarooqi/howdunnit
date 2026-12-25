@@ -6,38 +6,6 @@ import type { SymbolKind, SymbolRef, SymbolRow } from './types';
 export class SymbolRepo {
   constructor(private readonly core: StoreCore) {}
 
-  /** Every function and method of the code files, with its file. */
-  codeFunctions(): Array<{ id: number; name: string; startLine: number; endLine: number; rel: string }> {
-    return (
-      this.core
-        .st(
-          "SELECT s.id AS id, s.name AS name, s.start_line AS start_line, s.end_line AS end_line, f.rel AS rel FROM symbols s JOIN file_index f ON f.id = s.file_id WHERE s.kind IN ('function', 'method') AND f.role = 'code'",
-        )
-        .all() as Array<{ id: number; name: string; start_line: number; end_line: number; rel: string }>
-    ).map((r) => ({
-      id: Number(r.id),
-      name: String(r.name),
-      startLine: Number(r.start_line),
-      endLine: Number(r.end_line),
-      rel: String(r.rel),
-    }));
-  }
-
-  /** The name and depth of every symbol, file by file, top-level names first. */
-  namesByFile(): Array<{ fileId: number; name: string; depth: number }> {
-    return (
-      this.core.st('SELECT file_id, name, depth FROM symbols ORDER BY file_id, depth, start_line, id').all() as Array<{
-        file_id: number;
-        name: string;
-        depth: number;
-      }>
-    ).map((s) => ({
-      fileId: Number(s.file_id),
-      name: String(s.name),
-      depth: Number(s.depth),
-    }));
-  }
-
   /** Symbols whose lower-cased name without `_` and `$` equals `norm`; the caller checks the exact spelling. Headings and keys are not symbols here. */
   symbolsByNorm(norm: string, limit: number): { fileId: number; name: string; startLine: number; endLine: number }[] {
     return (

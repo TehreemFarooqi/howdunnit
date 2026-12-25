@@ -6,7 +6,6 @@ import { StoreCore } from '../../../../../src/main/brain/index/store/core';
 import { Store } from '../../../../../src/main/brain/index/store';
 import { FactRepo } from '../../../../../src/main/brain/index/store/facts';
 import { FileTableRepo } from '../../../../../src/main/brain/index/store/file-table';
-import { SymbolRepo } from '../../../../../src/main/brain/index/store/symbols';
 import { attachDecisions } from '../../../../../src/main/brain/understand/map';
 import { markStaleNotes } from '../../../../../src/main/brain/understand/refresh';
 import { rebuildWhySections } from '../../../../../src/main/brain/understand/page-why';
@@ -1124,7 +1123,6 @@ describe('how long the guide holds the main process', () => {
       vi.spyOn(FileTableRepo.prototype, 'fileIndexRows'),
       vi.spyOn(FileTableRepo.prototype, 'contentHashes'),
       vi.spyOn(FactRepo.prototype, 'all'),
-      vi.spyOn(SymbolRepo.prototype, 'namesByFile'),
     ];
     try {
       const r = await build(p.dbPath, {
@@ -1168,12 +1166,12 @@ describe('how long the guide holds the main process', () => {
     }
   });
 
-  it('reads no whole table once for each note, and the facts and symbols in slices', async () => {
+  it('reads no whole table once for each note, and the facts in slices', async () => {
     const few = await scans(3);
     const many = await scans(12);
     expect(many).toEqual(few);
-    // The facts are never read whole, and the symbols only by the map digest, which is as it was.
-    expect(few.slice(2)).toEqual([0, 1]);
+    // The facts are never read whole.
+    expect(few[2]).toBe(0);
   });
 });
 

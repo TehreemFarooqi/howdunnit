@@ -1,4 +1,4 @@
-import { buildMapDigest } from '../../../brain/understand/map-digest';
+import { importantFiles } from '../../../brain/understand/important-files';
 import { FUNCTIONALITY_NOTE_KIND, attachDecisions, coverage } from '../../../brain/understand/map';
 import { decisionLinks, whyOfTopic, withWhy } from '../../../brain/understand/page-why';
 import { clearStaleReasons } from '../../../brain/understand/refresh';
@@ -284,7 +284,7 @@ function storeOpening(
   given: ReadonlySet<string>,
 ): boolean {
   const { store, tree } = ctx;
-  const digest = buildMapDigest(store);
+  const important = importantFiles(store);
   return store.atomically(() => {
     const now = Date.now();
     const before = store.topics.all();
@@ -349,9 +349,9 @@ function storeOpening(
     store.meta.delete(GUIDE_UNREWRITTEN_KEY);
     writeDue(ctx, { parts: [...ids], chapters: [...CHAPTERS] });
     store.meta.delete(SYSTEM_FINAL_KEY);
-    store.meta.set('map-seen', JSON.stringify(digest.important));
+    store.meta.set('map-seen', JSON.stringify(important));
     attachDecisions(store);
-    store.meta.set('map-coverage', JSON.stringify(coverage(digest.important, readMap(store).files)));
+    store.meta.set('map-coverage', JSON.stringify(coverage(important, readMap(store).files)));
     return written;
   });
 }
@@ -571,7 +571,7 @@ async function writeOpening(
         index,
       } = await checked(ctx.store, ctx.redact, [(r.text ?? '').slice(0, REPLY_CHARS).trim()], facts);
       const [title] = await ctx.redact([ctx.projectName]);
-      // The map digest of the store below is long by itself, so nothing else runs in the same turn.
+      // Storing what follows is long by itself, so nothing else runs in the same turn.
       await breathe();
       const stopped = ctx.checkStop();
       if (stopped) return stopped;

@@ -18,7 +18,7 @@ import { countedParts, declinedIds } from '../../brain/understand/guide/kept';
 import { declinedOutOfDate } from './build/stage-refresh';
 import { systemPagePending } from './build/stored-notes';
 import { newImportantFiles } from './build/stage-map';
-import { buildMapDigest } from '../../brain/understand/map-digest';
+import { importantFiles } from '../../brain/understand/important-files';
 import type { BuildProgress, BuildResult, NotesLlm, NotesBuildDeps } from './build/types';
 import { getLlmProvider } from '../llm/registry';
 import { modelNeededSentence } from '../config/llm-gap';
@@ -269,7 +269,7 @@ export class NotesService {
     }
     // A part whose page the account has counted is work that needs no room.
     if (this.withStore(id, (s) => countedParts(s).size > 0)) return null;
-    const work = this.withStore(id, (s) => pageWorkOf(s, newImportantFiles(s, buildMapDigest(s)).length > 0));
+    const work = this.withStore(id, (s) => pageWorkOf(s, newImportantFiles(s, importantFiles(s)).length > 0));
     const needed = work ?? { updates: 0, created: 0, mapMayAdd: true, noGuide: true };
     const gate = pageGateOf(check.room, needed);
     if (gate === 'new_pages_used') return newPagesShort(check.room.newPages, newPagesFor(needed));
@@ -469,7 +469,7 @@ export class NotesService {
       const report = markStaleNotes(store, Date.now());
       saveStaleReasons(store, report);
       // What the map has not looked at yet is read from the stored map (not from the change log this pass consumed), so a later Catch up on changes still sees it.
-      const newFiles = newImportantFiles(store, buildMapDigest(store));
+      const newFiles = newImportantFiles(store, importantFiles(store));
       const found: RefreshReport = {
         changedFiles,
         stalePages: report.stale.length,

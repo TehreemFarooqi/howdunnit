@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { makeBatches, splitBatch, type BatchFile } from '../../../../src/main/brain/understand/sentences/batches';
+import {
+  batching,
+  makeBatches,
+  splitBatch,
+  type BatchFile,
+} from '../../../../src/main/brain/understand/sentences/batches';
 import { isReadable, readReply } from '../../../../src/main/brain/understand/sentences/read-reply';
 import { REGEX_BACKTRACK_CEILING_MS } from '../../../helpers/regex-ceiling';
 
@@ -193,5 +198,21 @@ describe('a path that would break its heading', () => {
     expect(passed).toEqual([rel]);
     expect(batches.flatMap((b) => b.files)).toEqual(['c.py']);
     expect(batches[0].text).not.toContain('file 9');
+  });
+});
+
+describe('batches made in slices', () => {
+  it('pauses among many files and ends with the same batches', () => {
+    const files: BatchFile[] = Array.from({ length: 1_200 }, (_, i) => ({
+      rel: `f${i}.ts`,
+      kind: 'code',
+      text: 'x()',
+    }));
+    const steps = batching(files);
+    let pauses = 0;
+    let step = steps.next();
+    for (; !step.done; step = steps.next()) pauses++;
+    expect(pauses).toBeGreaterThan(1);
+    expect(step.value).toEqual(makeBatches(files));
   });
 });

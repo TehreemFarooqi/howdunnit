@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Store } from '../../../../../src/main/brain/index/store';
 import { EntryRepo } from '../../../../../src/main/brain/index/store/entries';
 import { attachDecisions } from '../../../../../src/main/brain/understand/map';
-import { buildMapDigest } from '../../../../../src/main/brain/understand/map-digest';
+import { importantFiles } from '../../../../../src/main/brain/understand/important-files';
 import { loadStaleReasons, saveStaleReasons } from '../../../../../src/main/brain/understand/refresh';
 import { WHY_HEADING } from '../../../../../src/main/brain/understand/page-limits';
 import { NoteTree } from '../../../../../src/main/brain/understand/tree';
@@ -279,7 +279,7 @@ describe('what a preparation may spend', () => {
 
   it('remembers the important files the guide was written with', async () => {
     await prepare();
-    expect(JSON.parse(store.meta.get('map-seen')!)).toEqual(buildMapDigest(store).important);
+    expect(JSON.parse(store.meta.get('map-seen')!)).toEqual(importantFiles(store));
   });
 
   it.each([
