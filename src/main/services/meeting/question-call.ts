@@ -7,6 +7,7 @@ import {
   type QuestionCallInput,
   type QuestionCallResult,
 } from '../../brain/meeting/question-call';
+import { classifyError, problemOf, type Problem } from '../ask/answer-runner';
 import type { LlmProvider, ProviderContext } from '../llm/provider';
 import { getLlmProvider } from '../llm/registry';
 import { providerContext } from '../config/provider-context';
@@ -18,7 +19,10 @@ import { settings } from '../config/settings';
 
 /** The reply was never read: `no-model` (nothing to call), `aborted` (a newer turn, a time limit or the end of the meeting) or `failed` (the provider or its key). */
 export type QuestionCallFailure = 'no-model' | 'aborted' | 'failed';
-export type QuestionCallOutcome = { ok: true; result: QuestionCallResult } | { ok: false; reason: QuestionCallFailure };
+export type QuestionCallOutcome =
+  | { ok: true; result: QuestionCallResult }
+  /** `problem` only for a failure the person has to act on. */
+  | { ok: false; reason: QuestionCallFailure; problem?: Problem };
 
 export interface QuestionCallDeps {
   /** The provider and model the call goes to, or null when there is none. */
@@ -52,10 +56,12 @@ export async function askQuestionCall(
   signal: AbortSignal,
 ): Promise<QuestionCallOutcome> {
   if (signal.aborted) return { ok: false, reason: 'aborted' };
+  let providerId = '';
   try {
     const target = deps.target();
     if (!target) return { ok: false, reason: 'no-model' };
-    const provider = deps.getProvider(target.providerId);
+    providerId = target.providerId;
+    const provider = deps.getProvider(providerId);
     const { system, user } = buildQuestionCall(input);
     const req: LlmRequest = {
       system: [{ text: system }],
@@ -73,8 +79,10 @@ export async function askQuestionCall(
     }
     if (signal.aborted) return { ok: false, reason: 'aborted' };
     return { ok: true, result: parseQuestionCall(reply) };
-  } catch {
+  } catch (err) {
     // Nothing of the error is kept: its text can hold the request. An abort is told apart from a failure by the signal alone.
-    return { ok: false, reason: signal.aborted ? 'aborted' : 'failed' };
+    if (signal.aborted) return { ok: false, reason: 'aborted' };
+    const problem = problemOf(classifyError(err, providerId), providerId);
+    return { ok: false, reason: 'failed', ...(problem ? { problem } : {}) };
   }
 }

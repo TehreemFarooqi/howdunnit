@@ -198,6 +198,11 @@ export async function meetingAsk(
                 timing.firstToken();
                 args.sink.delta(text);
               },
+              error: (message, reason, problem) => {
+                // The bar shows nothing for a failed automatic answer, so the meeting is told of a cause the person can remove.
+                if (auto && problem) timing.failed?.(problem);
+                args.sink.error(message, reason);
+              },
               done: (done) => {
                 try {
                   timing.noteAnswer({

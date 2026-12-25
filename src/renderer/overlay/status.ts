@@ -71,6 +71,11 @@ export function noticeSentence(code: MeetingNoticeCode): string {
     : PC_UNAVAILABLE_NOTICE;
 }
 
+/** The notice lines that come from main's state itself, as sentences. */
+export function stateNotices(m: MeetingStatus): string[] {
+  return m.answerNotices ?? [];
+}
+
 export const AUTO_PAUSED_LINE = 'Auto answer paused: the AI provider changed. Press Answer.';
 
 /**

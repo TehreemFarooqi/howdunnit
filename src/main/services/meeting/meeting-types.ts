@@ -2,6 +2,7 @@ import type { QuestionCallMode } from '../../brain/meeting/question-call';
 import type { TopicHit } from '../../brain/meeting/context';
 import type { Coverage } from '../../brain/retrieve/select';
 import type { CaptureSource, MeetingStatus, MeetingTranscript, Speaker } from '../../../shared/types';
+import type { Problem } from '../ask/answer-runner';
 import type { MeetingAgreement } from './meeting-agreement';
 import type { EarlyAnswer } from './early-answer';
 import type { QuestionCallOutcome } from './question-call';
@@ -130,6 +131,8 @@ export interface AskHandle {
   firstToken(): void;
   /** Counts a finished answer. Ignored when that meeting has ended or another has begun since. */
   noteAnswer(a: AnswerReport): void;
+  /** An automatic answer failed for a cause the person has to act on: the bar says it, once. Ignored as `noteAnswer` is. */
+  failed?(problem: Problem): void;
 }
 
 export type StartResult =

@@ -4,6 +4,7 @@ import { AnswerKey } from './meeting-answer-key';
 import type { AudioSources } from './meeting-audio';
 import type { MeetingAgreement } from './meeting-agreement';
 import { QuestionDetector, type DetectorDeps } from './meeting-questions';
+import type { Problem } from '../ask/answer-runner';
 import { attempt } from './meeting-steps';
 import type { MeetingDeps } from './meeting-types';
 
@@ -21,6 +22,8 @@ export interface RunInit {
   topicSearch?: MeetingDeps['topicSearch'];
   /** The topics changed without new speech: an update that waited for matching by meaning. */
   onTopicsMoved(): void;
+  /** There is a new cause the person has to act on. */
+  onProblem?(): void;
   /** This meeting is the current one and listening. */
   listening(): boolean;
   /** What the question detector and the check of the destination read from the service, and nothing else (see `runDeps`). */
@@ -73,6 +76,9 @@ export class MeetingRun {
    */
   destinationHeld = false;
 
+  /** The sentences for what stops automatic answers until the person acts, by cause, so each is said once. */
+  private readonly problems = new Map<string, string>();
+
   /** The two speech streams and the bar's two switches. */
   readonly audio: AudioSources;
   /** The questions of the other side that automatic answers are made for. */
@@ -81,6 +87,8 @@ export class MeetingRun {
   readonly answerKey: AnswerKey;
 
   private readonly deps: RunDeps;
+  private readonly listening: () => boolean;
+  private readonly onProblem: (() => void) | undefined;
 
   constructor(init: RunInit) {
     this.id = init.id;
@@ -91,19 +99,38 @@ export class MeetingRun {
     this.audio = init.audio;
     this.agreedDestination = init.note.destination;
     this.deps = init.deps;
+    this.listening = init.listening;
+    this.onProblem = init.onProblem;
     this.topic = new MeetingContext(
       (text) => init.topicSearch?.(text, this.project) ?? [],
       // A topic update that waited for matching by meaning changed the shown titles. release() clears the context, so a late one never reaches a later meeting.
       () => init.onTopicsMoved(),
     );
     this.questions = new QuestionDetector(
-      { project: this.project, tail: this.tail, listening: () => init.listening(), autoHolds: () => this.autoHolds() },
+      {
+        project: this.project,
+        tail: this.tail,
+        listening: () => init.listening(),
+        autoHolds: () => this.autoHolds(),
+        problem: (p) => this.noteProblem(p),
+      },
       init.deps,
     );
     this.answerKey = new AnswerKey(
       { project: this.project, tail: this.tail, questions: this.questions, listening: () => init.listening() },
       init.deps.questionCall,
     );
+  }
+
+  /** Keeps a cause the person has to act on, and tells the bar when it is new. */
+  noteProblem(p: Problem): void {
+    if (!this.listening() || this.problems.has(p.cause)) return;
+    this.problems.set(p.cause, p.message);
+    this.onProblem?.();
+  }
+
+  answerNotices(): string[] {
+    return [...this.problems.values()];
   }
 
   /**

@@ -36,6 +36,8 @@ export interface MeetingStatus {
   projectId?: string;
   /** Only while starting or listening: whether automatic answers are on now (the setting: a live switch that takes effect at once). */
   autoAnswer?: boolean;
+  /** Only while listening: the sentences for what stops automatic answers until the person acts (key, credit, limit, model, account). */
+  answerNotices?: string[];
   /** Only while starting or listening: the PC's audio is switched on in this meeting (the bar's control; true until it is pressed). */
   pcOn?: boolean;
   /** Only while starting or listening: the PC's audio could not be captured, or its speech stream is not open. Pressing the control again tries once more. */

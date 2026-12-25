@@ -70,6 +70,8 @@ export class MeetingService {
       s.meetingId = run.id;
       s.projectId = run.project;
       s.autoAnswer = this.deps.autoAnswer?.() === true; // the live setting: a switch that takes effect at once
+      const notices = run.answerNotices();
+      if (notices.length > 0) s.answerNotices = notices;
     }
     return s;
   }
@@ -185,6 +187,7 @@ export class MeetingService {
       onTopicsMoved: () => {
         if (this.listening(run)) attempt('show-topics', () => this.emitTranscript(run));
       },
+      onProblem: () => attempt('emit-state', () => this.deps.emitState(this.status())),
       listening: () => this.listening(run),
       deps: runDeps(this.deps),
     });
@@ -347,6 +350,9 @@ export class MeetingService {
       },
       noteAnswer: (a) => {
         if (gen === this.generation) this.noteAnswer(a);
+      },
+      failed: (p) => {
+        if (gen === this.generation) run?.noteProblem(p);
       },
     };
   }

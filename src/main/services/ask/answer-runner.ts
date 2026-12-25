@@ -30,13 +30,22 @@ import { settings } from '../config/settings';
 // the category leaves this module for the sink, and the category and HTTP status
 // for the console.
 
+/**
+ * A failure the person has to act on: `cause` names it, so a meeting says it once, and `message` is the sentence a typed question shows.
+ * Main only: no window is sent the cause.
+ */
+export interface Problem {
+  cause: string;
+  message: string;
+}
+
 export interface AnswerSink {
   delta(text: string): void;
   /** Block ids the model cited for the text so far (providers with native citations). */
   citation(blockIds: string[]): void;
   /** `end` is how the stream ended: `length` means the answer was cut short, so the sink must not present it as whole. A refusal never reaches `done`; it is an `error`. */
   done(usage: Usage | null, end: StreamEnd): void;
-  error(message: string, reason?: AnswerErrorReason): void;
+  error(message: string, reason?: AnswerErrorReason, problem?: Problem): void;
 }
 
 /** What one finished answer cost in time, size and money. Numbers and ids only, never any text. */
@@ -223,6 +232,24 @@ function describeError(providerId: string, classified: ClassifiedError): string 
   return sentence(providerId, category);
 }
 
+const PERSON_MUST_ACT: ReadonlySet<ErrorCategory> = new Set(['auth', 'no credit', 'spend limit', 'model']);
+
+/**
+ * The problem an error is, or null when it passes by itself (busy, a limit, the network, a time-out) or there is nothing for the person to
+ * do. The account's own reasons count, except its per-minute limit; its other categories only ever say to try again.
+ */
+export function problemOf(classified: ClassifiedError, providerId: string): Problem | null {
+  let cause: string;
+  if (classified.category === 'account') {
+    if (classified.reason === 'rate_limited') return null;
+    cause = `account:${classified.reason}`;
+  } else {
+    if (isAccountProviderId(providerId) || !PERSON_MUST_ACT.has(classified.category)) return null;
+    cause = classified.category;
+  }
+  return { cause, message: describeError(providerId, classified) };
+}
+
 /** Builds the request from what the provider can do: native citations or labelled ones. */
 export type RequestFor = (capabilities: ProviderCapabilities) => LlmRequest;
 
@@ -297,7 +324,10 @@ export async function runAnswer(
     // Category and status only, never the provider's own text.
     const status = classified.status === undefined ? '' : ` (HTTP ${classified.status})`;
     console.error(`[llm] ${logId(id)}: ${classified.category}${status}`);
-    sink.error(message, classified.category === 'refused' ? 'refused' : undefined);
+    const reason = classified.category === 'refused' ? 'refused' : undefined;
+    const problem = problemOf(classified, id);
+    if (problem) sink.error(message, reason, problem);
+    else sink.error(message, reason);
     return;
   } finally {
     clearInterval(watchdog);

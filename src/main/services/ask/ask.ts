@@ -23,6 +23,7 @@ import {
   defaultMetricsSink,
   runAnswer,
   type AnswerSink,
+  type Problem,
   type RequestFor,
 } from './answer-runner';
 import { getLlmProvider } from '../llm/registry';
@@ -65,7 +66,7 @@ export interface AskSink {
    */
   reference(ref: Reference): void;
   done(done: AnswerDone): void;
-  error(message: string, reason?: AnswerErrorReason): void;
+  error(message: string, reason?: AnswerErrorReason, problem?: Problem): void;
 }
 
 export interface AskDeps {
@@ -424,7 +425,7 @@ export async function askQuestion(
         // A cut-short answer that turned out to be NOT_FOUND says nothing that was cut, so the flag only marks real text.
         sink.done({ usage, ...final, cutShort: end === 'length' && final.notFound === null });
       },
-      error: (message, reason) => sink.error(message, reason),
+      error: (...failure) => sink.error(...failure),
     },
     (capabilities) => {
       answeringNative = capabilities.nativeCitations;

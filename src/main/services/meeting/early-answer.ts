@@ -1,4 +1,5 @@
 import type { AnswerErrorReason } from '../../../shared/types';
+import type { Problem } from '../ask/answer-runner';
 import type { AskPrepared, AskSink } from '../ask/ask';
 
 // An answer that was started before its turn was known to be over. Everything it says is held in memory and shown to no window until
@@ -22,7 +23,7 @@ type Event =
   | { type: 'delta'; text: string }
   | { type: 'reference'; ref: Parameters<AskSink['reference']>[0] }
   | { type: 'done'; done: Parameters<AskSink['done']>[0] }
-  | { type: 'error'; message: string; reason?: AnswerErrorReason };
+  | { type: 'error'; message: string; reason?: AnswerErrorReason; problem?: Problem };
 
 export function startEarlyAnswer(o: {
   /** Runs the answer. `signal` belongs to this answer alone: aborting it ends this run and no other. */
@@ -42,7 +43,7 @@ export function startEarlyAnswer(o: {
     delta: (text) => push({ type: 'delta', text }),
     reference: (ref) => push({ type: 'reference', ref }),
     done: (done) => push({ type: 'done', done }),
-    error: (message, reason) => push({ type: 'error', message, reason }),
+    error: (message, reason, problem) => push({ type: 'error', message, reason, problem }),
   };
   let said = false;
   const finished = (async () => {
@@ -78,6 +79,7 @@ export function startEarlyAnswer(o: {
       if (e.type === 'delta') to.sink.delta(e.text);
       else if (e.type === 'reference') to.sink.reference(e.ref);
       else if (e.type === 'done') to.sink.done(e.done);
+      else if (e.problem) to.sink.error(e.message, e.reason, e.problem);
       else to.sink.error(e.message, e.reason);
     }
   }

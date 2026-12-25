@@ -3,7 +3,7 @@ import type { MeetingNoticeCode, SourceName } from '../../shared/audio';
 import type { BarSettings } from '../../shared/bar-settings';
 import type { HeardTurn, MeetingStatus } from '../../shared/types';
 import { rememberQuestion } from './bar-view';
-import { noticeCodesShown, noticeSentence, sawOwnMeeting, type CaptureFailed } from './status';
+import { noticeCodesShown, noticeSentence, sawOwnMeeting, stateNotices, type CaptureFailed } from './status';
 
 interface OverlayState {
   /** Only the fields the bar reads: main gives this page no other setting (T31). */
@@ -84,6 +84,10 @@ export const useOverlayStore = create<OverlayState>((set) => ({
   // The meeting is counted from the first moment this page sees it listening, and again from nothing if it stops listening.
   setMeeting: (meeting, now = Date.now()) =>
     set((s) => ({
+      // A new sentence from main's state is news as a new notice code is, so a collapsed bar comes back for it (bar-view.ts).
+      noticeSeq: stateNotices(meeting).some((n) => !stateNotices(s.meeting).includes(n))
+        ? s.noticeSeq + 1
+        : s.noticeSeq,
       meeting,
       ownMeetingSeen: sawOwnMeeting(s.ownMeetingSeen, meeting),
       listeningSince: meeting.state === 'listening' ? (s.listeningSince ?? now) : null,

@@ -2,6 +2,7 @@ import type { Speaker } from '../../../shared/types';
 import { QUESTION_CALL_ANSWERED, type QuestionCallMode } from '../../brain/meeting/question-call';
 import { checkQuestion } from '../../brain/meeting/question-rules';
 import { MAX_QUERY_CHARS, type TranscriptTail } from '../../brain/meeting/transcript';
+import type { Problem } from '../ask/answer-runner';
 import type { EarlyAnswer } from './early-answer';
 import { QUESTION_CALL_MIN_WORDS, type MeetingDeps } from './meeting-types';
 import type { QuestionCallOutcome } from './question-call';
@@ -53,6 +54,8 @@ export interface DetectorHost {
   listening(): boolean;
   /** Automatic answers may go out now; false also pauses them for the rest of the meeting (MeetingRun.autoHolds). */
   autoHolds(): boolean;
+  /** A question check failed for a cause the person has to act on. */
+  problem?(p: Problem): void;
 }
 
 export type DetectorDeps = Pick<
@@ -202,10 +205,12 @@ export class QuestionDetector {
         },
         mine.signal,
       );
-      const done = (out: QuestionCallOutcome): void =>
-        work
-          ? this.earlyQuestionWritten(work, out)
-          : this.questionWritten(mine, { speaker: 'others', index: turnIndex }, out);
+      const done = (out: QuestionCallOutcome): void => {
+        // Said even when a newer turn has replaced this call: the next check would fail the same way.
+        if (!out.ok && out.problem) this.host.problem?.(out.problem);
+        if (work) this.earlyQuestionWritten(work, out);
+        else this.questionWritten(mine, { speaker: 'others', index: turnIndex }, out);
+      };
       void Promise.resolve(call).then(done, () => done({ ok: false, reason: 'failed' }));
     } catch {
       // a failed call is a missed automatic answer, never a broken meeting
