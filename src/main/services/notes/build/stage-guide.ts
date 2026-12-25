@@ -785,7 +785,8 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
         ),
       );
     const missingChapters = chaptersMissing().filter((c) => !stuck.has(c));
-    if (missingChapters.some((c) => !alone.has(c)))
+    // One call writes them all; where only some are missing, each is asked for by itself.
+    if (missingChapters.length === CHAPTERS.length && missingChapters.some((c) => !alone.has(c)))
       jobs.push(
         job(
           g,

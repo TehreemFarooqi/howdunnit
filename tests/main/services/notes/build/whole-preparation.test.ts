@@ -195,7 +195,9 @@ describe('a whole preparation', () => {
     expect(first.out.message).toMatch(/settings page/i);
     expect(systemPagePending(store)).toBe(true);
     const next = await prepare(store);
-    expect(next.agent.kinds()).toEqual(['chapters']);
+    // One call for each of the three that are missing, none for the one that is there.
+    expect(next.agent.kinds()).toEqual(['chapters', 'chapters', 'chapters']);
+    expect(next.agent.of('chapters').flatMap((c) => c.titles)).toEqual(CHAPTERS.slice(1));
     expect(systemPagePending(store)).toBe(false);
   });
 

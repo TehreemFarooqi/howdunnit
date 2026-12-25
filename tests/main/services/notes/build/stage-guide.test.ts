@@ -8,6 +8,7 @@ import { FactRepo } from '../../../../../src/main/brain/index/store/facts';
 import { FileTableRepo } from '../../../../../src/main/brain/index/store/file-table';
 import { attachDecisions } from '../../../../../src/main/brain/understand/map';
 import { markStaleNotes } from '../../../../../src/main/brain/understand/refresh';
+import { chaptersMessage } from '../../../../../src/main/brain/understand/guide/prompts';
 import { rebuildWhySections } from '../../../../../src/main/brain/understand/page-why';
 import { topicRanking } from '../../../../../src/main/brain/understand/topic-search';
 import { NoteTree } from '../../../../../src/main/brain/understand/tree';
@@ -1034,6 +1035,25 @@ describe('what a guide holds while it is written anew, and what it says is missi
     expect(next.asked.flatMap((a) => a.titles).sort()).toEqual(PARTS.map((x) => x.title).sort());
     expect(next.asked.map((a) => a.kind)).toContain('chapters');
     expect(next.out).toEqual(WHOLE);
+  });
+
+  it('asks only for the chapter a reply left out', async () => {
+    const p = await project();
+    const sent: string[] = [];
+    const r = await build(p.dbPath, {
+      run: async (o) => {
+        if (asked(o).kind !== 'chapters') return writer(o);
+        sent.push(o.messages[0].content);
+        return sent.length === 1 ? reply(chaptersText.split('## ' + CHAPTERS[2])[0]) : writer(o);
+      },
+    });
+    expect(r.out).toEqual(WHOLE);
+    expect(sent).toHaveLength(3);
+    const askedFor = (chapter: string) => {
+      const m = chaptersMessage('', chapter);
+      return m.slice(m.indexOf('Take the room'));
+    };
+    for (const [i, c] of CHAPTERS.slice(2).entries()) expect(sent[i + 1].endsWith(askedFor(c))).toBe(true);
   });
 
   it.each([
