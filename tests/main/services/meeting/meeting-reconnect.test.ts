@@ -134,3 +134,20 @@ describe('a lost connection to the speech service', () => {
     expect(t.svc.status()).toMatchObject({ state: 'listening', micUnavailable: true });
   });
 });
+
+describe('a reopened stream that is lost before its open has resolved', () => {
+  it('goes on within the same minute, and leaves no time limit behind once a stream holds', async () => {
+    const t = await rig();
+    const open = t.open.getMockImplementation() as unknown as (h: SttHandlers, s: SourceName) => Promise<SttSession>;
+    t.open.mockImplementationOnce((async (h: SttHandlers, s: SourceName) => {
+      const session = await open(h, s);
+      h.onClose('error');
+      return session;
+    }) as never);
+    t.last('pc').h.onClose('error');
+    await wait(5_000);
+    expect(t.svc.status().reconnecting).toBeUndefined();
+    await wait(RECONNECT_LIMIT_MS * 2);
+    expect(t.svc.status().state).toBe('listening');
+  });
+});

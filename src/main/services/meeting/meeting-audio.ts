@@ -263,8 +263,9 @@ export class AudioSources {
     this.closeSource(source);
     const r = this.recovery[source];
     clearTimeout(r.steady);
+    // A stream lost again before it was open is the same loss: its minute runs on.
+    if (!r.lost) r.limit = setTimeout(() => this.giveUp(source), RECONNECT_LIMIT_MS);
     r.lost = true;
-    r.limit = setTimeout(() => this.giveUp(source), RECONNECT_LIMIT_MS);
     if (source === 'mic') this.micUnavailable = true;
     this.host.changed();
     this.tryAgain(source);
