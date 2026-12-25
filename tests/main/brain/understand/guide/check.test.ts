@@ -199,6 +199,12 @@ describe('checking what the guide cites', () => {
 });
 
 describe('what a paragraph rests on', () => {
+  it('joins no list to a line across a heading, so a page has the paragraphs of its chapters', () => {
+    const chapters = ['Set in two places:', '- the one\n- the other'];
+    const page = `## What can be set\n\n${chapters[0]}\n\n## Easily mixed up\n\n${chapters[1]}`;
+    expect(paragraphsOf(page)).toEqual(chapters.flatMap((c) => paragraphsOf(c)));
+  });
+
   it('takes a list with its first line as one paragraph and leaves headings out', () => {
     expect(paragraphsOf('## Chapter\nFirst.\n\nThe kinds are:\n\n- one\n- two\n\n### Sub\n\nLast.')).toEqual([
       'First.',

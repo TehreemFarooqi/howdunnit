@@ -1,7 +1,8 @@
 import { citationsOf, type ProjectIndex } from './citations';
 
 // Which files each paragraph of the guide rests on, so that a change to the code marks only the paragraphs it touches. A
-// paragraph is what stands between blank lines; a list and the line that says what it lists are one; headings are left out.
+// paragraph is what stands between blank lines; a list and the line that says what it lists are one, though never across a
+// heading; headings are left out.
 
 const MAX_FILES_PER_PARAGRAPH = 30;
 const ITEM = /^(?:[-*]|\d+[.)])\s/;
@@ -10,18 +11,22 @@ const ITEM = /^(?:[-*]|\d+[.)])\s/;
 export function paragraphLines(lines: readonly string[]): number[][] {
   const out: number[][] = [];
   let block: number[] = [];
+  /** How many paragraphs stood before the last heading: none of them takes another line. */
+  let closed = 0;
   const end = (): void => {
     if (!block.length) return;
     const last = out[out.length - 1];
-    if (last && lines[last[last.length - 1]].trim().endsWith(':') && ITEM.test(lines[block[0]].trim()))
+    if (out.length > closed && lines[last[last.length - 1]].trim().endsWith(':') && ITEM.test(lines[block[0]].trim()))
       for (const i of block) last.push(i);
     else out.push(block);
     block = [];
   };
   for (const [i, raw] of lines.entries()) {
     const line = raw.trim();
-    if (line === '' || line.startsWith('#')) end();
-    else block.push(i);
+    if (line === '' || line.startsWith('#')) {
+      end();
+      if (line !== '') closed = out.length;
+    } else block.push(i);
   }
   end();
   return out;
