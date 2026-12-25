@@ -17,6 +17,7 @@ import type { Usage } from '../../../shared/types';
 import { ollamaUrls } from '../../../shared/provider-endpoints';
 import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
 import { isAccountProviderId, type ProviderId } from '../../../shared/providers';
+import { GEMINI_REFUSED } from './gemini';
 import { PROVIDER_HOSTS } from './hosts';
 import { noRedirectFetch } from './no-redirect-fetch';
 import { AnswerRefusedError, ConnectionClosedError, STREAM_ENDED_EARLY, type ProviderCapabilities } from './provider';
@@ -116,7 +117,7 @@ export interface RunAgentResult {
   /** Summed over all steps. `inputTokens` includes cache reads and writes, as prices.ts expects. */
   usage: Usage;
   stoppedAtStepLimit: boolean;
-  /** Set when the reply ended at the output limit, so its end is missing. */
+  /** Set when the provider did not say the reply ended normally (the output limit, or an ending it did not name), so its end may be missing. */
   cutShort?: true;
 }
 
@@ -332,7 +333,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
   };
   if (opts.stream) return readStreamed(ai.streamText, request, opts);
   const result = await generateText(request);
-  if (result.finishReason === 'content-filter') throw declined();
+  if (isDeclined(result.finishReason, result.rawFinishReason)) throw declined();
 
   const toolCalls: AgentToolCall[] = [];
   for (const step of result.steps) {
@@ -358,12 +359,17 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
     toolCalls,
     usage: toUsage(opts.provider, opts.model, result.totalUsage),
     stoppedAtStepLimit: result.finishReason === 'tool-calls' && result.steps.length >= opts.maxSteps,
-    ...(result.finishReason === 'length' ? { cutShort: true as const } : {}),
+    // A run that ends on a tool call stopped at its step limit, which is said above.
+    ...(result.finishReason !== 'stop' && result.finishReason !== 'tool-calls' ? { cutShort: true as const } : {}),
   };
 }
 
 /** A reply the provider's safety rules broke off: what arrived of it is not the text, so none of it is handed on. */
 const declined = (): Error => new AnswerRefusedError('The provider declined the reply');
+
+/** The library's name for a filtered reply, and the Gemini endings it has no name for that answers also take as a refusal. */
+const isDeclined = (finish: string, raw: string | undefined): boolean =>
+  finish === 'content-filter' || GEMINI_REFUSED.has(raw ?? '');
 
 const droppedStream = (): Error =>
   Object.assign(new ConnectionClosedError(STREAM_ENDED_EARLY), { code: 'UND_ERR_SOCKET' });
@@ -393,14 +399,14 @@ async function readStreamed(
     if (part.type === 'abort') throw opts.signal?.reason ?? new DOMException('The run was aborted.', 'AbortError');
   }
   const finish: string = await reply.finishReason;
-  if (finish === 'interrupted' || (finish === 'other' && (await reply.rawFinishReason) === undefined))
-    throw droppedStream();
-  if (finish === 'content-filter') throw declined();
+  const raw = await reply.rawFinishReason;
+  if (finish === 'interrupted' || (finish === 'other' && raw === undefined)) throw droppedStream();
+  if (isDeclined(finish, raw)) throw declined();
   return {
     text: await reply.text,
     toolCalls: [],
     usage: toUsage(opts.provider, opts.model, await reply.totalUsage),
     stoppedAtStepLimit: false,
-    ...(finish === 'length' ? { cutShort: true as const } : {}),
+    ...(finish !== 'stop' ? { cutShort: true as const } : {}),
   };
 }

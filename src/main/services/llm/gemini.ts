@@ -36,7 +36,7 @@ export function geminiThinkingLevel(model: string): 'LOW' | undefined {
 }
 
 /** Finish reasons that mean Gemini declined or filtered the answer: its safety, copyright, blocklist, personal-data, language and unspecified-cause stops. */
-const GEMINI_REFUSED = new Set([
+export const GEMINI_REFUSED = new Set([
   'SAFETY',
   'RECITATION',
   'BLOCKLIST',

@@ -81,3 +81,92 @@ describe('a reply the provider declined', () => {
     expect(steps.map((s) => [s.usage.inputTokens, s.usage.outputTokens])).toEqual([[11, 7]]);
   });
 });
+
+// A reply counts as whole only when the provider says it ended normally.
+
+const completion =
+  (finish: string | null, message: object = { content: 'half a page' }) =>
+  () =>
+    new Response(
+      JSON.stringify({
+        id: 'x',
+        object: 'chat.completion',
+        created: 1,
+        model: 'm',
+        choices: [{ index: 0, message: { role: 'assistant', ...message }, finish_reason: finish }],
+        usage: USAGE,
+      }),
+      { headers: { 'content-type': 'application/json' } },
+    );
+const streamed = (finish: string) => () =>
+  new Response(chunk({ content: 'half a page' }) + chunk({}, finish, USAGE) + 'data: [DONE]\n\n', {
+    headers: { 'content-type': 'text/event-stream' },
+  });
+
+describe('a reply that did not end normally', () => {
+  it.each<[string, () => Response, Partial<RunAgentOptions>]>([
+    ['unstreamed, a word the library does not know', completion('gave_up'), {}],
+    ['unstreamed, no reason', completion(null), {}],
+    ['streamed, a word the library does not know', streamed('gave_up'), { stream: true }],
+  ])('is cut short: %s', async (_name, respond, more) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => respond()),
+    );
+    expect((await runAgent(options(more))).cutShort).toBe(true);
+  });
+
+  it.each<[string, () => Response, Partial<RunAgentOptions>]>([
+    ['unstreamed', completion('stop'), {}],
+    ['streamed', streamed('stop'), { stream: true }],
+  ])('is not one that ended normally: %s', async (_name, respond, more) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => respond()),
+    );
+    expect((await runAgent(options(more))).cutShort).toBeUndefined();
+  });
+
+  it('is not a run that stopped at its step limit in the middle of tool use', async () => {
+    const call = { id: 'c', type: 'function', function: { name: 't', arguments: '{}' } };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => completion('tool_calls', { content: null, tool_calls: [call] })()),
+    );
+    const done = await runAgent(
+      options({ tools: { t: { description: 'd', inputSchema: z.object({}), execute: () => 'x' } } }),
+    );
+    expect(done.stoppedAtStepLimit).toBe(true);
+    expect(done.cutShort).toBeUndefined();
+  });
+
+  const gemini = (finishReason: string) => () => {
+    const body = {
+      candidates: [{ content: { parts: [{ text: 'half a page' }], role: 'model' }, finishReason }],
+      usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
+    };
+    return [body, `data: ${JSON.stringify(body)}\n\n`] as const;
+  };
+
+  it.each(['LANGUAGE', 'OTHER'])('is declined where answers call it refused: Gemini %s', async (reason) => {
+    for (const stream of [false, true]) {
+      const [body, events] = gemini(reason)();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          stream
+            ? new Response(events, { headers: { 'content-type': 'text/event-stream' } })
+            : new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }),
+        ),
+      );
+      const run = runAgent(
+        options({ provider: 'gemini', capabilities: getLlmProvider('gemini').capabilities, apiKey: 'k', stream }),
+      );
+      const err = await run.then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(classifyAgentError(err, 'gemini').category).toBe('declined');
+    }
+  });
+});

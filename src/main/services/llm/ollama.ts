@@ -94,7 +94,10 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
       }),
     });
     if (!res.ok || !res.body) {
-      throw new Error(`Ollama HTTP ${res.status} — is the model pulled? (ollama pull ${req.model})`);
+      // The status says what kind of failure this is: 404 for a model that is not pulled.
+      throw Object.assign(new Error(`Ollama HTTP ${res.status} — is the model pulled? (ollama pull ${req.model})`), {
+        status: res.status,
+      });
     }
 
     const reader = res.body.getReader();
