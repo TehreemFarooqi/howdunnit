@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { open, readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { classifySession, previousLocationCandidates } from './classify';
 import { gitCommitFiles, gitCommits, gitWorktrees, runGit, type GitRunner } from './git';
 import { encodeProjectPath, isInside, pathKey } from './paths';
@@ -13,7 +13,7 @@ import { langOf, roleOf } from './facts';
 import { indexRepoFile, pathTokens } from './repo-index';
 import { contentSkip, HEAD_BYTES, WHOLE_READ_MAX, WINDOW_READ_MAX, type PolicySkip } from './file-policy';
 import { pathVerdicts } from './path-policy';
-import { addSkipExample, isBinary, listRepoFiles, userExcluder, type RepoFile } from './repo';
+import { addSkipExample, CANNOT_OPEN, isBinary, listRepoFiles, userExcluder, type RepoFile } from './repo';
 import { readWindows, WindowStop } from './window-reader';
 import { ClaudeCodeSource } from './sources/claude-code';
 import { CursorSource } from './sources/cursor';
@@ -21,6 +21,8 @@ import { PARSER_VERSION } from './sources/constants';
 import { capExchange, type Exchange, type ExchangeDrops } from './sources/exchanges';
 import type { DiscoverResult, HistorySource, SessionFile } from './sources/types';
 import { CURSOR_NOTICE_KEY } from './coverage';
+import { MISSING_ON_DISK } from '../../../shared/skip-labels';
+import { errorCode } from '../model/errors';
 import { lineHasher, REPO_SCHEMA, Store } from './store';
 import { memoryNoteText } from './doc-text';
 import { chunkText } from './text';
@@ -430,6 +432,8 @@ async function syncRepo(
   const listing = await listRepoFiles(root, excludeGlobs, git);
   const { files, skipped, skippedExamples, tooLarge, policy, problem, problemReason } = listing;
   if (problem) return { files: 0, skipped, problem, problemReason };
+  // A folder that went while it was listed would look like a project with every file deleted.
+  await stat(root);
   // A changed exclude list or .gitattributes can re-include a cached skip or drop a re-include: look at every file again
   // (history and notes are not touched).
   if (store.meta.get('policy') !== policy) rebuild = true;
@@ -457,7 +461,20 @@ async function syncRepo(
       } else indexed++;
       continue;
     }
-    const kind = await storeRepoFile(store, f);
+    let kind: Awaited<ReturnType<typeof storeRepoFile>>;
+    try {
+      kind = await storeRepoFile(store, f);
+    } catch (err) {
+      const code = errorCode(err) ?? '';
+      if (!CANNOT_OPEN.has(code)) throw err;
+      const gone = code === 'ENOENT';
+      if (gone) {
+        await stat(root);
+        seen.delete(f.abs);
+      }
+      count(gone && listing.fromGit ? MISSING_ON_DISK : 'unreadable', f.rel);
+      continue;
+    }
     changed = true;
     if (kind === 'text') indexed++;
     else {
@@ -466,8 +483,11 @@ async function syncRepo(
     }
   }
   progress?.({ phase: 'code', done: total, total });
+  // What is there and could not be opened keeps what was read of it.
+  const unread = listing.unread.map((rel) => join(root, rel));
+  const kept = (path: string): boolean => unread.some((u) => (u.endsWith(sep) ? path.startsWith(u) : path === u));
   for (const row of store.files.all('repo')) {
-    if (seen.has(row.path)) continue;
+    if (seen.has(row.path) || kept(row.path)) continue;
     changed = true;
     store.docs.deleteSource(row.path);
     store.files.removeRepoFile(row.path);
