@@ -18,6 +18,8 @@ const ON_SHARE = /^[\\/]{2}(?![?.][\\/]+[A-Za-z]:)/;
 /** The settings whose value git opens as a path. */
 const OPENED =
   /^(?:include(?:if\..*)?\.path|core\.(?:worktree|excludesfile|attributesfile|hookspath)|blame\.ignorerevsfile|mailmap\.file|diff\.orderfile)$/s;
+/** Where the refs are kept, `<format>://<path>`: git opens the path. */
+const REFS = 'extensions.refstorage';
 /** An include git resolves against where it is installed or another user's folder. */
 const ELSEWHERE = /^(?:%\(|~(?![\\/]))/;
 /** The most read of one file, of git's answer about one, and of files followed; past any counts as away. */
@@ -78,8 +80,9 @@ async function included(file: string, folder?: string): Promise<string[]> {
   for (const entry of stdout.split('\0')) {
     const at = entry.indexOf('\n');
     const [key, value] = [entry.slice(0, at), entry.slice(at + 1)];
-    if (at < 0 || !OPENED.test(key)) continue;
-    if (AWAY.test(value)) throw new Away();
+    if (at < 0 || !(key === REFS || OPENED.test(key))) continue;
+    const opened = key === REFS ? value.replace(/^[^:]*:\/\//, '') : value;
+    if (AWAY.test(opened)) throw new Away();
     // Git lists the folder a repository names here as the project; a junction or `subst` is the same folder.
     if (key === 'core.worktree' && folder && (await real(resolve(dirname(file), value))) !== (await real(folder)))
       throw new Away();

@@ -699,6 +699,23 @@ describe('the facts of a synced project', () => {
     for (const secret of [slackToken, npmToken, sendgridKey]) expect(found).not.toContain(secret);
   });
 
+  it('hold no password that the code gives as a default', async () => {
+    const dir = project();
+    const word = ['blue', 'whales'].join('');
+    const files = {
+      Makefile: `DB_PASSWORD ?= ${word}\n`,
+      'a.go': `package a\n\nfunc a() {\n\tfs.String("db-password", "${word}", "Opens the database")\n}\n`,
+      'a.py': `x = os.environ.get("DB_PASSWORD", "${word}")\np.add_argument("--password", default="${word}")\n`,
+      'a.ts': `export const p = process.env.SMTP_PASSWORD ?? '${word}';\n`,
+      Dockerfile: `FROM alpine\nENV DB_PASSWORD ${word}\nCMD ["run", "--password=${word}"]\n`,
+      'values.yaml': `db_pass: ${word}\nJWT_SECRET: ${word}\n`,
+    };
+    for (const [rel, text] of Object.entries(files)) writeFileSync(join(dir, 'p', rel), text);
+    const found = (await sync(dir)).join('\n');
+    for (const name of ['--db-password', '--password', 'DB_PASSWORD', 'SMTP_PASSWORD']) expect(found).toContain(name);
+    expect(found).not.toContain(word);
+  });
+
   it('are read again when a file the index leaves out appears', async () => {
     const dir = project();
     mkdirSync(join(dir, 'p', 'internal'));

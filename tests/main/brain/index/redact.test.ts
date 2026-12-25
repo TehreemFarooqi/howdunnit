@@ -301,7 +301,9 @@ describe('passwords without quotes and without a digit', () => {
     'token: https://auth.example.com/oauth/token',
     'secretName: billing-database',
     'tokenTTL: thirty-minutes',
-    'password: short',
+    'password: true',
+    'password: none',
+    'password: abc',
     'password:\n  valueFrom: elsewhere',
   ])('keeps %s, which points elsewhere or holds nothing', (line) => {
     expect(redactPatterns(line, true)).toBe(line);
@@ -311,7 +313,7 @@ describe('passwords without quotes and without a digit', () => {
     'password: null # set in the environment',
     'password: ~  # from vault',
     'password: # set in the environment',
-    'password: changed\t# at the first start',
+    'password: false\t# at the first start',
     'password: $DB_PASSWORD # or ${OTHER:-changeme123}',
   ])('keeps %s, whose value ends at the comment', (line) => {
     expect(redactPatterns(line, true)).toBe(line);
@@ -449,6 +451,283 @@ describe('passwords without quotes and without a digit', () => {
       '{password: ${',
       `secret: ${'a/'.repeat(300)}! `,
       'pwd pwd= ',
+    ]) {
+      const text = unit.repeat(Math.ceil(1_000_000 / unit.length));
+      for (const settings of [true, false]) {
+        const started = performance.now();
+        redactPatterns(text, settings);
+        expect(performance.now() - started, `${unit.slice(0, 20)} ${settings}`).toBeLessThan(
+          REGEX_BACKTRACK_CEILING_MS,
+        );
+      }
+    }
+  });
+});
+
+describe('a password bound to its name in the ways languages have', () => {
+  const word = j('blue', 'whales');
+  const short = j('hunt', 'er2');
+  const mark = '[REDACTED:assignment]';
+
+  it.each([
+    'dbPassword := "@"',
+    "'password' => '@',",
+    ':password => "@"',
+    '"client_secret" => "@"',
+    "const p = process.env.DB_PASSWORD ?? '@';",
+    "process.env['JWT_SECRET'] || '@'",
+    '$pass = getenv("DB_PASSWORD") ?: "@";',
+    'os.getenv("API_TOKEN") or "@"',
+    'env::var("DB_PASSWORD").unwrap_or("@".into())',
+    'env::var("DB_PASSWORD").unwrap_or_else(|_| "@".to_string())',
+    'const password: string = "@";',
+    'var dbPassword string = "@"',
+    'let api_key: &str = "@";',
+    'dataSource.setPassword("@");',
+    'os.environ.get("DB_PASSWORD", "@")',
+    "os.getenv('API_TOKEN', '@')",
+    "env('DB_PASSWORD', '@')",
+    'getEnvOrDefault("SMTP_PASS", "@")',
+    'ENV.fetch("DB_PASSWORD", "@")',
+    'ENV.fetch("DB_PASSWORD") { "@" }',
+    'config.GetValue<string>("Db:Password", "@")',
+    'flag.String("db-password", "@", "the password")',
+    'flag.StringVar(&cfg.Password, "password", "@", "the password")',
+    'fs.StringP("password", "p", "@", "the password")',
+    'fs.StringVarP(&o.token, "token", "", "@", "the token")',
+    'p.add_argument("--password", "-p", help="x", default="@")',
+    'p.add_argument(\n    "--db-password",\n    default="@",\n)',
+    '<password>@</password>',
+    '<db.password>@</db.password>',
+    '<add key="DbPassword" value="@" />',
+    '{ "name": "DB_PASSWORD", "value": "@" }',
+    '{\n  name  = "DB_PASSWORD"\n  value = "@"\n}',
+    'ENV DB_PASSWORD @',
+    'ENV DB_PASSWORD=@',
+    'ARG API_TOKEN=@',
+    'DB_PASSWORD ?= @',
+    'DB_PASSWORD := @',
+    'p.add_argument("--password", help="the pw (secret)", default="@")',
+    'fs.String("db-password", `@`, "Opens it")',
+    'process.env.DB_PASSWORD ?? `@`',
+    'process.env.SIGNING_KEY || "@"',
+    'CMD ["run", "--password", "@"]',
+    'config["password"] = "@"',
+    "$config['password'] = '@';",
+    'os.environ["DB_PASSWORD"] = "@"',
+    "define('DB_PASSWORD', '@')",
+    'props.setProperty("password", "@")',
+    'viper.SetDefault("db.password", "@")',
+    'cfg.get("password", "@")',
+    'config("DB_PASSWORD", default="@")',
+    'os.environ.setdefault("DB_PASSWORD", "@")',
+    '.option("--password <pw>", "the password", "@")',
+    'variable "db_password" {\n  type = string\n  default = "@"\n}',
+    'env::var("DB_PASSWORD").unwrap_or(String::from("@"))',
+    'env::var("DB_PASSWORD").unwrap_or_else(|_e| "@")',
+    'X=${DB_PASSWORD:-"@"}',
+    'let password: string | undefined = "@"',
+    'password: str | None = "@"',
+    'password?: string = "@"',
+    'let password: &\'static str = "@";',
+    'char password[] = "@";',
+    'ENV DB_PASSWORD "@"',
+    'ENV A=1 DB_PASSWORD=@',
+    'ENV db_password=@',
+    'db_password ?= @',
+    'override DB_PASSWORD := @',
+    '<clientSecret>@</clientSecret>',
+    '<password type="x">@</password>',
+    '<property name="db.password">@</property>',
+    '<name>db.password</name>\n<value>@</value>',
+    '<password><![CDATA[@]]></password>',
+    '{ "name": "DB_PASSWORD", "type": "text", "value": "@" }',
+  ])('takes the value of %s and nothing else', (form) => {
+    for (const value of [word, short]) expect(redactPatterns(form.replace('@', value))).toBe(form.replace('@', mark));
+  });
+
+  it.each([
+    '- name: DB_PASSWORD\n  value: @',
+    '- name: DB_PASSWORD\n  value: "@"',
+    'password: |\n  @\nnext: 1',
+    'password: >-\n    @\nnext: 1',
+    'password: @',
+    'db_pass: @',
+    'smtp.pass: @',
+    'JWT_SECRET: @',
+    '  API_TOKEN: @',
+    'STRIPE_API_KEY: @',
+    'environment: { JWT_SECRET: @, PORT: 1 }',
+    '{ PORT: 1, "JWT_SECRET": @ }',
+    '- JWT_SECRET=@',
+    '- "JWT_SECRET=@"',
+    '- pass: @',
+    '{ pass: @',
+    'dbPass: @',
+    'SIGNING_KEY: @',
+    'DB_CREDENTIALS: @',
+    'password: |2\n  @',
+    'password: | # note\n  @',
+    'JWT_SECRET: |\n  @',
+    '- { name: DB_PASSWORD, value: "@" }',
+    '- name: DB_PASSWORD\n  # note\n  value: @',
+    '- name: DB_PASSWORD\r\n  value: @\r\nz: 1',
+  ])('takes the value of %s in a file of settings', (form) => {
+    for (const value of [word, short])
+      expect(redactPatterns(form.replace('@', value), true)).toBe(form.replace('@', mark));
+  });
+
+  it.each([
+    'password := os.Getenv("DB_PASSWORD")',
+    'token := parts[1]',
+    "'password' => 'required|string|min:8',",
+    "'password' => 'hashed',",
+    "'password' => env('DB_PASSWORD'),",
+    'token => "value"',
+    'const token = req.token ?? null',
+    "fields = ['password', 'username']",
+    'assertEquals("password", "username")',
+    'type === "password" || "text"',
+    'flag.String("password", "", "The password of the database")',
+    'fs.StringP("password", "p", "", "The password of the database")',
+    'flag.Bool("no-password", false, "Ask for none")',
+    'p.add_argument("--password", help="The password of the database")',
+    'os.environ.get("DB_PASSWORD", "")',
+    '<password>${db.password}</password>',
+    '<Password>{value}</Password>',
+    '<passwordPolicy>strict-rules</passwordPolicy>',
+    'const password: string = user.password',
+    'password := "${DB_PASSWORD}"',
+    'PW=${DB_PASSWORD:-$OTHER}',
+    'bypass := "always"',
+    'if password == "" || token == "" {',
+    'ENV PATH /usr/local/bin',
+    "SELECT token FROM sessions WHERE state = 'active'",
+    "UPDATE token SET state = 'revoked'",
+    "DELETE FROM token WHERE kind = 'refresh'",
+    '<token type="bearer">',
+    '<credentials username="admin">',
+    '<input type=password class="form-control">',
+    'if token and mode = "strict"',
+    'flag.String("tls-secret", "ingress-cert", "x")',
+    '{ name: "imagePullSecret", value: "regcred" }',
+    '${DB_PASSWORD:-/run/secrets/db}',
+    'dbPassword := "/run/secrets/db"',
+    'env("API_TOKEN", "/var/run/secrets/token")',
+    'ARG TOKEN=$OTHER',
+    'KEY ?= $(shell cat x)',
+    'DB_PASSWORD ?= $(shell cat x)',
+    'SORT_KEY := createdAt',
+    'ARG CACHE_KEY=v1-deps',
+    'ENV PRIMARY_KEY=user_id',
+    'currentToken ?? "none"',
+    '${TOKEN:-null}',
+    'resetPassword("user@example.com")',
+    'password := readPassword()',
+    '<token>${api.token}</token>',
+  ])('keeps %s', (line) => {
+    expect(redactPatterns(line)).toBe(line);
+  });
+
+  it.each([
+    '- name: DB_PASSWORD\n  valueFrom:\n    secretKeyRef:\n      name: billing-database',
+    '- name: DB_PASSWORD\n  value: $(OTHER)',
+    '- name: DB_PASSWORD\n- name: OTHER\n  value: visible',
+    'secrets:\n  - name: db-password\n    file: ./db',
+    'GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}',
+    'CACHE_KEY: build-linux',
+    'bypass: always',
+    'compass: north-east',
+    '  echo "PASS: the label was left out"',
+    'SECRET_NAME: billing-database',
+    '- name: "Api-Token"\n  value: "${env:INGEST_API_TOKEN}"',
+    '- name: image-pull-secret\n  value: billing-database',
+    '- name: existingSecret\n  value: billing-database',
+    'TLS_SECRET: ingress-cert',
+    'IMAGE_PULL_SECRET: regcred',
+    'proxy_pass: http://backend:3000',
+    'fastcgi_pass: 127.0.0.1:9000',
+    'on_pass: continue',
+    'MAX_TOKEN: 4096',
+    'password: enabled',
+    'API_TOKEN: The token of the API',
+    'JWT_SECRET: op://vault/item/field',
+    'API_TOKEN: vault://team/deploy',
+  ])('keeps %s in a file of settings', (line) => {
+    expect(redactPatterns(line, true)).toBe(line);
+  });
+
+  it.each([
+    ['web1 ansible_ssh_pass=abcd ansible_become_password="@"', true],
+    ['{ user: a, db_pass: abcd, password: "@" }', true],
+    ['smtp.pass = abcd ; password = "@"', true],
+    ['JWT_SECRET: abcd # old token: "@"', true],
+    ['- name: password\n  value: abcdefgh password="@"', true],
+    ['password: required  # staging uses @', true],
+    ['PW=${DB_PASSWORD:-@}', false],
+    ['PW=${DB_PASSWORD=correct horse @}', true],
+    ['PW=${DB_PASSWORD:-correct horse @}', false],
+    ['password: |\n  first line\n\n  @\nnext: 1', true],
+    ['password := "abcd\'@"', false],
+    ['password := "it\'s@"', false],
+    ['password := "a\\"@"', false],
+    ["env('DB_PASSWORD', 'abcd\"@')", false],
+    ['password: "abcd\'@"', true],
+    ["JWT_SECRET: abcd'@", true],
+    ['password := "$@"', false],
+    ['password := "string|@"', false],
+    ['a_password := "abcd"; b_password := "@"', false],
+  ] as const)('leaves nothing of the password in %s', (form, settings) => {
+    const out = redactPatterns(form.replace('@', word), settings);
+    expect(out).not.toContain(word);
+    expect(out.split('\n')).toHaveLength(form.split('\n').length);
+  });
+
+  it.each(['password := "', 'password = "', 'db_pass: ', 'JWT_SECRET: '])(
+    'takes a line of many millions of characters behind %s',
+    (label) => {
+      const out = redactPatterns(label + 'a'.repeat(12_000_000), true);
+      expect(out.length).toBeLessThan(100);
+    },
+  );
+
+  it('keeps the number of lines', () => {
+    const text = 'a: 1\n- name: DB_PASSWORD\n  value: @\npassword: |\n  @\nz: 1'.replaceAll('@', word);
+    expect(redactPatterns(text, true).split('\n')).toHaveLength(text.split('\n').length);
+  });
+
+  it('stays fast on a million characters made to be slow', () => {
+    for (const unit of [
+      'env(',
+      'env("password',
+      'password ',
+      'password: a',
+      'password)',
+      'password")  ',
+      '"--password" ',
+      '.String(a',
+      '.StringP("password", "',
+      'name: password ',
+      '"name": "password",   ',
+      'name="a',
+      '<password',
+      '<password> ',
+      'setPassword( ',
+      '${password:',
+      'password: |\n ',
+      'password: |\n  a\n  \n',
+      `password: |\n  a${'\n  '.repeat(300)}`,
+      '<name>password</name> ',
+      'ENV password=',
+      '"--password", "a" ',
+      '"--password" (',
+      'variable "password" { ',
+      'password a|a ',
+      "password=a'a",
+      'JWT_SECRET: a',
+      'password[',
+      'setset',
+      `env("password",${' '.repeat(200)}`,
     ]) {
       const text = unit.repeat(Math.ceil(1_000_000 / unit.length));
       for (const settings of [true, false]) {

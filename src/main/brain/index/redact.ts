@@ -49,10 +49,12 @@ interface LabelRule {
   name: string;
   /** Global; starts at the credential word (the name before it is kept as it is), bounded after it. */
   label: RegExp;
-  /** Sticky and bounded: the part of the value that is tested. */
-  value: RegExp;
+  /** Sticky and bounded: the part of the value that is tested. Without it the label ends in a quote and the value runs to its like. */
+  value?: RegExp;
   /** Sticky: how far the redaction of an accepted value runs. */
-  rest: RegExp;
+  rest?: RegExp;
+  /** The value is a block of YAML: it runs on through the lines indented as its first one is. */
+  block?: boolean;
   test: (value: string, label: string) => boolean;
   /** For texts that are a file of settings, or for all others; both when absent. */
   in?: 'settings' | 'other';
@@ -79,8 +81,13 @@ const DEFAULTS = [
   /(?::[-=]|default )["']/,
 ];
 
+/** What is written for no value, or for one that is given elsewhere. */
+const NO_VALUE = /^(?:null|none|true|false|string|enabled|prompt|empty)$/i;
+/** A place where a secret is kept, not the secret. */
+const PLACE = /^(?:(?:\.{0,2}|~)\/[\w.-]+\/|[A-Za-z]:\\|(?:op|vault|file|https?):\/\/|arn:aws|projects\/[\w-]+\/)/;
+
 /** `label` ends with the sign, `value` begins behind it. */
-function isSetting(value: string, label: string): boolean {
+function isSetting(value: string, label: string, least = 8): boolean {
   // The name stands inside `${NAME:?...}` or `${NAME:-$OTHER}`.
   if (label.endsWith(':') && /^(?:\?|[-=][$}])/.test(value)) return false;
   // A `#` behind a blank begins a comment; what is hidden stays the whole.
@@ -88,7 +95,7 @@ function isSetting(value: string, label: string): boolean {
     .split(/[ \t]#/, 1)[0]
     .slice(1)
     .trimEnd();
-  return v.length >= 8 && (!POINTS.test(v) || DEFAULTS.some((form) => form.test(v)));
+  return v.length >= least && (!POINTS.test(v) || DEFAULTS.some((form) => form.test(v)));
 }
 
 /** The redaction marker, `[REDACTED:<rule id>]`. Rule ids may hold digits (secretlint has `1password`). The one definition: other code that must recognise a marker imports it. A path that already holds a marker is treated as a credential path by `pathVerdicts`. */
@@ -221,28 +228,246 @@ const LABELLED: LabelRule[] = [
   },
 ];
 
+/** How the name of a credential ends. The name of a Kubernetes secret ("imagePullSecret", "tls-secret") is none. */
+const CREDENTIAL = String.raw`(?:passw(?:or)?d|pwd|passphrase|(?<!by|com|tres|sur)pass|(?<!(?:pull|tls|existing|cert)[_-]?)secret|(?:api|access|private|secret|signing|encryption|session|master|auth)[_-]?key|token|credentials?)`;
+/** The same in upper case, without the words for a password. */
+const UPPER =
+  '(?:(?<!(?:PULL|TLS|EXISTING|CERT)_?)SECRET|TOKEN|(?:API|ACCESS|PRIVATE|SECRET|SIGNING|ENCRYPTION|SESSION|MASTER|AUTH)_?KEY|CREDENTIALS?)';
+/** A label put together: "§" is a credential's name, "~" a run of blanks (bounded, so that a long one is not walked again and again), "Q" a quote. */
+const label = (source: string, flags = 'gi'): RegExp =>
+  new RegExp(
+    source
+      .replaceAll('§', CREDENTIAL)
+      .replaceAll('~', String.raw`\s{0,80}`)
+      .replaceAll('Q', '["\'`]'),
+    flags,
+  );
+
+/** A quoted value that has nothing of its own: a reference, a template or a placeholder. */
+const REFERS = /^(?:\$\{(?:env:)?[\w.]+\}|\$\([^)]*\)|\$[A-Z_][A-Z0-9_]*|\{\{.*\}\}|<[\w -]+>|%\w*\([^)]*\)[%s]?)$/;
+/** What a list of rules or casts says about a password field. */
+const FIELD_RULE =
+  /^(?:(?:required|nullable|sometimes|confirmed|string|hashed|encrypted|bail|min|max)(?::[\w,.]+)?(?:\||$))+$/;
+const isWritten = (v: string): boolean => !REFERS.test(v) && !FIELD_RULE.test(v) && !NO_VALUE.test(v) && !PLACE.test(v);
+/** One unbroken word: a value with blanks behind the name of a token or a key is a sentence about it. */
+const isWord = (v: string): boolean => isWritten(v) && !/\s/.test(v);
+
+/** A setting's value from four characters on. */
+const isShortSetting = (v: string, label: string): boolean =>
+  isSetting(v, label, 4) && !NO_VALUE.test(v.split(/[ \t]#/, 1)[0].trimEnd());
+
+const quotedAfter = (source: string, test = isWritten): LabelRule => ({
+  name: 'assignment',
+  label: label(source),
+  test,
+});
+
+/** A quoted value and the ways languages bind one to a name, besides `name: "value"` and `name = "value"`. */
+const BOUND: LabelRule[] = [
+  // The plain signs once more: a value that holds the other quote sign is taken whole.
+  quotedAfter(String.raw`§Q?~[:=]~Q`),
+  // Go's `:=`; `=>` behind a quoted name or a Ruby symbol (behind a bare one it begins a function).
+  quotedAfter(String.raw`§~:=~Q`),
+  quotedAfter(String.raw`(?:§Q|:\w{0,64}?§)~=>~Q`),
+  quotedAfter(String.raw`§Q~\]~=~Q`),
+  // A declared type between the name and the sign.
+  quotedAfter(String.raw`§[?!]?~:~[&?*\w.<>[\]']{1,40}(?:(?:[ \t]{1,8}\|?[ \t]{0,8}|\|)[&?*\w.<>[\]']{1,40}){0,3}~=~Q`),
+  // Without a colon the type is one word and the sign stands free: anything looser is SQL (`token WHERE state = 'x'`) or markup.
+  quotedAfter(String.raw`§[ \t]{1,8}[&?*\w.<>[\]]{1,40}[ \t]{1,8}=~Q`),
+  quotedAfter(String.raw`§~\[\w{0,10}\]~=~Q`),
+  // What is used when the setting is missing.
+  quotedAfter(String.raw`§(?:Q~[\])]|\)|\])?~(?:\?\?=?|\|\|=?)~Q`),
+  quotedAfter(String.raw`§Q~[\])]~(?:\?:|or\b|\{)~Q`),
+  quotedAfter(String.raw`§Q~\)~\.unwrap_or(?:_else)?\(~(?:\|\w{0,20}\|~)?(?:String::from\(~)?Q`),
+  quotedAfter(String.raw`\$\{\w{0,64}?§:?[-=]Q`),
+  quotedAfter(
+    String.raw`(?:env\w{0,30}|environ\.get|ENV\.fetch|setdefault|[gs]etProperty|getOrDefault|GetValue(?:<\w{1,40}\??>)?|\b(?:get|config|define))\(~Q[\w.:-]{0,64}?§Q~,~(?:default~=~)?Q`,
+  ),
+  quotedAfter(String.raw`variable~Q[\w-]{0,64}?§Q~\{[^{}]{0,400}?\bdefault~=~Q`),
+  // Flags and options of a command line. The forms whose names end in P take a one-letter name first.
+  quotedAfter(String.raw`\.String(?:Var)?\(~(?:&?[\w.]{1,80}~,~)?Q[\w.-]{0,64}?§Q~,~Q`),
+  quotedAfter(String.raw`\.String(?:Var)?P\(~(?:&?[\w.]{1,80}~,~)?Q[\w.-]{0,64}?§Q~,~Q\w?Q~,~Q`),
+  quotedAfter(String.raw`Q--[\w-]{0,64}?§Q(?:[^()]|\([^()\r\n]{0,200}\)){0,300}?\bdefault~=~Q`),
+  quotedAfter(String.raw`Q--[\w-]{0,64}?§[ =][^"'\r\n]{0,40}Q~,~Q[^"'\r\n]{0,200}Q~,~Q`),
+  quotedAfter(String.raw`Q--[\w-]{0,64}?§Q~,~Q`, (v) => !v.startsWith('-') && isWord(v)),
+  quotedAfter(String.raw`(?<![a-z])(?:set|with)_?\w{0,30}?§\(~Q`),
+  // A name and its value side by side: a container's environment, a .NET setting.
+  quotedAfter(
+    String.raw`\b(?:name|key)Q?~[:=]~Q[\w.:-]{0,64}?§Q~,?(?:~Q\w{1,20}Q~:~(?:Q[^"'\r\n]{0,80}Q|\w{1,40})~,){0,2}~Q?valueQ?~[:=]~Q`,
+  ),
+];
+
+const XML_VALUE = { value: /[^<>{}\r\n]{4,4096}(?=\]\]>|\s{0,80}<\/)/y, rest: /(?:)/y, test: isWritten };
+/** Values that end at a sign of their own. */
+const ENDED: LabelRule[] = [
+  {
+    name: 'assignment',
+    label: label(String.raw`<[\w.:-]{0,64}?§(?:[ \t][^<>]{0,100})?>~(?:<!\[CDATA\[)?`),
+    ...XML_VALUE,
+  },
+  {
+    name: 'assignment',
+    label: label(
+      String.raw`<property~[^<>]{0,100}?name~=~Q[\w.:-]{0,64}?§Q[^<>]{0,100}>~|<name>~[\w.:-]{0,64}?§~</name>~<value>~`,
+    ),
+    ...XML_VALUE,
+  },
+  {
+    // The default of a shell variable.
+    name: 'assignment',
+    label: label(String.raw`\$\{\w{0,64}?§:?[-=]`),
+    value: /(?!\$)[^}"'\r\n]{4,512}/y,
+    rest: /[^}"'\r\n]*/y,
+    test: isWritten,
+  },
+];
+
+/** The value of a setting as far as it can go: to a quote, though not to an apostrophe inside a word. */
+const TO_QUOTE = /[^"'\r\n]*(?:(?<=\w)'(?=\w)[^"'\r\n]*)*/y;
+
+/** Files of settings, where a value without quotes is taken to the end of its line. */
+const SETTINGS: LabelRule[] = (
+  [
+    {
+      // A block of YAML: the text stands on the lines below.
+      name: 'assignment',
+      label: label(
+        String.raw`(?:passw(?:or)?d|pwd|passphrase|(?<!by|com|tres|sur)pass|(?-i:${UPPER}))["']?[ \t]*:[ \t]*[|>][-+\d]{0,2}[ \t]*(?:#[^\r\n]{0,200})?\r?\n[ \t]+`,
+      ),
+      value: /[^\r\n]{4,512}/y,
+      block: true,
+      test: (v) => isShortSetting(v, ' '),
+    },
+    {
+      // A name and its value in YAML, where the quotes may be missing.
+      name: 'assignment',
+      label: label(
+        String.raw`\b(?:name|key):[ \t]*["']?[\w.-]{0,64}?§["']?(?:,|[ \t]*\r?\n(?:[ \t]*(?:#[^\r\n]{0,200})?\r?\n){0,3})[ \t]*value:[ \t]*["']?`,
+      ),
+      value: /[^"'\r\n]{4,512}/y,
+      rest: TO_QUOTE,
+      test: (v) => isShortSetting(v, ' ') && !PLACE.test(v),
+    },
+    {
+      // The value after a name that ends in a password word, whatever it looks like. `pass` counts where a setting's name can end so:
+      // `echo "PASS: ..."` is a message and `proxy_pass` an address.
+      name: 'assignment',
+      label: label(
+        String.raw`(?:passw(?:or)?d|pwd|passphrase|(?<=[._-]|^[ \t]{0,80}(?:-[ \t]{1,8})?["']?|[{,][ \t]{0,8}["']?)(?<!(?:proxy|fastcgi|uwsgi|scgi|grpc|memcached|(?<![a-z])(?:on|first|last))_)pass|(?-i:(?<=[a-z])Pass))["']?[ \t]*[:=][ \t]*`,
+        'gim',
+      ),
+      // Up to the first quote, and past it where a default is itself quoted.
+      value: /(?:[^"'\r\n]|(?<=\w)'(?=\w)){0,160}(?:(?<=:[-=]|default )(["'])(?!\1)[^\r\n]{0,160})?/y,
+      rest: TO_QUOTE,
+      test: isShortSetting,
+    },
+    {
+      // Between braces, where the value ends at the comma: the credentials of the rule below.
+      name: 'assignment',
+      label: new RegExp(String.raw`(?<=[{,][ \t]{0,8}["']?)[A-Z0-9_]{0,64}${UPPER}["']?[ \t]*:[ \t]+`, 'g'),
+      value: /[^\s,{}"']{4,512}(?=[ \t]*[,}])/y,
+      test: (v, name) => isShortSetting(v, name) && isWord(v) && !(/TOKEN/.test(name) && /^\d+$/.test(v)),
+    },
+    {
+      // The other credentials only under an upper-case name, one of an environment: in lower case the value may name a Kubernetes secret.
+      name: 'assignment',
+      label: new RegExp(
+        String.raw`(?<=^[ \t]{0,80}(?:-[ \t]{1,8})?["']?|[{,][ \t]{0,8}["']?)[A-Z0-9_]{0,64}${UPPER}["']?(?:[ \t]*:[ \t]+|=)`,
+        'gm',
+      ),
+      value: /(?:[^"'\r\n]|(?<=\w)'(?=\w)){4,512}/y,
+      rest: TO_QUOTE,
+      test: (v, name) => {
+        const word = v.split(/[ \t]#/, 1)[0].replace(/[ \t}\]]+$/, '');
+        return isShortSetting(v, name) && isWord(word) && !(/TOKEN/.test(name) && /^\d+$/.test(word));
+      },
+    },
+  ] satisfies LabelRule[]
+).map((rule) => ({ ...rule, in: 'settings' }));
+
+/** Lines of a Dockerfile and of a Makefile. */
+const BUILD_FILES: LabelRule[] = [
+  {
+    name: 'assignment',
+    label: label(String.raw`(?<!\w)\w{0,64}?§=(?<=^[ \t]{0,80}(?:ENV|ARG)[ \t][^\r\n]{0,300})`, 'gim'),
+    value: /(?!\$)[^\s"']{4,512}/y,
+    rest: /[^\s"']*/y,
+    test: isWritten,
+  },
+  {
+    name: 'assignment',
+    label: label(String.raw`^[ \t]*ENV[ \t]+\w{0,64}?§[ \t]+["']?`, 'gim'),
+    value: /(?!\$)[^\s"']{4,512}(?=["']?[ \t]*\r?$)/my,
+    rest: /[^\s"']*/y,
+    test: isWritten,
+  },
+  {
+    // `:=` behind a name in lower case is Go's, and what follows it an expression.
+    name: 'assignment',
+    label: label(
+      String.raw`^[ \t]*(?:(?:override|export)[ \t]+)?(?:\w{0,64}?§[ \t]*\?=|(?-i:[A-Z0-9_]{0,64}(?:PASSWORD|PASSWD|PASS|PWD|${UPPER}))[ \t]*[:+]=)[ \t]*`,
+      'gim',
+    ),
+    value: /[^\s"'$()][^"'\r\n()]{3,512}(?!\()/y,
+    rest: /[^"'\r\n]*/y,
+    test: isWritten,
+  },
+];
+
+/**
+ * Read after the rules above and on their result, so that they only take more away and what those hide stays hidden. In this order:
+ * the rules that know where a value ends come first, so that one that takes the rest of a line hides no name another needs.
+ */
+const FURTHER: LabelRule[] = [...BOUND, ...ENDED, ...SETTINGS, ...BUILD_FILES];
+
+const newlines = (s: string): string => '\n'.repeat(s.split('\n').length - 1);
+
+/** What stands between a quote and the next one like it that is not escaped, four characters or more. */
+const CLOSED_BY: Record<string, RegExp> = {
+  '"': /(?=(?:[^"\\\r\n]|\\.){4})[^"\\\r\n]*(?:\\.[^"\\\r\n]*)*/y,
+  "'": /(?=(?:[^'\\\r\n]|\\.){4})[^'\\\r\n]*(?:\\.[^'\\\r\n]*)*/y,
+  '`': /(?=(?:[^`\\\r\n]|\\.){4})[^`\\\r\n]*(?:\\.[^`\\\r\n]*)*/y,
+};
+
+/** Where the block of YAML ends whose first line's text begins at `start`: behind the last line that is indented as far. */
+function blockEnd(text: string, start: number): number {
+  const indent = start - (text.lastIndexOf('\n', start - 1) + 1);
+  const lineEnd = (from: number): number => {
+    const at = text.indexOf('\n', from);
+    return at < 0 ? text.length : at;
+  };
+  let end = lineEnd(start);
+  for (let at = end + 1; at < text.length; at = lineEnd(at) + 1) {
+    const line = text.slice(at, lineEnd(at));
+    if (line.trim() === '') continue;
+    if (line.length - line.trimStart().length < indent) break;
+    end = at + line.length;
+  }
+  return text[end - 1] === '\r' ? end - 1 : end;
+}
+
 function redactLabelled(text: string, r: LabelRule): string {
   let out = '';
   let last = 0;
   r.label.lastIndex = 0;
   for (let m = r.label.exec(text); m; m = r.label.exec(text)) {
     const start = m.index + m[0].length;
-    r.value.lastIndex = start;
-    const v = r.value.exec(text)?.[0];
+    const value = r.value ?? CLOSED_BY[text[start - 1]];
+    value.lastIndex = start;
+    const v = value.exec(text)?.[0];
     // Nothing consumed on a miss: a later label inside this value is still tried. A value that is exactly one
     // marker was redacted by an earlier rule; anything after a marker is still checked.
     if (!v || WHOLE_MARK.test(v) || !r.test(v, m[0])) continue;
-    r.rest.lastIndex = start;
-    r.rest.exec(text);
-    const end = Math.max(start + v.length, r.rest.lastIndex);
-    out += `${text.slice(last, start)}[REDACTED:${r.name}]`;
+    const rest = r.rest ?? value;
+    rest.lastIndex = start;
+    rest.exec(text);
+    const end = r.block ? blockEnd(text, start) : Math.max(start + v.length, rest.lastIndex);
+    out += `${text.slice(last, start)}[REDACTED:${r.name}]${newlines(text.slice(start, end))}`;
     last = end;
     r.label.lastIndex = last;
   }
   return out + text.slice(last);
 }
-
-const newlines = (s: string): string => '\n'.repeat(s.split('\n').length - 1);
 
 /**
  * Our own patterns. A redacted span keeps its line breaks, so line numbers in a file stay right. `settings` says that the
@@ -259,7 +484,7 @@ export function redactPatterns(text: string, settings = false): string {
     });
   }
   const kind = settings ? 'settings' : 'other';
-  for (const r of LABELLED) if (!r.in || r.in === kind) s = redactLabelled(s, r);
+  for (const r of [...LABELLED, ...FURTHER]) if (!r.in || r.in === kind) s = redactLabelled(s, r);
   return s;
 }
 

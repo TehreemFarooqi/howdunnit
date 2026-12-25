@@ -1,6 +1,6 @@
 import type * as ChildProcess from 'node:child_process';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { gitCommits, gitWorktrees, runGit } from '../../../../src/main/brain/index/git';
@@ -102,6 +102,13 @@ onWindows('a repository that names another computer', { timeout: REAL_GIT_LIMIT 
       },
     ],
     ['commondir', () => holding({ '.git/commondir': `${AWAY}/common\n` })],
+    [
+      'the place of the refs',
+      () =>
+        holding({
+          '.git/config': `[core]\n\trepositoryformatversion = 1\n[extensions]\n\trefStorage = files://${AWAY}/refs\n`,
+        }),
+    ],
     ['alternates', () => holding({ '.git/objects/info/alternates': `# a comment\n${AWAY}/objects\n` })],
     [
       'alternates written as numbers',
@@ -295,6 +302,26 @@ describe('a repository that stays on this computer', { timeout: REAL_GIT_LIMIT }
             `[lfs]\n\turl = ${AWAY}/lfs\n`,
           ].join('\n'),
         }),
+    ],
+    [
+      'one that keeps its refs in another form',
+      () => {
+        const dir = tempDir('git-reach-');
+        git(dir, 'init', '-q', '--ref-format=reftable');
+        git(dir, 'commit', '-q', '--allow-empty', '-m', 'one');
+        return dir;
+      },
+    ],
+    [
+      'one whose refs lie in another folder of this computer',
+      () => {
+        const dir = repository();
+        const refs = join(tempDir('git-reach-'), 'refs');
+        cpSync(join(dir, '.git'), refs, { recursive: true });
+        git(dir, 'config', 'core.repositoryFormatVersion', '1');
+        git(dir, 'config', 'extensions.refStorage', `files://${refs.replaceAll('\\', '/')}`);
+        return dir;
+      },
     ],
     ['a worktree of a submodule', submoduleWorktree],
     ['one reached by a junction', junctioned],
