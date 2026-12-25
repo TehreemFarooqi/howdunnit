@@ -3,6 +3,7 @@ import { updateLineHistory } from '../../../../../src/main/brain/index/line-hist
 import { textHash, type Store } from '../../../../../src/main/brain/index/store';
 import { NoteTree } from '../../../../../src/main/brain/understand/tree';
 import { buildNotes } from '../../../../../src/main/services/notes/build/orchestrator';
+import { errorText } from '../../../../../src/main/services/notes/build/messages';
 import { CHAPTERS } from '../../../../../src/main/services/notes/build/stage-guide';
 import { systemPagePending } from '../../../../../src/main/services/notes/build/stored-notes';
 import type { BuildProgress, NotesBuildDeps } from '../../../../../src/main/services/notes/build/types';
@@ -154,15 +155,24 @@ describe('a whole preparation', () => {
     },
   );
 
-  it('leaves out the files nothing readable came back about, is final without them, and does not ask again', async () => {
+  it('leaves out a file nothing readable came back about, is final without it, and does not ask again', async () => {
     const store = made();
-    const first = await prepare(store, { reply: (c) => (c.kind === 'files' ? 'no rows | here' : undefined) });
+    const first = await prepare(store, { reply: (c) => (c.files.includes(PRODUCT[0]) ? 'no rows | here' : undefined) });
     expect(first.out.reason).toBe('finished');
-    expect(store.entries.leftOutCount()).toBe(PRODUCT.length);
+    expect(store.entries.leftOutCount()).toBe(1);
     expect(systemPagePending(store)).toBe(false);
     const next = await prepare(store);
     expect(next.agent.calls).toEqual([]);
     expect(next.out.reason).toBe('nothing-to-do');
+  });
+
+  it('stops, leaving no file out, when nothing readable comes back about any of them', async () => {
+    const store = made();
+    const first = await prepare(store, { reply: (c) => (c.kind === 'files' ? 'no rows | here' : undefined) });
+    expect(first.out.reason).toBe('error');
+    expect(first.out.message).toContain(errorText('unreadable', 'anthropic', 'm').replace(/\.$/, ''));
+    expect(store.entries.leftOutCount()).toBe(0);
+    expect(errorText('unreadable', 'howdunnit', 'm')).not.toContain('Settings');
   });
 
   it('says that part of the settings page is missing when chapters never came, and asks for those alone', async () => {

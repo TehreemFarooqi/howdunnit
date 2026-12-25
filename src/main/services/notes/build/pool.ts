@@ -24,6 +24,11 @@ export interface PoolOptions<J extends PoolJob> {
   ended(job: J, result: 'written' | 'failed'): void;
   /** Called after every run, however it ended. */
   settled?(): void;
+  /**
+   * Asked before anything starts: while it says so, nothing new does, and the runs under way are left to end. The pool
+   * ends if it still says so then.
+   */
+  closed?(): boolean;
 }
 
 /**
@@ -77,13 +82,13 @@ export async function runPool<J extends PoolJob>(
   };
   for (;;) {
     if (running.size === 0) draining = false;
-    if (!stop && !draining && pending.length > 0 && trouble.waitMs() > 0) {
+    if (!stop && !draining && pending.length > 0 && trouble.waitMs() > 0 && !o.closed?.()) {
       await Promise.race([bc.clock.sleep(trouble.waitMs(), bc.signal), ...running]);
       const stopped = bc.checkStop();
       if (stopped) haltWith(stopped);
       continue;
     }
-    while (!stop && !draining && pending.length > 0 && running.size < (cold ? 1 : o.concurrency.now)) {
+    while (!stop && !draining && !o.closed?.() && pending.length > 0 && running.size < (cold ? 1 : o.concurrency.now)) {
       const job = pending.shift()!;
       const p: Promise<void> = job
         .run()

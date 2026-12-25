@@ -51,6 +51,7 @@ export const ERROR_TEXT: Record<string, string> = {
   'request refused':
     'The AI provider did not accept the request. Look for a notice in your account with the provider, then press Continue preparing.',
   declined: 'The AI provider declined to write this under its safety rules. Continue preparing tries again.',
+  unreadable: 'The model’s replies could not be used. Choose another model in Settings, then press Continue preparing.',
   'rate limit': `The AI provider kept rate limiting for ${TEMPORARY_GIVE_UP_TEXT}. Continue preparing to carry on when it allows more.`,
   overloaded: `The AI provider stayed busy for ${TEMPORARY_GIVE_UP_TEXT}. Continue preparing to carry on.`,
   network: 'The AI provider could not be reached. Check the connection, then press Continue preparing.',
@@ -64,6 +65,7 @@ export const ERROR_TEXT: Record<string, string> = {
 
 /** The Howdunnit account has no key, model or billing to check, so these say what happened in its own words. */
 const ACCOUNT_ERROR_TEXT: Record<string, string> = {
+  unreadable: 'The model’s replies could not be used. Continue preparing tries again.',
   'too large': 'This project holds more text than Howdunnit can take in one request.',
   'request refused': `${ACCOUNT_SENTENCES.request_not_allowed} Continue preparing to try again.`,
 };

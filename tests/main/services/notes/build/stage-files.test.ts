@@ -800,7 +800,7 @@ describe('a batch the provider will not take', () => {
     expect(calls).toEqual([['a.py']]);
   });
 
-  it('ends the stage at the third file in a row refused with no reason, and leaves none out', async () => {
+  it('ends the stage when every file is refused with no reason, and leaves none out', async () => {
     const p = await project({ 'a.py': 'a = 1\n', 'b.py': 'b = 2\n', 'c.py': 'c = 3\n', 'd.py': 'd = 4\n' });
     const out = await read(p.dbPath, { run: async () => BAD[2][1]() });
     expect(out).toMatchObject({ stop: 'error', category: 'request refused', unread: 4, leftOut: 0 });
@@ -815,6 +815,85 @@ describe('a batch the provider will not take', () => {
     expect(n).toBeGreaterThan(1);
     expect(out).toMatchObject({ stop: null, unread: 0, leftOut: 1 });
     expect(out.entries.length).toBe(n - 1);
+  });
+
+  const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const small = (n: number) =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [`f${String(i).padStart(2, '0')}.py`, `v${i} = ${i}\n`]));
+
+  it('leaves out files refused sooner than the others are answered, and cuts off no call', async () => {
+    const p = await project(small(24));
+    const bad = ['f01.py', 'f03.py', 'f06.py'];
+    const signals: AbortSignal[] = [];
+    const out = await read(p.dbPath, {
+      run: async (o) => {
+        signals.push(o.signal!);
+        if (filesIn(o).some((f) => bad.includes(f))) {
+          await later(1);
+          return BAD[2][1]();
+        }
+        await later(30);
+        expect(o.signal!.aborted).toBe(false);
+        return answer(o);
+      },
+    });
+    expect(out).toMatchObject({ stop: null, unread: 0, leftOut: 3 });
+    expect(out.hashes).toHaveLength(24);
+    expect(out.entries).toHaveLength(21);
+  });
+
+  it('counts a file of many batches once, however often it is refused', async () => {
+    const p = await project({
+      'a.py': 'x = 1\n',
+      'big.py': big('a') + big('b') + big('c') + big('d'),
+      'c.py': 'y = 1\n',
+    });
+    const out = await read(p.dbPath, {
+      run: async (o) => {
+        if (filesIn(o).includes('big.py')) {
+          await later(1);
+          return BAD[2][1]();
+        }
+        await later(30);
+        return answer(o);
+      },
+    });
+    expect(out).toMatchObject({ stop: null, unread: 0, leftOut: 1 });
+  });
+
+  it.each(BAD.slice(1))('ends the stage when no reply can be used: %s', async (name, bad) => {
+    const p = await project(small(24));
+    let single = 0;
+    const out = await read(p.dbPath, {
+      run: async (o) => {
+        if (filesIn(o).length === 1) single++;
+        await later(1);
+        return bad();
+      },
+    });
+    const category = {
+      'too large': 'too large',
+      'refused with no reason': 'request refused',
+      unreadable: 'unreadable',
+    };
+    expect(out).toMatchObject({
+      stop: 'error',
+      category: category[name as keyof typeof category],
+      leftOut: 0,
+      unread: 24,
+    });
+    // Nothing new is started once three files have failed alone: far from every file is asked.
+    expect(single).toBeLessThan(24);
+  });
+
+  it('leaves out every declined file, though nothing else was answered', async () => {
+    const p = await project(small(6));
+    const out = await read(p.dbPath, {
+      run: async () => {
+        throw new AnswerRefusedError('declined');
+      },
+    });
+    expect(out).toMatchObject({ stop: null, unread: 0, leftOut: 6 });
   });
 
   it('stops at once on a failure that is not about the batch', async () => {
