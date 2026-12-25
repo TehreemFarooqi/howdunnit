@@ -63,7 +63,7 @@ export const REPLY_CHARS = 200_000;
 const ASKS = 2;
 /** A new paragraph, and what a part is given of new ones. */
 const PARAGRAPH_CHARS = 4_000;
-/** The most new files one run shows the writer; the others are offered again. */
+/** The most new files the writer is shown at a time; a run goes on until it was shown every one. */
 const NEW_FILES = 40;
 /** The most parts that left are told to the writer. */
 const GONE_PARTS = 40;
@@ -475,7 +475,7 @@ function unseen(ctx: BuildContext, pages: readonly Page[]): string[] {
   const open: string[] = [];
   for (const rel of found) (spoken.has(rel) || store.pieces.ofFile(rel).length === 0 ? said : open).push(rel);
   seeImportant(store, said);
-  return open.slice(0, NEW_FILES);
+  return open;
 }
 
 /** What there is to ask for, of the parts in `wanted`: the opening first, with the new files, then the parts. */
@@ -1104,8 +1104,15 @@ export interface RefreshOptions {
   stored?(noteId: string): void;
 }
 
+/** Whether nothing of these files is left to ask. */
+function allSeen(store: Store, rels: readonly string[]): boolean {
+  const seen = new Set(JSON.parse(store.meta.get('map-seen') ?? '[]') as string[]);
+  return rels.every((rel) => seen.has(rel));
+}
+
 /**
- * Writes the paragraphs that rest on changed files again, in as few calls as hold them. A call that is declined, or stays
+ * Writes the paragraphs that rest on changed files again, in as few calls as hold them. The new files are shown in rounds:
+ * the paragraphs go with the first, and the next round starts once the writer is done with every file of the last. A call that is declined, or stays
  * refused with no reason, is no stop: what a call about several pages asked is asked page by page. A page declined alone
  * goes on record; one refused alone stays out of date, and `refused` takes it.
  */
@@ -1118,12 +1125,25 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
   /** The notes of the calls that were declined or refused, '' for the new files: each is asked about in a call of its own. */
   const alone = new Set<string>();
   const isAlone = (u: Unit): boolean => alone.has(u.noteId ?? '');
+  /** Where in the new files this round begins. */
+  let from = 0;
   for (;;) {
-    const units = unitsOf(ctx, o.wanted, o.newFiles).filter((u) => !o.refused.has(u.noteId ?? ''));
-    if (!units.length) return null;
+    const round = o.newFiles.slice(from, from + NEW_FILES);
+    const units = unitsOf(ctx, o.wanted, round).filter(
+      // The paragraphs had their asks in the first round.
+      (u) => !o.refused.has(u.noteId ?? '') && (from === 0 || u.newFiles.length > 0),
+    );
     // A run of calls that only went on with what did not fit, and got somewhere, is no asking again.
     const left = units.reduce((n, u) => n + u.paragraphs.reduce((s, p) => s + p.stale, u.newFiles.length), 0);
-    if (!(more && left < before) && ++asks > ASKS) return null;
+    if (!units.length || (!(more && left < before) && ++asks > ASKS)) {
+      // A round that left a file unanswered is the last: the next run offers it again.
+      from += NEW_FILES;
+      if (from >= o.newFiles.length || !allSeen(ctx.store, round)) return null;
+      const stopped = ctx.checkStop();
+      if (stopped) return stopped;
+      [asks, more, before] = [0, false, Infinity];
+      continue;
+    }
     before = left;
     const groups: Group[] = [];
     more = false;

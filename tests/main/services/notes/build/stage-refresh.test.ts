@@ -442,16 +442,18 @@ describe('catching up after the code changed', () => {
     p.close();
   });
 
-  it('shows the writer a bounded number of new files at once, and offers the others again', async () => {
+  it('shows the writer the new files forty at a time, until it was shown every one', async () => {
     const p = await prepared();
     for (let i = 0; i < 300; i++) p.write(`src/added${i}.py`, code(`added${i}`));
-    const shown = async (): Promise<number> => {
-      const press = await p.press();
-      const lines = press.guide[0]?.message.match(/^- src\/added\d+\.py$/gm);
-      return lines?.length ?? 0;
-    };
-    expect(await shown()).toBe(40);
-    expect(await shown()).toBeGreaterThan(0);
+    const shown = async (): Promise<string[][]> =>
+      (await p.press()).guide.map((c) => c.message.match(/^- src\/added\d+\.py$/gm) ?? []).filter((l) => l.length);
+    const calls = await shown();
+    for (const lines of calls) expect(lines.length).toBeLessThanOrEqual(40);
+    expect(calls.length).toBeGreaterThan(1);
+    const all = new Set(calls.flat());
+    expect(all.size).toBeGreaterThan(40);
+    // Nothing of them is left for another press.
+    expect(await shown()).toEqual([]);
     p.close();
   });
 
