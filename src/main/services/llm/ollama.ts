@@ -27,6 +27,9 @@ export function ollamaEnd(doneReason: unknown): StreamEnd {
 /** Ollama's own default context size, and the step a larger one is rounded up to. */
 const CONTEXT_STEP = 4096;
 
+/** The size last asked for, by server and model. Ollama loads a model again when the size changes, which takes seconds. */
+const askedSizes = new Map<string, number>();
+
 /**
  * The context Ollama is to load: the request, counted generously at three characters a token, and the answer. Without it Ollama keeps its
  * own size and silently cuts off the beginning of a longer request.
@@ -93,6 +96,10 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
     const url = serverUrl(ctx);
     const messages = [{ role: 'system', content: joinSystem(req) }, ...messagesWithEvidence(req)];
     const chars = messages.reduce((n, m) => n + m.content.length, 0);
+    // Never less than before: a meeting alternates a short question check and a long answer on one model.
+    const model = `${url}\n${req.model}`;
+    const numCtx = Math.max(askedSizes.get(model) ?? 0, contextSize(chars, req.maxTokens));
+    askedSizes.set(model, numCtx);
     const res = await fetch(`${url}/api/chat`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -102,7 +109,7 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
         stream: true,
         messages,
         options: {
-          num_ctx: contextSize(chars, req.maxTokens),
+          num_ctx: numCtx,
           num_predict: req.maxTokens,
         },
       }),
