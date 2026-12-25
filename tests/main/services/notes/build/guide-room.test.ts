@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NoteTree } from '../../../../../src/main/brain/understand/tree';
 import { buildNotes, ERROR_TEXT } from '../../../../../src/main/services/notes/build/orchestrator';
-import { codeStore, guideAgent, largeCodeStore, type GuideCallKind } from '../../../../helpers/guide-agent';
+import { codeStore, guideAgent, largeCodeStore, PARTS, type GuideCallKind } from '../../../../helpers/guide-agent';
 import { buildDeps } from '../../../../helpers/staged-agent';
 
 // When the room for the code is halved: the provider named size, or refused the very same request twice with no cause. It is
@@ -85,6 +85,33 @@ describe('the room for the code of the guide', () => {
     expect(r.out.reason).toBe('error');
     expect(r.out.message).toContain(ERROR_TEXT['request refused'].replace(/\.$/, ''));
     expect(r.room).toBeUndefined();
+  });
+
+  it('writes what the other calls give when one stays refused, and goes on with what is missing', async () => {
+    // A project so small that no smaller room would send less: the request cannot be made another one.
+    store.close();
+    store = codeStore();
+    const agent = guideAgent({
+      onCall: (c) => {
+        if (c.kind === 'parts' && c.titles.includes(PARTS[0].title)) throw UNEXPLAINED();
+      },
+    });
+    const out = await buildNotes(buildDeps(store, { run: agent.run }));
+    expect(out.reason).toBe('error');
+    expect(out.message).toContain(ERROR_TEXT['request refused'].replace(/\.$/, ''));
+    const refused = agent.of('parts').filter((c) => c.titles.includes(PARTS[0].title));
+    expect(refused).toHaveLength(2);
+    expect(agent.of('parts')).toHaveLength(3);
+    expect(agent.of('chapters')).toHaveLength(1);
+    const written = agent.of('parts').find((c) => !c.titles.includes(PARTS[0].title))!.titles;
+    const tree = new NoteTree(store);
+    for (const t of written) expect(tree.node(t.toLowerCase())).toBeDefined();
+    expect(tree.node('settings')).toBeDefined();
+
+    const again = guideAgent();
+    expect((await buildNotes(buildDeps(store, { run: again.run }))).reason).toBe('finished');
+    expect(again.of('parts').flatMap((c) => c.titles).sort()).toEqual([...refused[0].titles].sort());
+    expect(again.of('chapters')).toHaveLength(0);
   });
 
   it.each<[string, () => Error, number]>([

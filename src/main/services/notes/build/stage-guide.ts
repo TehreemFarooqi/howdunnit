@@ -588,7 +588,8 @@ async function writeOpening(
 /**
  * One call of the parts or of the closing chapters, as a job of the pool. A call refused as too large while the room can
  * still be halved ends with nothing and says so, for the next round to ask with less. A declined call is no failure of
- * the stage: `declined` deals with what it asked for.
+ * the stage: `declined` deals with what it asked for. Neither is a call refused twice with no cause and nothing less to
+ * ask with: it says so through `stuck`, and the calls beside it go on.
  */
 function job(
   g: Guide,
@@ -598,15 +599,18 @@ function job(
   room: Room,
   tooLarge: () => void,
   declined: () => Promise<StopReason | null>,
+  stuck: () => void,
   paged?: () => PageCall,
 ): PoolJob {
   const { ctx } = g;
+  // Kept over a wait for the provider, so that the refused request goes out twice and no more.
+  let again = false;
   return {
     id,
     async run(): Promise<PageOutcome> {
       let r: Awaited<ReturnType<typeof runStage>>;
       const page = paged?.();
-      for (let again = false; ; again = true) {
+      for (; ; again = true) {
         try {
           r = await call(g, message, 'guide', page);
           break;
@@ -625,6 +629,10 @@ function job(
           let category: string | undefined;
           let retryAfter: number | undefined;
           failRun(ctx, err, '[guide] call', (c, after) => ([category, retryAfter] = [c, after]));
+          if (category === 'request refused') {
+            stuck();
+            return { result: 'failed' };
+          }
           return { result: 'error', category, retryAfterMs: retryAfter };
         }
       }
@@ -704,6 +712,8 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
   const concurrency = options.concurrency ?? { now: 3 };
   /** The parts, by id, and the chapters, by title, of a call that was declined: asked for one by one from then on. */
   const alone = new Set<string>();
+  /** The parts and chapters of a call that stayed refused: not sent again in this run. */
+  const stuck = new Set<string>();
   const refreshed = await runRefresh(ctx, {
     wanted,
     newFiles: stale.newFiles,
@@ -719,8 +729,8 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
   // The code is in the provider's cache when the opening was just written with it; loaded anew, one call writes it first.
   let warm = read !== undefined;
   for (let round = 0; round <= REPEATS; round++) {
-    const list = due();
-    const chapters = chaptersMissing().length > 0;
+    const list = due().filter((p) => !stuck.has(p.id));
+    const chapters = chaptersMissing().some((c) => !stuck.has(c));
     if (!list.length && !chapters) break;
     read ??= await systemWithin(ctx, room.chars, facts);
     let replied!: () => void;
@@ -764,10 +774,11 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
           room,
           tooLarge,
           declinedGroup(group),
+          () => group.forEach((p) => stuck.add(p.id)),
           keyed(group),
         ),
       );
-    const missingChapters = chaptersMissing();
+    const missingChapters = chaptersMissing().filter((c) => !stuck.has(c));
     if (missingChapters.some((c) => !alone.has(c)))
       jobs.push(
         job(
@@ -782,6 +793,7 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
             split = true;
             return null;
           },
+          () => missingChapters.forEach((c) => stuck.add(c)),
         ),
       );
     else
@@ -795,6 +807,7 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
             room,
             tooLarge,
             () => storeChapters(ctx, declinedChapters([c]), false, facts, [c], new Set(), g.stored, true),
+            () => stuck.add(c),
           ),
         );
     const pool = await runPool(jobs, {
@@ -816,6 +829,10 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
   }
   // A part whose old page is still stored stays out of date; `failed` is for one with no page.
   for (const p of due()) ctx.store.topics.setTopicState(p.id, { status: ctx.tree.node(p.id) ? 'stale' : 'failed' });
+  if (stuck.size > 0) {
+    ctx.errorCategory = 'request refused';
+    return 'error';
+  }
   const outdated = declinedOutOfDate(ctx);
   return {
     parts: missing().map((p) => p.id),
