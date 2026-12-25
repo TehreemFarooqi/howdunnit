@@ -36,6 +36,10 @@ Howdunnit now reads exact facts out of your code before any question is asked, a
 - **The card says why a preparation stopped and what to do.** A spending limit, a model the key may not use, a request that is too large and a declined request each have their own sentence. A reply the provider's safety rules broke off, or one that did not end normally, is no longer stored as if it were whole.
 - **A folder Git cannot read says which problem it is.** Git missing, a folder Git does not trust, settings that point to another computer and other failures each say what to do, and what was read before stays usable. An index made by another version, a full disk and a folder with no code or settings Howdunnit can read say what to do as well; such a folder is not prepared.
 - **Removed worktrees and links.** Chats of a worktree are read only while its folder still belongs to the repository. On Windows, a link in a project that points to another computer is not followed.
+- **One file or one reply does not stop the rest.** A locked or vanished file is counted and the reading goes on; a folder whose capitals differ from the ones Git lists is read; files the model can never read no longer stop every catch-up; a reply that breaks off again and again is tried three times, not for ever.
+- **Catch up on changes shows every new file that matters**, not the first forty, and asks only for the closing chapters that are missing.
+- **The app is held less while it prepares a large project**, and vectors of texts that are gone are deleted.
+- **Damage is said and kept.** A damaged index has its own sentence, and a damaged settings file is copied aside before a new one is written.
 
 ### Known limitations
 

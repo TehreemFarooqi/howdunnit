@@ -94,6 +94,7 @@ On Windows, **Hide the meeting bar from screen shares** asks Windows to leave th
 | The card says the model's replies could not be used | Choose another model in **Settings → Answers**, then **Continue preparing**. With the Howdunnit account, choose **Continue preparing**. |
 | The card says the provider declined to write the overview | Choose **Continue preparing**, or with your own key choose another model in **Settings → Answers** first. |
 | The card says the index was made by another version | Choose **Remove project** in the card's menu, then add the folder again with **Connect new project**. |
+| The card says the index of this project is damaged | Choose **Remove project** in the card's menu, then add the folder again with **Connect new project**. |
 | The card says the disk is full | Free some space, then choose what the card says: **Prepare project** or **Continue preparing**. |
 | The bar says **Reconnecting** | The connection to Deepgram was lost. Howdunnit tries again for up to a minute, and what is said meanwhile is not heard. If it does not come back, the meeting ends (or, for the microphone alone, goes on without it): check your connection and start the meeting again. |
 | Ollama cannot be reached | Start Ollama and check the endpoint in **Settings → Answers**. |
