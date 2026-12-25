@@ -141,10 +141,27 @@ const deviceIdOf = (stream: MediaStream): string | null =>
  * swapped for the saved one when that is a different device. A saved device that cannot be opened leaves the default one running.
  * Resolves true when it is running, false when it was superseded; rejects when no microphone can be had.
  */
-async function openMic(opts: { deviceId?: string; saved?: SavedMicrophone | null }): Promise<boolean> {
+async function openMic(opts: {
+  deviceId?: string;
+  saved?: SavedMicrophone | null;
+  /** Called, once, when the microphone's track ends by itself (an unplugged device). Its capture is stopped by then. */
+  onLost?: () => void;
+}): Promise<boolean> {
   const part = parts.mic;
   const mine = ++part.gen;
   let mic: MediaStream | null = null;
+  let lost = false;
+  const lose = (): void => {
+    if (lost || mine !== part.gen) return;
+    lost = true;
+    try {
+      stopPart(part); // disarms the watch first
+    } catch {
+      // the tracks are stopped even when one stop throws; the report still goes out
+    }
+    useOverlayStore.getState().setMicDeviceId(null);
+    opts.onLost?.();
+  };
   try {
     mic = await openMicrophone(navigator.mediaDevices, opts.deviceId);
     if (mine !== part.gen) {
@@ -156,6 +173,13 @@ async function openMic(opts: { deviceId?: string; saved?: SavedMicrophone | null
       stopTracks(mic);
       return false;
     }
+    // A stream from a test may have no track to watch; production always has one.
+    const audio = mic.getAudioTracks?.()?.[0];
+    if (audio && typeof audio.addEventListener === 'function') {
+      const watch = watchPcAudio(audio, lose); // any audio track: the PC's and the microphone's end the same way
+      if (lost) return false;
+      part.watches.push(watch);
+    }
     const ok = adopt(
       part,
       mine,
@@ -166,6 +190,7 @@ async function openMic(opts: { deviceId?: string; saved?: SavedMicrophone | null
     return ok;
   } catch (err) {
     if (mic) stopTracks(mic);
+    if (lost) return false; // already reported
     throw err;
   }
 }
@@ -188,7 +213,7 @@ export interface BeginOptions {
   microphone?: boolean;
   /** The microphone saved in the settings, read once at the start of the meeting. */
   micDevice?: SavedMicrophone | null;
-  /** Called, once, if the microphone could not be opened. The PC audio and the meeting go on. */
+  /** Called, once, if the microphone could not be opened or its track ended. The PC audio and the meeting go on. */
   onMicFailed?: () => void;
   /** Called when the system-audio track ends after it opened. The meeting goes on; typed questions still work. */
   onPcUnavailable?: () => void;
@@ -217,7 +242,7 @@ export async function beginCapture(source: CaptureSource, opts: BeginOptions = {
   // during the worklet start must not open the microphone, and neither must a microphone switched off on the bar meanwhile.
   if (opts.microphone !== false && source === 'loopback' && mine === generation && micGeneration === parts.mic.gen) {
     try {
-      await openMic({ saved: opts.micDevice ?? null });
+      await openMic({ saved: opts.micDevice ?? null, onLost: opts.onMicFailed });
     } catch {
       if (mine === generation) opts.onMicFailed?.();
     }
@@ -236,6 +261,7 @@ export async function startSource(
     deviceId?: string;
     micDevice?: SavedMicrophone | null;
     onPcUnavailable?: () => void;
+    onMicFailed?: () => void;
   } = {},
 ): Promise<boolean> {
   try {
@@ -245,7 +271,7 @@ export async function startSource(
   }
   return name === 'pc'
     ? openPc(opts.source ?? 'loopback', opts.onPcUnavailable)
-    : openMic({ deviceId: opts.deviceId, saved: opts.micDevice ?? null });
+    : openMic({ deviceId: opts.deviceId, saved: opts.micDevice ?? null, onLost: opts.onMicFailed });
 }
 
 /** Stops one source's worklets and tracks (so nothing of it leaves the page and Windows' own indicator goes off). */

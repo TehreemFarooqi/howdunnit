@@ -470,3 +470,65 @@ describe('meeting capture', () => {
     expect(stop).not.toHaveBeenCalled();
   });
 });
+
+describe('a microphone that is unplugged', () => {
+  /** A microphone track that can end by itself, as an unplugged device's does. */
+  function micTrack(readyState = 'live') {
+    let ended: (() => void) | null = null;
+    return {
+      stop: vi.fn(),
+      readyState,
+      addEventListener: (_type: 'ended', listener: () => void) => void (ended = listener),
+      removeEventListener: () => void (ended = null),
+      end: () => ended?.(),
+    };
+  }
+  const micStream = (t: unknown) => ({ getTracks: () => [t], getAudioTracks: () => [t] });
+
+  async function started(mic: ReturnType<typeof micTrack>) {
+    const stopWorklet = vi.fn();
+    mocks.openLoopback.mockResolvedValue(streamOf([track()]));
+    mocks.openMicrophone.mockResolvedValue(micStream(mic));
+    mocks.startPcmCapture.mockResolvedValueOnce({ stop: vi.fn() }).mockResolvedValueOnce({ stop: stopWorklet });
+    const onMicFailed = vi.fn();
+    await beginCapture('loopback', { onMicFailed });
+    return { onMicFailed, stopWorklet };
+  }
+
+  it('is reported once, and its capture is stopped', async () => {
+    const mic = micTrack();
+    const t = await started(mic);
+    expect(t.onMicFailed).not.toHaveBeenCalled();
+    mic.end();
+    mic.end();
+    expect(t.onMicFailed).toHaveBeenCalledOnce();
+    expect(t.stopWorklet).toHaveBeenCalledOnce();
+    expect(mocks.setMicDeviceId).toHaveBeenLastCalledWith(null);
+  });
+
+  it('is not reported when the app stops it itself', async () => {
+    const mic = micTrack();
+    const t = await started(mic);
+    stopSource('mic');
+    mic.end();
+    expect(t.onMicFailed).not.toHaveBeenCalled();
+  });
+
+  it('is watched too when the control switches the microphone on again', async () => {
+    const mic = micTrack();
+    mocks.openMicrophone.mockResolvedValue(micStream(mic));
+    mocks.startPcmCapture.mockResolvedValue({ stop: vi.fn() });
+    const onMicFailed = vi.fn();
+    await expect(startSource('mic', { onMicFailed })).resolves.toBe(true);
+    mic.end();
+    expect(onMicFailed).toHaveBeenCalledOnce();
+  });
+
+  it('is reported when its track had already ended as it was opened', async () => {
+    mocks.openMicrophone.mockResolvedValue(micStream(micTrack('ended')));
+    mocks.startPcmCapture.mockResolvedValue({ stop: vi.fn() });
+    const onMicFailed = vi.fn();
+    await expect(startSource('mic', { onMicFailed })).resolves.toBe(false);
+    expect(onMicFailed).toHaveBeenCalledOnce();
+  });
+});
