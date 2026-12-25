@@ -18,6 +18,7 @@ export const deepgramProvider: SttProvider = {
       url: `${DEEPGRAM_API}/v1/auth/token`,
       headers: { Authorization: `Token ${key ?? ''}` },
       hasKey: !!key,
+      name: DEEPGRAM.name,
     });
   },
 

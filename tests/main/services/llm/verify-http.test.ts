@@ -31,14 +31,15 @@ describe('verifyByGet', () => {
   it('names any other status', async () => {
     expect(await verifyByGet({ ...base, fetch: answering(500) as never })).toEqual({ ok: false, message: 'HTTP 500' });
   });
-  it('prefixes a thrown error', async () => {
+  it('says who could not be reached after a thrown error, with none of its text', async () => {
     const f = vi.fn(async () => {
-      throw new Error('boom');
+      throw new TypeError('fetch failed: getaddrinfo ENOTFOUND boom');
     });
-    expect(await verifyByGet({ ...base, fetch: f as never })).toEqual({
-      ok: false,
-      message: 'Network error: Error: boom',
-    });
+    const result = await verifyByGet({ ...base, name: 'Acme', fetch: f as never });
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('Acme could not be reached');
+    expect(result.message).toContain('internet connection');
+    expect(result.message).not.toMatch(/boom|TypeError|fetch failed/);
   });
   it('makes no call without a key', async () => {
     const f = answering(200);
@@ -47,6 +48,31 @@ describe('verifyByGet', () => {
       message: 'No API key set.',
     });
     expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe('a key check with no internet', () => {
+  it('names Anthropic and Deepgram, and shows no error text', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('fetch failed');
+      }),
+    );
+    const anthropic = await anthropicProvider.verify({ apiKey: 'k' });
+    vi.doMock('../../../../src/main/services/config/secrets', () => ({ getSecret: () => 'k' }));
+    vi.resetModules();
+    const { deepgramProvider } = await import('../../../../src/main/services/stt/deepgram');
+    const deepgram = await deepgramProvider.verify();
+    vi.doUnmock('../../../../src/main/services/config/secrets');
+    for (const [result, name] of [
+      [anthropic, 'Anthropic'],
+      [deepgram, 'Deepgram'],
+    ] as const) {
+      expect(result.message).toContain(name);
+      expect(result.message).toContain('could not be reached');
+      expect(result.message).not.toContain('fetch failed');
+    }
   });
 });
 

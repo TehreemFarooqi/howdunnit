@@ -1,5 +1,10 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { ACCOUNT_SENTENCES, AccountRefusal, accountReasonOfResponse } from '../../../shared/account-reasons';
+import {
+  ACCOUNT_SENTENCES,
+  ACCOUNT_UNREACHABLE_SENTENCE,
+  AccountRefusal,
+  accountReasonOfResponse,
+} from '../../../shared/account-reasons';
 import { UNTRUSTED_NOTE } from '../../../shared/evidence';
 import { anthropicSpec } from '../../../shared/provider-specs/anthropic';
 import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
@@ -208,9 +213,11 @@ export function makeAnthropicVendor<Id extends string>(o: {
         headers: { 'x-api-key': ctx.apiKey ?? '', 'anthropic-version': '2023-06-01' },
         fetch: send,
         hasKey: !!ctx.apiKey,
+        name: o.displayName,
         ...(o.needsApiKey
           ? {}
           : {
+              networkMessage: () => ACCOUNT_UNREACHABLE_SENTENCE,
               // The server's code says why it refused; a status alone does not (403 is a stopped account, a pause, a rate limit).
               statusMessage: async (status: number, res: Response) => {
                 const reason = await accountReasonOfResponse(res);
