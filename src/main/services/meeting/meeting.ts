@@ -350,11 +350,11 @@ export class MeetingService {
       },
       noteAnswer: (a) => {
         if (gen !== this.generation) return;
-        run?.clearProblems();
+        run?.clearProblems('answer');
         this.noteAnswer(a);
       },
       failed: (p) => {
-        if (gen === this.generation) run?.noteProblem(p);
+        if (gen === this.generation) run?.noteProblem(p, 'answer');
       },
     };
   }

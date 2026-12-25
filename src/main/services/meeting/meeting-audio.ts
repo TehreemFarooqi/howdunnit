@@ -26,11 +26,8 @@ export interface AudioHost {
 
 /** The pauses before the tries to open a lost stream again; the last one repeats. */
 export const RECONNECT_DELAYS_MS = [0, 2_000, 4_000, 8_000, 15_000] as const;
-/** With the account each try uses a pass, so there are fewer: at most four in the minute. */
+/** With the account a try that reached its server used a pass, so the pauses after one are longer: at most four in the minute. */
 export const RECONNECT_PASS_DELAYS_MS = [0, 5_000, 15_000, 30_000] as const;
-/** The most tries in an hour of one meeting that use a pass. The server gives 20, and starting and the switches need some. */
-export const RECONNECT_PASSES_PER_HOUR = 10;
-const HOUR_MS = 3_600_000;
 /** Sound missing for this long means the computer slept: the meeting is not taken up again. */
 export const SLEPT_MS = 5 * 60_000;
 /** A loss this soon after sound came back from such a gap is the sleep's. */
@@ -46,8 +43,10 @@ interface Recovery {
   /** The stream was lost and is not open again yet. */
   lost: boolean;
   tries: number;
-  /** The key was asked about, once per loss. */
-  keyChecked?: boolean;
+  /** Tries that used a pass. */
+  passes?: number;
+  /** Checks in a row that said the key is refused. */
+  refusals?: number;
   next?: ReturnType<typeof setTimeout>;
   limit?: ReturnType<typeof setTimeout>;
   steady?: ReturnType<typeof setTimeout>;
@@ -86,8 +85,6 @@ export class AudioSources {
   /** When sound last came (or was last asked for), and when it came back after a long gap, by the wall clock. */
   private lastSound = Date.now();
   private woke = -Infinity;
-  /** When each try that used a pass was made. */
-  private passTries: number[] = [];
 
   constructor(
     private readonly host: AudioHost,
@@ -137,6 +134,7 @@ export class AudioSources {
    */
   setOn(source: SourceName, on: boolean): boolean {
     this.lastSound = Date.now(); // no sound was due while a source was off
+    this.woke = -Infinity; // the page's sound arrives before its switch: that gap was not a sleep
     if (source === 'pc') this.pcOn = on;
     else this.micOn = on;
     // Off and on both start from "not unavailable": a source that is off has nothing to fail, and one pressed on gets a clean try.
@@ -278,19 +276,23 @@ export class AudioSources {
           return this.host.changed();
         }
         if (source === 'pc') this.checkKey(provider);
-        this.recover(source);
+        const r = this.recovery[source];
+        // The account server was reached, so a pass was used.
+        const used = provider.usesPasses === true && (err as { unsent?: boolean }).unsent !== true;
+        if (used) r.passes = (r.passes ?? 0) + 1;
+        this.recover(source, used);
       },
     );
   }
 
-  /** A PC stream that did not open may be a refused key, which no wait mends. */
+  /** A PC stream that did not open may be a refused key, which no wait mends. Said twice in a row, so that one passing answer ends nothing. */
   private checkKey(provider: SttProvider): void {
     const r = this.recovery.pc;
-    if (r.keyChecked || !provider.keyRefused) return;
-    r.keyChecked = true;
-    void provider.keyRefused().then(
+    void provider.keyRefused?.().then(
       (refused) => {
-        if (refused && r.lost && this.host.listening()) this.host.keyRefused();
+        if (!r.lost || !this.host.listening()) return;
+        r.refusals = refused ? (r.refusals ?? 0) + 1 : 0;
+        if (r.refusals >= 2) this.host.keyRefused();
       },
       () => {},
     );
@@ -300,12 +302,14 @@ export class AudioSources {
   private lost(source: SourceName): void {
     if (this.slept()) return this.host.disconnected();
     this.closeSource(source);
-    clearTimeout(this.recovery[source].steady);
-    this.recover(source);
+    const r = this.recovery[source];
+    clearTimeout(r.steady);
+    // A stream that used a pass and was soon lost: the next try waits like one after a failed pass.
+    this.recover(source, (r.passes ?? 0) > 0);
   }
 
   /** Tries to get a source's stream, for a minute from the first failure. */
-  private recover(source: SourceName): void {
+  private recover(source: SourceName, used: boolean): void {
     const r = this.recovery[source];
     // A stream lost again before it was open is the same loss: its minute runs on.
     if (!r.lost) {
@@ -313,7 +317,7 @@ export class AudioSources {
       r.limit = setTimeout(() => this.giveUp(source), RECONNECT_LIMIT_MS);
       this.host.changed();
     }
-    this.tryAgain(source);
+    this.tryAgain(source, used);
   }
 
   private slept(): boolean {
@@ -321,18 +325,15 @@ export class AudioSources {
     return now - this.lastSound > SLEPT_MS || now - this.woke < WOKE_MS;
   }
 
-  private tryAgain(source: SourceName): void {
+  /** `used`: what came before used a pass of the account. */
+  private tryAgain(source: SourceName, used: boolean): void {
     const r = this.recovery[source];
-    const passes = this.provider?.usesPasses === true;
-    if (passes) {
-      this.passTries = this.passTries.filter((at) => Date.now() - at < HOUR_MS);
-      if (this.passTries.length >= RECONNECT_PASSES_PER_HOUR) return; // no more tries: the minute runs out
-    }
-    const delays: readonly number[] = passes ? RECONNECT_PASS_DELAYS_MS : RECONNECT_DELAYS_MS;
-    const wait = delays[Math.min(r.tries++, delays.length - 1)]!;
+    const delays: readonly number[] = used ? RECONNECT_PASS_DELAYS_MS : RECONNECT_DELAYS_MS;
+    const step = used ? (r.passes ?? 0) : r.tries;
+    r.tries++;
+    const wait = delays[Math.min(step, delays.length - 1)]!;
     const open = (): void => {
       if (this.slept()) return this.host.disconnected();
-      if (passes) this.passTries.push(Date.now());
       this.openSource(source);
     };
     if (wait === 0) open();
@@ -345,8 +346,9 @@ export class AudioSources {
     if (!r.lost) return;
     r.lost = false;
     clearTimeout(r.limit);
-    r.keyChecked = false;
-    r.steady = setTimeout(() => (r.tries = 0), RECONNECT_STEADY_MS);
+    r.refusals = 0;
+    if (this.provider?.usesPasses) r.passes = (r.passes ?? 0) + 1;
+    r.steady = setTimeout(() => (r.tries = r.passes = 0), RECONNECT_STEADY_MS);
   }
 
   /** The time for tries is up. The PC audio's stream is what the meeting is: without it, it ends. */
@@ -365,7 +367,8 @@ export class AudioSources {
     clearTimeout(r.steady);
     r.lost = false;
     r.tries = 0;
-    r.keyChecked = false;
+    r.passes = 0;
+    r.refusals = 0;
   }
 
   /** The PC stream closed. There is no state check: a close while the meeting is still starting ends the start too. */

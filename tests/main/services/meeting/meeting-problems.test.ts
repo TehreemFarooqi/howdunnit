@@ -196,3 +196,33 @@ describe('the line for a cause', () => {
     },
   );
 });
+
+describe('what a question check that succeeds clears', () => {
+  const problem = (cause: string): { cause: string; message: string } => ({ cause, message: cause });
+  const checks = { ok: false, reason: 'failed', problem: problem('model') } as const;
+
+  it("only what a check raised: an answer clears the rest, and a line of both is the answer's", async () => {
+    let out: unknown = checks;
+    const t = setup({
+      takeAgreement: () => note({ autoAnswer: true }),
+      autoAnswer: () => true,
+      questionCall: async () => out as never,
+    });
+    let turn = 0;
+    const ask = async (): Promise<void> => {
+      t.handlers().onTurn({ kind: 'end', turnIndex: turn++, text: 'Why do we keep two databases?' });
+      await flush();
+    };
+    await t.svc.start(OVERLAY);
+    await ask();
+    t.svc.beginAsk().failed?.(problem('too large'));
+    t.svc.beginAsk().failed?.(problem('auth'));
+    out = { ok: false, reason: 'failed', problem: problem('auth') };
+    await ask();
+    out = { ok: true, result: { kind: 'skip' } };
+    await ask();
+    expect(t.svc.status().answerNotices).toEqual(['too large', 'auth']);
+    t.svc.beginAsk().noteAnswer({ coverage: null, topicIds: [], text: 'a', notFound: false });
+    expect(t.svc.status().answerNotices).toBeUndefined();
+  });
+});

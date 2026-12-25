@@ -20,11 +20,20 @@ const view = (meeting: MeetingStatus, over: Partial<BarInput> = {}) =>
     ...over,
   });
 
-beforeEach(() => useOverlayStore.setState({ meeting: { state: 'idle' }, noticeSeq: 0, ownMeetingSeen: false }));
+beforeEach(() =>
+  useOverlayStore.setState({ meeting: { state: 'idle' }, noticeSeq: 0, told: [], ownMeetingSeen: false }),
+);
 
 describe('what main says stops automatic answers', () => {
   it('is shown as a notice line', () => {
     expect(view({ ...listening, answerNotices: ['SENTENCE-1'] }).notices).toEqual(['SENTENCE-1']);
+  });
+
+  it('does not bring the bar back again for a sentence that went and came again', () => {
+    const { setMeeting } = useOverlayStore.getState();
+    for (const answerNotices of [['SENTENCE-1'], undefined, ['SENTENCE-1'], undefined, ['SENTENCE-1']])
+      setMeeting({ ...listening, ...(answerNotices ? { answerNotices } : {}) });
+    expect(useOverlayStore.getState().noticeSeq).toBe(1);
   });
 
   it('brings a collapsed bar back once for each new sentence, not at every state', () => {

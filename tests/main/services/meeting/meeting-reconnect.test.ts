@@ -170,18 +170,27 @@ describe('a lost stream of the account, where each try uses a pass', () => {
     expect(pauses).toEqual([...pauses].sort((a, b) => a - b));
   });
 
-  it('that keeps coming back leaves passes of the hour for another meeting', async () => {
+  it('that never reached the server is tried as often as with an own key', async () => {
+    const own = await rig();
+    const account = await rig({ passes: true });
+    const unsent = (): Error => Object.assign(new Error('listen-unreachable'), { unsent: true });
+    own.lose('pc');
+    account.lose('pc', unsent());
+    await wait(RECONNECT_LIMIT_MS - 1);
+    expect(account.service.tries.length).toBe(own.service.tries.length);
+  });
+
+  it('is never given up for the number of earlier losses: the server keeps that limit', async () => {
     const t = await rig({ passes: true });
-    t.service.tries = [];
-    for (let i = 0; i < 25 && t.svc.status().state === 'listening'; i++) {
-      t.last('pc').session.sendAudio.mockReturnValue(false);
-      t.svc.acceptAudio(OVERLAY, frame(), 'others');
-      for (let s = 0; s < 14; s++) {
+    for (let i = 0; i < 15; i++) {
+      t.last('pc').h.onClose('error');
+      for (let s = 0; s < 12; s++) {
         await wait(10_000);
         t.svc.acceptAudio(OVERLAY, frame(), 'others');
       }
+      expect(t.svc.status()).toMatchObject({ state: 'listening' });
+      expect(t.svc.status().reconnecting).toBeUndefined();
     }
-    expect(t.service.tries.length).toBeLessThanOrEqual(10);
   });
 });
 
@@ -250,14 +259,36 @@ describe('a computer that slept', () => {
   });
 });
 
+describe('a source switched on after sound has arrived, as the page does it', () => {
+  it('is not taken for a computer that slept', async () => {
+    const t = await rig();
+    t.svc.setSource(OVERLAY, 'pc', false);
+    await wait(600_000);
+    t.svc.acceptAudio(OVERLAY, frame(), 'others');
+    t.svc.setSource(OVERLAY, 'pc', true);
+    await wait(1_000);
+    t.lose('pc');
+    await wait(0);
+    expect(t.svc.status()).toMatchObject({ state: 'listening', reconnecting: true });
+  });
+});
+
 describe('the own key refused while a lost stream is opened again', () => {
-  it('is checked once and ends the meeting with the sentence for the key', async () => {
+  it('ends the meeting with the sentence for the key when two checks in a row say so', async () => {
     const t = await rig({ keyRefused: true });
     t.lose('pc');
     await wait(3_000);
     expect(t.svc.status().state).toBe('error');
     expect(t.svc.status().message).toMatch(/refused the key.*Settings/);
-    expect(t.keyCheck).toHaveBeenCalledOnce();
+    expect(t.keyCheck).toHaveBeenCalledTimes(2);
+  });
+
+  it('one refusal that passes does not end it', async () => {
+    const t = await rig();
+    t.keyCheck.mockResolvedValueOnce(true);
+    t.lose('pc');
+    await wait(20_000);
+    expect(t.svc.status()).toMatchObject({ state: 'listening', reconnecting: true });
   });
 
   it('a key that works lets the tries go on', async () => {
@@ -265,6 +296,5 @@ describe('the own key refused while a lost stream is opened again', () => {
     t.lose('pc');
     await wait(20_000);
     expect(t.svc.status()).toMatchObject({ state: 'listening', reconnecting: true });
-    expect(t.keyCheck).toHaveBeenCalledOnce();
   });
 });

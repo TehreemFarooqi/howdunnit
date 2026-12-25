@@ -76,8 +76,8 @@ export class MeetingRun {
    */
   destinationHeld = false;
 
-  /** The sentences for what stops automatic answers until the person acts, by cause, so each is said once. */
-  private readonly problems = new Map<string, string>();
+  /** What stops automatic answers until the person acts, by cause, so each is said once. `answer`: an answer raised it, not only a check. */
+  private readonly problems = new Map<string, { message: string; answer: boolean }>();
 
   /** The two speech streams and the bar's two switches. */
   readonly audio: AudioSources;
@@ -112,8 +112,8 @@ export class MeetingRun {
         tail: this.tail,
         listening: () => init.listening(),
         autoHolds: () => this.autoHolds(),
-        problem: (p) => this.noteProblem(p),
-        works: () => this.clearProblems(),
+        problem: (p) => this.noteProblem(p, 'check'),
+        works: () => this.clearProblems('check'),
       },
       init.deps,
     );
@@ -123,28 +123,33 @@ export class MeetingRun {
         tail: this.tail,
         questions: this.questions,
         listening: () => init.listening(),
-        works: () => this.clearProblems(),
+        works: () => this.clearProblems('check'),
       },
       init.deps.questionCall,
     );
   }
 
   /** Keeps a cause the person has to act on, and tells the bar when it is new. */
-  noteProblem(p: Problem): void {
-    if (!this.listening() || this.problems.has(p.cause)) return;
-    this.problems.set(p.cause, p.message);
+  noteProblem(p: Problem, from: 'check' | 'answer'): void {
+    if (!this.listening()) return;
+    const known = this.problems.get(p.cause);
+    if (known) {
+      known.answer ||= from === 'answer';
+      return;
+    }
+    this.problems.set(p.cause, { message: p.message, answer: from === 'answer' });
     this.onProblem?.();
   }
 
-  /** A question check or an answer got through: what stood in the way does not any more. */
-  clearProblems(): void {
-    if (this.problems.size === 0) return;
-    this.problems.clear();
-    this.onProblem?.();
+  /** An answer that got through shows that nothing stands in the way; a question check only that its own causes do not. */
+  clearProblems(by: 'check' | 'answer'): void {
+    let changed = false;
+    for (const [cause, p] of this.problems) if (by === 'answer' || !p.answer) changed = this.problems.delete(cause);
+    if (changed) this.onProblem?.();
   }
 
   answerNotices(): string[] {
-    return [...this.problems.values()];
+    return [...this.problems.values()].map((p) => p.message);
   }
 
   /**
