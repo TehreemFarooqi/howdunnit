@@ -17,7 +17,7 @@ Howdunnit now reads exact facts out of your code before any question is asked, a
 - **What is left out of a project.** Files with names such as `passwords.yml`, `credentials.json` or `api_keys.txt` are never read. Passwords and keys written into code or settings are redacted in more of the ways they are written, such as the default of a setting, a command-line flag or a container's environment. Redaction can still miss one.
 - **Spoken questions are worked on sooner.** In a meeting the work starts at the question mark in what is being said, not only when the speech service signals that the turn is ending. The answer is still shown only when the turn ends with the same words.
 - **Deepgram does not keep meeting audio for training.** Every meeting audio stream opts out of Deepgram's Model Improvement Program, so Deepgram keeps the audio only as long as it takes to transcribe it.
-- **One refused piece does not stop a preparation.** A batch of files the provider declines, refuses, finds too large or answers unreadably is asked again file by file, and a file that still fails is left out. When no reply of the model can be used, the preparation stops and says so instead. A part of the notes the provider declines to write says so in its place. The card counts both.
+- **One refused piece does not stop a preparation.** A batch of files the provider declines, refuses, finds too large or answers unreadably is asked again file by file, and a file that still fails is left out. When no reply of the model can be used, the preparation stops and says so instead. A part of the notes the provider declines to write says so in its place. The card counts both. A part of the notes refused without a reason does not stop the other parts from being written.
 
 ### Fixed
 
@@ -31,7 +31,8 @@ Howdunnit now reads exact facts out of your code before any question is asked, a
 - **A long rate limit is reported at once** instead of ending as "took too long" after 15 seconds.
 - **The app no longer lists cameras.** Listing the microphones listed the cameras as well, although the app never uses one.
 - **The card says why a preparation stopped and what to do.** A spending limit, a model the key may not use, a request that is too large and a declined request each have their own sentence. A reply the provider's safety rules broke off, or one that did not end normally, is no longer stored as if it were whole.
-- **A folder Git cannot read says which problem it is.** Git missing, a folder Git does not trust, settings that point to another computer and other failures each say what to do, and what was read before stays usable. An index made by another version, a full disk and a folder with nothing Howdunnit can read say what to do as well; such a folder is not prepared.
+- **A folder Git cannot read says which problem it is.** Git missing, a folder Git does not trust, settings that point to another computer and other failures each say what to do, and what was read before stays usable. An index made by another version, a full disk and a folder with no code or settings Howdunnit can read say what to do as well; such a folder is not prepared.
+- **Removed worktrees and links.** Chats of a worktree are read only while its folder still belongs to the repository. On Windows, a link in a project that points to another computer is not followed.
 
 ### Known limitations
 

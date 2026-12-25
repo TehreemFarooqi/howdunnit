@@ -134,7 +134,7 @@ Enforced in `src/main/brain/index/git.ts`, `src/main/brain/index/git-reach.ts`, 
 
 ### T14. The index reaches beyond the project
 
-Sessions are matched by project path, tool calls outside the project are reduced to a name and description, nested repositories are excluded, and symbolic links that leave the root are skipped. A worktree's Claude Code session folder is read only while git lists that worktree; once it is removed, what was indexed from it is frozen and nothing new is taken in, because its path may now belong to another repository. A Cursor chat is matched by the workspace folder Cursor recorded for it, which must lie inside the project; a multi-root or remote workspace is not matched.
+Sessions are matched by project path, tool calls outside the project are reduced to a name and description, nested repositories are excluded, and symbolic links that leave the root are skipped. A worktree's Claude Code session folder is read only while git lists that worktree and its folder still leads into this repository's git folder; once it is removed, what was indexed from it is frozen and nothing new is taken in, because its path may now belong to another repository. A Cursor chat is matched by the workspace folder Cursor recorded for it, which must lie inside the project; a multi-root or remote workspace is not matched.
 
 Enforced in `src/main/brain/index/scope.ts`, `src/main/brain/index/sources/claude-code.ts`, `src/main/brain/index/sources/cursor.ts`, `src/main/brain/index/sources/exchanges.ts` (which reduces stored text to what lies inside the project), `src/main/brain/index/sync.ts` and the walk in `src/main/brain/index/repo.ts`; tested in `tests/main/brain/index/isolation.test.ts`.
 
@@ -170,7 +170,7 @@ Enforced in `src/renderer/common/audio-capture.ts` and the audio schema in `src/
 
 ### T19. A crafted file attacks the parser or gets code run
 
-Only the grammars in `lang/grammars.json` ship. Tree-sitter only parses text, in the indexing worker; nothing from a file is evaluated, imported or run. Oversized files, secret paths and links leaving the root are skipped, and mid-sized files are read in redacted windows, never parsed. Each window is redacted together with the end of the one before it, so a secret that straddles two windows is still seen whole, and a file with an unclosed private key is skipped.
+Only the grammars in `lang/grammars.json` ship. Tree-sitter only parses text, in the indexing worker; nothing from a file is evaluated, imported or run. Oversized files, secret paths and links leaving the root are skipped (on Windows a link that names another computer is told from its own text and is not followed), and mid-sized files are read in redacted windows, never parsed. Each window is redacted together with the end of the one before it, so a secret that straddles two windows is still seen whole, and a file with an unclosed private key is skipped.
 
 Enforced in `src/main/brain/index/parse/`, `src/main/brain/index/window-reader.ts` and `src/main/brain/index/file-policy.ts`; `tests/built/grammars.test.ts` and `tests/built/brain-worker.test.ts` check the built worker.
 
