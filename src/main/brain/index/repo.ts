@@ -5,6 +5,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { isBuildOutputDir, isReincluded, pathSkip, WINDOW_READ_MAX } from './file-policy';
 import { attrRunnerOver, linguistMarks } from './gitattributes';
 import { GIT_LIST_MAX_BUFFER, runGit, SAFE_GIT, type GitRunner } from './git';
+import { linksAway } from './git-reach';
 import { isInside, selfAndAncestors } from './paths';
 import { pathVerdicts } from './path-policy';
 import { MISSING_ON_DISK } from '../../../shared/skip-labels';
@@ -51,12 +52,18 @@ export function addSkipExample(examples: Record<string, string[]>, reason: strin
  * A fingerprint of what decides whether a file is re-included or skipped by rule: the user's exclude globs (the `!` ones
  * too) and every .gitattributes file in the listing. When it changes, cached skips and re-includes must be re-evaluated.
  */
-async function policyFingerprint(root: string, rels: string[], excludeGlobs: string[]): Promise<string> {
+async function policyFingerprint(
+  root: string,
+  rels: string[],
+  excludeGlobs: string[],
+  links: Map<string, Promise<string | undefined>>,
+): Promise<string> {
   const h = createHash('sha256');
   h.update(JSON.stringify([...excludeGlobs].sort()));
   for (const rel of rels.filter((r) => r === '.gitattributes' || r.endsWith('/.gitattributes')).sort()) {
     try {
       const abs = join(root, rel);
+      if (await linksAway(abs, root, links)) continue;
       if (!(await lstat(abs)).isFile()) continue; // git ignores a linked .gitattributes
       h.update(`\0${rel}\0`).update(await readFile(abs));
     } catch {
@@ -130,7 +137,8 @@ async function walk(root: string, dir = root, out: string[] = []): Promise<strin
     const p = join(dir, e.name);
     const rel = relative(root, p).split('\\').join('/');
     if (e.isDirectory()) {
-      if (existsSync(join(p, '.git'))) out.push(`${rel}/`);
+      const dotGit = join(p, '.git');
+      if ((await linksAway(dotGit, root)) || existsSync(dotGit)) out.push(`${rel}/`);
       else await walk(root, p, out); // links to folders are not followed
     } else if (e.isFile() || e.isSymbolicLink()) out.push(rel);
   }
@@ -236,6 +244,7 @@ export async function listRepoFiles(
   };
   // git lists a nested repository or submodule as "dir/": a target is spelled without the slash.
   const listedSet = 'rels' in listed ? new Set(rels.map((r) => r.replace(/\/$/, ''))) : undefined;
+  const links = new Map<string, Promise<string | undefined>>();
   for (const [i, rel] of rels.entries()) {
     current = rel;
     if (verdicts[i] !== 'ok') {
@@ -249,6 +258,10 @@ export async function listRepoFiles(
     }
     const abs = join(root, rel);
     try {
+      if (await linksAway(abs, root, links)) {
+        skip('link-outside-project');
+        continue;
+      }
       const real = await realpath(abs);
       if (!isInside(real, rootReal)) {
         skip('link-outside-project');
@@ -297,5 +310,11 @@ export async function listRepoFiles(
       skip('rels' in listed && (await isMissing(abs, err)) ? MISSING_ON_DISK : 'unreadable');
     }
   }
-  return { files, skipped, skippedExamples, tooLarge, policy: await policyFingerprint(root, rels, excludeGlobs) };
+  return {
+    files,
+    skipped,
+    skippedExamples,
+    tooLarge,
+    policy: await policyFingerprint(root, rels, excludeGlobs, links),
+  };
 }

@@ -1,13 +1,15 @@
 import { execFile } from 'node:child_process';
 import { createReadStream, existsSync } from 'node:fs';
-import { readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { readdir, readFile, readlink, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, parse, relative, resolve, sep } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { promisify } from 'node:util';
+import { isInside } from './paths';
 
 // On Windows git opens a path that begins with two slashes on another computer, and signs in there with the user's name.
 // A project's repository can name such a path and git has no switch against it. Git reads its own settings files here.
+// A link in the project can lead there too, for git and for whatever else reads the file: `linksAway`.
 
 const execFileAsync = promisify(execFile);
 
@@ -120,6 +122,43 @@ async function check(gitDir: string, folder: string): Promise<void> {
   const worktrees = await readdir(join(common, 'worktrees')).catch(() => []);
   if (worktrees.length > MAX_WORKTREES) throw new Away(true);
   for (const name of worktrees) near(common, oneLine((await read(join(common, 'worktrees', name, 'gitdir'))) ?? ''));
+}
+
+/** A link's text that names another computer; `\\?\C:\` and `\\?\Volume{…}` are of this one. */
+const AWAY_LINK = /^[\\/]{2}(?![?.][\\/]+(?:[A-Za-z]:|Volume\{))/;
+/** The most links followed one after another; Windows gives up at this many. Past it counts as away. */
+const MAX_HOPS = 63;
+
+/**
+ * Whether following `path` would lead to another computer, on Windows: asked before anything opens or resolves a path the
+ * project decides, since that alone contacts the computer. Reads the text of each link, hop by hop, of the folders below
+ * `root` too; `root` itself is the folder the user chose. `seen` shares what was read between the paths of one listing.
+ */
+export async function linksAway(
+  path: string,
+  root: string,
+  seen = new Map<string, Promise<string | undefined>>(),
+): Promise<boolean> {
+  if (process.platform !== 'win32') return false;
+  const textOf = (at: string): Promise<string | undefined> => {
+    let text = seen.get(at);
+    if (!text) seen.set(at, (text = readlink(at).catch(() => undefined)));
+    return text;
+  };
+  let next = resolve(path);
+  for (let hops = 0; hops <= MAX_HOPS; hops++) {
+    let at = isInside(next, root) ? resolve(root) : parse(next).root;
+    const parts = relative(at, next).split(sep).filter(Boolean);
+    let to: string | undefined;
+    while (to === undefined && parts.length > 0) {
+      at = join(at, parts.shift()!);
+      to = await textOf(at);
+    }
+    if (to === undefined) return false;
+    if (AWAY_LINK.test(to)) return true;
+    next = resolve(dirname(at), to, ...parts);
+  }
+  return true;
 }
 
 /** Every repository from `root` upwards: git goes on past a folder that turns out to be none. */
