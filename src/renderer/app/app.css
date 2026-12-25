@@ -463,6 +463,9 @@ div.app-key-banner__text {
 .prepare-sheet__title {
   flex: none;
   margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .prepare-sheet__title:focus {
   outline: none;
