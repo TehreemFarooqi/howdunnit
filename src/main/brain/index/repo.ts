@@ -117,6 +117,20 @@ async function gitList(root: string, git: GitRunner): Promise<{ rels: string[] }
   }
 }
 
+const folded = (rel: string): string => rel.normalize('NFC').toLowerCase();
+
+/** Whether `listed` is the file at `real` itself, and no link to it. */
+async function isSameFile(
+  listed: string,
+  real: string,
+  root: string,
+  links: Map<string, Promise<string | undefined>>,
+): Promise<boolean> {
+  if (await linksAway(listed, root, links)) return false;
+  const [a, b] = await Promise.all([listed, real].map((p) => lstat(p, { bigint: true }).catch(() => undefined)));
+  return a !== undefined && b !== undefined && a.ino === b.ino && a.dev === b.dev;
+}
+
 /** True when nothing exists at `abs`: the error was "no such file" and not even a link is there. */
 async function isMissing(abs: string, err: unknown): Promise<boolean> {
   if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return false;
@@ -244,6 +258,7 @@ export async function listRepoFiles(
   };
   // git lists a nested repository or submodule as "dir/": a target is spelled without the slash.
   const listedSet = 'rels' in listed ? new Set(rels.map((r) => r.replace(/\/$/, ''))) : undefined;
+  const spelled = new Map([...(listedSet ?? [])].map((r) => [folded(r), r]));
   const links = new Map<string, Promise<string | undefined>>();
   for (const [i, rel] of rels.entries()) {
     current = rel;
@@ -275,7 +290,11 @@ export async function listRepoFiles(
         continue;
       }
       if (targetRel !== rel) {
-        const notListed = linkTargetSkip(targetRel, listedSet);
+        // Git can list a file under other capitals or another Unicode form than the disk keeps: it is the same file where
+        // the listed name is that very file, which on a disk that keeps the two apart it is not.
+        const known = listedSet?.has(targetRel) ? undefined : spelled.get(folded(targetRel));
+        const same = known !== undefined && (await isSameFile(join(root, known), real, root, links));
+        const notListed = linkTargetSkip(same ? known : targetRel, listedSet);
         if (notListed) {
           skip(notListed);
           continue;
