@@ -915,6 +915,37 @@ describe('a batch the provider will not take', () => {
     expect(await changedAlone(bad, used)).toMatchObject({ stop: 'error', unread: 3, leftOut: 0 });
   });
 
+  it('leaves no file out in a bad hour of a model that gave usable replies before, and reads them after it', async () => {
+    const p = await project(small(24));
+    const good = async (o: RunAgentOptions) => answer(o);
+    await read(p.dbPath, { run: good });
+    for (const name of Object.keys(small(24))) p.write(name, 'w = 1\n');
+    await p.sync();
+    expect(await read(p.dbPath, { run: BAD[3][1] })).toMatchObject({
+      stop: 'error',
+      category: 'unreadable',
+      unread: 24,
+      leftOut: 0,
+    });
+    expect(await read(p.dbPath, { run: good })).toMatchObject({ stop: null, unread: 0, leftOut: 0 });
+  });
+
+  it('leaves no file out when the replies stop being usable in the middle of a run', async () => {
+    const names = Array.from({ length: 30 }, (_, i) => `g${i}.py`);
+    const p = await project(Object.fromEntries(names.map((name, i) => [name, big(`g${i}`)])));
+    let calls = 0;
+    const alone = new Set<string>();
+    const out = await read(p.dbPath, {
+      run: async (o) => {
+        if (filesIn(o).length === 1 && calls >= 8) alone.add(filesIn(o)[0]);
+        return ++calls <= 8 ? answer(o) : BAD[3][1]();
+      },
+    });
+    expect(out).toMatchObject({ stop: 'error', category: 'unreadable', leftOut: 0 });
+    // Nothing new is started once enough files have failed alone since the last usable reply.
+    expect(alone.size).toBeLessThan(names.length / 2);
+  });
+
   it('leaves out every declined file, though nothing else was answered', async () => {
     const p = await project(small(6));
     const out = await read(p.dbPath, {

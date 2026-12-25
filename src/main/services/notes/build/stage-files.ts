@@ -22,9 +22,10 @@ import type { BuildContext, PageOutcome, StopReason } from './types';
 
 // Going through every file: a small model writes, for each place that decides something, one sentence and the questions that
 // end there. A batch that cannot be had is asked again file by file, and a file that fails alone is left out and put on
-// record, unless the fault may not be the file's: it was refused with no reason and no reply of the run could be used, or it
-// was too large or unreadable and the model has never given a usable reply for this project. A file is done when every part of it was read or left out; what is not done is asked again by the next
-// preparation or catch-up, and only files whose content changed since they were done are sent at all.
+// record, unless the fault may not be the file's: it was refused with no reason and no reply of the run could be used, or so
+// many files failed alone since the last usable reply that nothing new was started. A file is done when every part of it was
+// read or left out; what is not done is asked again by the next preparation or catch-up, and only files whose content changed
+// since they were done are sent at all.
 
 const FACT_SLICE = 5_000;
 
@@ -51,8 +52,6 @@ const OUTPUT_TOKENS = 48_000;
 const ASKS = 2;
 /** The failures of a call that can be about what it held, not about the key, the model or the plan. */
 const OF_THE_BATCH: ReadonlySet<string> = new Set(['declined', 'too large', 'request refused']);
-/** The failures of a file alone that a usable reply of an earlier run shows to be the file's own. */
-const OF_THE_FILE: ReadonlySet<string> = new Set(['unreadable', 'too large']);
 /** The index keeps which model last gave a usable reply about the files of this project. */
 const USABLE_KEY = 'files-model-usable';
 /**
@@ -165,6 +164,7 @@ async function readBatch(ctx: BuildContext, model: string, job: FileJob, seen: S
       const reply = readReply(text, job.batch);
       if (!run.cutShort && isReadable(reply)) {
         seen.usable = seen.proven = true;
+        seen.failed.clear();
         ctx.store.meta.set(USABLE_KEY, seen.model);
         job.places = await redacted(ctx, reply.places);
         return { result: ctx.checkStop() ?? 'written' };
@@ -410,12 +410,10 @@ export async function readFiles(
     const concurrency = { now: FILE_CALLS };
     /** The files of the batches that could not be had, one to a batch. */
     const alone: Batch[] = [];
-    /** Batches of one file that failed: left out, or not, once it shows whether any reply of the run can be used. */
+    /** Batches of one file that failed: left out, or not, once the run shows how it ends. */
     const held: FileJob[] = [];
-    const closed = (): boolean => !seen.usable && seen.failed.size >= FAILED_FILES;
-    const leaveOut = (jobs: readonly FileJob[]): void => {
-      for (const job of jobs) settle(job, true);
-    };
+    // A model that has given a usable reply may fail a full set of calls in a row before it is taken for a bad hour.
+    const closed = (): boolean => seen.failed.size >= (seen.proven ? FILE_CALLS : FAILED_FILES);
     const read = (list: readonly Batch[], name: string): ReturnType<typeof runPool> => {
       const jobs = list.map((batch, i): FileJob => {
         const job: FileJob = { id: `${name}:${i}`, batch, places: [], run: () => readBatch(ctx, model, job, seen) };
@@ -428,12 +426,11 @@ export async function readFiles(
         ended: (job, result) => {
           if (result === 'written') settle(job, false);
           else if (job.batch.files.length > 1) alone.push(...splitBatch(job.batch));
-          else if (job.fault === 'declined' || (seen.proven && OF_THE_FILE.has(job.fault!))) settle(job, true);
+          else if (job.fault === 'declined') settle(job, true);
           else {
             seen.failed.add(job.batch.files[0]);
             held.push(job);
           }
-          if (seen.usable) leaveOut(held.splice(0));
         },
       });
     };
@@ -441,11 +438,11 @@ export async function readFiles(
     if (!pool.stop && !pool.fatal && !closed() && alone.length > 0) pool = await read(alone, 'files:alone');
     stop = pool.stop ?? ctx.checkStop();
     if (!stop && held.length > 0) {
-      // No reply was usable. Enough files failed: none is left out. Fewer: a refusal with no reason proves nothing about its
-      // file, and the others are left out.
-      const refused = [...held].reverse().find((job) => job.fault === 'request refused');
-      const ends = closed() ? held.at(-1) : refused;
-      if (!closed()) leaveOut(held.filter((job) => job.fault !== 'request refused'));
+      // A run that ended closed leaves none of them out: they are asked again. So is a file refused with no reason when no
+      // reply of the run was usable, which proves nothing about it.
+      const kept = closed() ? held : seen.usable ? [] : held.filter((job) => job.fault === 'request refused');
+      for (const job of held) if (!kept.includes(job)) settle(job, true);
+      const ends = kept.at(-1);
       if (ends) {
         stop = 'error';
         ctx.errorCategory = ends.fault;
