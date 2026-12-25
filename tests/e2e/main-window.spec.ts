@@ -50,6 +50,56 @@ test.describe('main window', () => {
     }
   });
 
+  test('setup can be worked through at the default size and at the smallest one, scrolling where it must', async () => {
+    const userData = tempDir('howdunnit-e2e-setup-size-');
+    const app = await launchApp(userData, { HOWDUNNIT_E2E: '1' });
+    try {
+      const main = await mainPage(app);
+      await expect.poll(async () => (await mainWindowState(app)).visible).toBe(true);
+      const heading = main.getByRole('heading', { level: 1 });
+      // The wheel, as a person scrolls: a box that only cuts its content off does not move under it.
+      const wheelDown = async (): Promise<void> => {
+        await main.mouse.move(200, 300);
+        await main.mouse.wheel(0, 4000);
+      };
+      const resize = (to: 'min' | 'default'): Promise<void> =>
+        app.evaluate(({ BrowserWindow }, which) => {
+          const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes('/app/'))!;
+          const [width, height] = which === 'min' ? w.getMinimumSize() : [980, 700];
+          w.setSize(width!, height!);
+        }, to);
+
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await expect(main.getByTestId('setup-next')).toBeInViewport({ ratio: 1 });
+
+      await main.getByTestId('llm-provider').selectOption('fake');
+      await main.getByTestId('llm-model').fill('fake-model');
+      await main.getByTestId('llm-model').press('Enter');
+      await main.getByTestId('llm-test').click();
+      await expect(main.getByTestId('verify-result')).toHaveAttribute('data-ok', 'true');
+
+      await resize('min');
+      // The page starts at its top, so nothing is out of reach above it.
+      await main.evaluate(() => document.querySelector('[data-testid="setup"]')!.scrollTo(0, 0));
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await wheelDown();
+      await expect(main.getByTestId('setup-next')).toBeInViewport({ ratio: 1 });
+      await main.getByTestId('setup-next').click();
+      await expect(main.getByTestId('stt-provider')).toBeVisible();
+      await wheelDown();
+      await expect(main.getByTestId('setup-skip')).toBeInViewport({ ratio: 1 });
+      await expect(main.getByTestId('setup-finish')).toBeInViewport({ ratio: 1 });
+
+      await resize('default');
+      await wheelDown();
+      await expect(main.getByTestId('setup-skip')).toBeInViewport({ ratio: 1 });
+      await expect(main.getByTestId('setup-finish')).toBeInViewport({ ratio: 1 });
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
   test('while a meeting runs, Open Howdunnit shows the main window, closing hides it, End brings it back', async () => {
     test.setTimeout(120_000);
     const { app, main, cleanup } = await bootMeetingApp('silent', 'howdunnit-e2e-close-');
