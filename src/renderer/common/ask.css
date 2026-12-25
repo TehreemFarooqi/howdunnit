@@ -25,6 +25,12 @@
   padding: 1px 4px;
   border-radius: var(--radius-s);
 }
+/* A block of code wraps inside the card: a long line never makes the card, or the bar, scroll sideways. */
+.hd-answer .ask-body pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* Lists in an answer. The markers are the ink colour; the container keeps pre-wrap, so the renderer writes no newline between items. */
 .hd-answer .ask-body .md-list {
   margin: 0;
