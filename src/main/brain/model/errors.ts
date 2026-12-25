@@ -13,6 +13,14 @@ export function isDiskFull(err: unknown): boolean {
   return errorCode(err) === 'ENOSPC' || (errcode !== undefined && (errcode & 0xff) === SQLITE_FULL);
 }
 
+/** SQLite's result codes for a file that is damaged, or is no database: SQLITE_CORRUPT and SQLITE_NOTADB. */
+const SQLITE_DAMAGED: ReadonlySet<number> = new Set([11, 26]);
+
+export function isDamaged(err: unknown): boolean {
+  const { errcode } = (err ?? {}) as { errcode?: number };
+  return errcode !== undefined && SQLITE_DAMAGED.has(errcode & 0xff);
+}
+
 /** What a log may say about an error: its name, and its code when it is a short constant. Never its message, which can hold paths or text. */
 export function errorTag(err: unknown): string {
   if (!(err instanceof Error)) return typeof err;

@@ -2,7 +2,8 @@ import { app, dialog, type BrowserWindow } from 'electron';
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import type { ProjectEntry, ProjectInfo } from '../../../shared/types';
-import { OTHER_VERSION, storedCoverageSummary } from '../../brain/index/coverage';
+import { INDEX_DAMAGED, OTHER_VERSION, storedCoverageSummary } from '../../brain/index/coverage';
+import { isDamaged } from '../../brain/model/errors';
 import { IndexSchemaError, Store } from '../../brain/index/store';
 import { projectId, rulesFor } from '../../brain/index/paths';
 import { projectEntry } from '../../../shared/settings-schema';
@@ -28,15 +29,16 @@ export function getProject(id: string): ProjectEntry | undefined {
     .projects.find((p) => p.id === id);
 }
 
-/** What an index file holds: a current index of the code, a layout this version does not open, or neither. */
-function indexIn(db: string): 'current' | 'other-version' | null {
+/** What an index file holds: a current index of the code, a layout this version does not open, damage, or none of these. */
+function indexIn(db: string): 'current' | 'other-version' | 'damaged' | null {
   if (!existsSync(db)) return null;
   let store: Store | undefined;
   try {
     store = new Store(db);
     return store.fileTable.hasCurrentFileIndex() ? 'current' : null;
   } catch (err) {
-    return err instanceof IndexSchemaError ? 'other-version' : null;
+    if (err instanceof IndexSchemaError) return 'other-version';
+    return isDamaged(err) ? 'damaged' : null;
   } finally {
     try {
       store?.close();
@@ -75,6 +77,7 @@ export function listProjects(): ProjectInfo[] {
       // A summary alone is not enough: a read that could not list the code, or a full re-read that did not end, leaves one.
       indexed: summary !== null && index === 'current',
       ...(index === 'other-version' ? { indexProblem: OTHER_VERSION } : {}),
+      ...(index === 'damaged' ? { indexProblem: INDEX_DAMAGED } : {}),
       hasIndexFile: existsSync(db),
       summary,
       active: p.id === s.activeProjectId,

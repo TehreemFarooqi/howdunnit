@@ -1,8 +1,8 @@
 import type { CoverageSummary, SyncProgress } from '../../shared/types';
-import { coverageSummary, OTHER_VERSION } from './index/coverage';
+import { coverageSummary, INDEX_DAMAGED, OTHER_VERSION } from './index/coverage';
 import type { GitRunner } from './index/git';
 import { IndexSchemaError } from './index/store';
-import { errorCode, isDiskFull } from './model/errors';
+import { errorCode, isDamaged, isDiskFull } from './model/errors';
 import { syncProject } from './sync-project';
 
 export interface IndexJobInput {
@@ -27,6 +27,7 @@ const DISK_FULL = 'What was read could not be saved, because the disk is full. F
 /** The sentence for a failure the person can act on, or undefined. */
 function actionOf(err: unknown): string | undefined {
   if (err instanceof IndexSchemaError) return OTHER_VERSION;
+  if (isDamaged(err)) return INDEX_DAMAGED;
   return isDiskFull(err) ? DISK_FULL : undefined;
 }
 

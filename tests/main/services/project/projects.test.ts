@@ -522,6 +522,18 @@ describe('a project with no current index of its code', () => {
   });
 });
 
+describe('a project whose index file is damaged', () => {
+  it('says so and what helps', async () => {
+    const { addProject, listProjects, indexPathFor } = await load();
+    const folder = join(base, 'damaged');
+    mkdirSync(folder);
+    const { id } = addProject(folder);
+    mkdirSync(join(indexPathFor(id), '..'), { recursive: true });
+    writeFileSync(indexPathFor(id), 'this is not a database, '.repeat(50));
+    expect(listProjects()[0]).toMatchObject({ indexed: false, indexProblem: expect.stringMatching(/damaged.*Remove/) });
+  });
+});
+
 describe('removing a project whose index is of another version', () => {
   it('deletes the old index, so that adding the folder again starts afresh', async () => {
     const { addProject, removeProject, indexPathFor } = await load();

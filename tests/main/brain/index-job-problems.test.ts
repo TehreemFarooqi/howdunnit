@@ -21,6 +21,8 @@ describe('a read that failed for a reason the person can act on', () => {
     ['the disk is full', coded({ code: 'ENOSPC' })],
     ['the database says the disk is full', coded({ code: 'ERR_SQLITE_ERROR', errcode: 13 })],
     ['the index is of another version', new IndexSchemaError('other-version')],
+    ['SQLite says the index is damaged', coded({ code: 'ERR_SQLITE_ERROR', errcode: 11 })],
+    ['SQLite says the index is no database', coded({ code: 'ERR_SQLITE_ERROR', errcode: 26 })],
   ])('says so when %s', async (_name, error) => {
     const m = await failed(error);
     expect(m.actionable).toBe(true);
@@ -32,6 +34,10 @@ describe('a read that failed for a reason the person can act on', () => {
     const other = await failed(new IndexSchemaError('other-version'));
     expect(full.message).not.toBe(other.message);
     expect(other.message).toContain('Remove project');
+  });
+
+  it('says of a damaged index what helps', async () => {
+    expect((await failed(coded({ errcode: 267 }))).message).toMatch(/damaged.*Remove project/);
   });
 
   it('keeps the general message for any other failure', async () => {

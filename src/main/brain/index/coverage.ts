@@ -24,6 +24,10 @@ export function unreadableChatLine(n: number): string {
 export const OTHER_VERSION =
   'This project’s index was made by another version of Howdunnit. Remove the project with Remove project in its menu, then add its folder again with Connect new project.';
 
+/** The window sentence for an index file SQLite cannot read. */
+export const INDEX_DAMAGED =
+  'The index of this project is damaged. Remove the project with Remove project in its menu, then add its folder again with Connect new project.';
+
 /** Window sentences for code that could not be read: what is wrong and what to do. */
 const CODE_UNREAD: Record<RepoProblem, string> = {
   'no-git':
