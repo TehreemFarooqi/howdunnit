@@ -16,6 +16,7 @@ export type AgentErrorCategory =
   | 'spend limit'
   | 'model'
   | 'too large'
+  | 'no memory'
   | 'request refused'
   | 'declined'
   | 'rate limit'
@@ -245,8 +246,8 @@ export function classifyAgentError(
   if (reason) return withStatus(`account:${reason}`);
   // Before the 401/403 check too: one of the safety codes comes as a 403.
   if (links.some((e) => e.name === 'AnswerRefusedError') || shows(said, DECLINED)) return withStatus('declined');
-  // Before the status checks: Ollama answers 500 for it. A smaller request needs less, so it counts as too large.
-  if (shows(said, NO_MEMORY)) return withStatus('too large');
+  // Before the status checks: Ollama answers 500 for it.
+  if (shows(said, NO_MEMORY)) return withStatus('no memory');
   // The account has no key, no credit of its own and no model the person chose: a refusal of its sign-in is a lost sign-in, and the
   // readings below that blame a key, money or a model are for the other providers only.
   const account = providerId === howdunnitSpec.id;

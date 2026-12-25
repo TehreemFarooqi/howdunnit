@@ -28,15 +28,22 @@ export function ollamaEnd(doneReason: unknown): StreamEnd {
 /** Ollama's own default context size, and the step a larger one is rounded up to. */
 const CONTEXT_STEP = 4096;
 
-/** The size last asked for, by server and model. Ollama loads a model again when the size changes, which takes seconds. */
+/**
+ * The size last asked for, by server and model, preparing apart from questions so that a meeting does not run at the preparation's size.
+ * Ollama loads a model again when the size changes, which takes seconds.
+ */
 const askedSizes = new Map<string, number>();
 
 /**
- * The context Ollama is to load: the request, counted generously at three characters a token, and the answer. Without it Ollama keeps its
- * own size and silently cuts off the beginning of a longer request.
+ * The context Ollama is to load: the request, counted generously at three characters a token, and room for the answer. Without it Ollama
+ * keeps its own size and silently cuts off the beginning of a longer request. The room is as long as the request, at least one step and
+ * never above the limit: the limit itself would load a large context for every small call.
  */
 function contextSize(chars: number, maxTokens: number): number {
-  return Math.max(1, Math.ceil((chars / 3 + maxTokens) / CONTEXT_STEP)) * CONTEXT_STEP;
+  const input = chars / 3;
+  const room = Math.max(CONTEXT_STEP, input);
+  const answer = maxTokens < 0 ? room : Math.min(room, maxTokens);
+  return Math.max(1, Math.ceil((input + answer) / CONTEXT_STEP)) * CONTEXT_STEP;
 }
 
 // Local Ollama server — no API key, fully offline. Streams NDJSON from /api/chat.
@@ -98,7 +105,7 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
     const messages = [{ role: 'system', content: joinSystem(req) }, ...messagesWithEvidence(req)];
     const chars = messages.reduce((n, m) => n + m.content.length, 0);
     // Never less than before: a meeting alternates a short question check and a long answer on one model.
-    const model = `${url}\n${req.model}`;
+    const model = `${url}\n${req.model}\n${req.purpose === 'preparation'}`;
     const numCtx = Math.max(askedSizes.get(model) ?? 0, contextSize(chars, req.maxTokens));
     askedSizes.set(model, numCtx);
     /** An error with what Ollama said, for errors.ts to read its `error` field. A size there was no memory for is not asked for again. */
@@ -153,10 +160,11 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
         j = JSON.parse(line) as OllamaRecord;
       } catch {
         // The parse error quotes the start of the line; a fixed message keeps upstream text out of every error.
-        throw new Error(OLLAMA_BAD_RECORD);
+        throw new ConnectionClosedError(OLLAMA_BAD_RECORD);
       }
       // Ollama streams an error record when a generation fails part-way; the text so far is not an answer.
-      if (j.error !== undefined) throw failure(OLLAMA_ERROR_RECORD, j);
+      // As a server error, so it is waited for like one; errors.ts reads too little memory from what was said, before the status.
+      if (j.error !== undefined) throw failure(OLLAMA_ERROR_RECORD, j, { status: 500 });
       if (!begun) {
         begun = true;
         ctx.onReply?.();

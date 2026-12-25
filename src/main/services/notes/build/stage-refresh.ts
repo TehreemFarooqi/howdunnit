@@ -129,7 +129,8 @@ export function afterRefusal(
 ): 'again' | 'less' | null {
   const { category } = classifyAgentError(err, ctx.llm.provider);
   if (category === 'request refused' && !again) return 'again';
-  return (category === 'request refused' || category === 'too large') && canShrink(room, sent) ? 'less' : null;
+  const smaller = category === 'request refused' || category === 'too large' || category === 'no memory';
+  return smaller && canShrink(room, sent) ? 'less' : null;
 }
 
 interface Due {

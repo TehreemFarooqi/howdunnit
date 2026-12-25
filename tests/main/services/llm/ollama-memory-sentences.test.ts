@@ -28,11 +28,11 @@ describe('Ollama on a computer without the memory for the model', () => {
       },
     );
     expect(error.mock.calls[0][0]).toMatch(/not have enough memory.*smaller one in Settings/);
-    expect(error.mock.calls[0][2]).toMatchObject({ cause: 'too large' });
+    expect(error.mock.calls[0][2]).toMatchObject({ cause: 'no memory' });
   });
 
   it('the project card says so too', () => {
-    expect(errorText('too large', 'ollama', 'm')).toMatch(/not have enough memory.*smaller one in Settings/);
-    expect(errorText('too large', 'anthropic', 'm')).not.toMatch(/memory/);
+    expect(errorText('no memory', 'ollama', 'm')).toMatch(/not have enough memory.*smaller one in Settings/);
+    expect(errorText('too large', 'ollama', 'm')).not.toMatch(/memory/);
   });
 });

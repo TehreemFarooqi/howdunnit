@@ -49,6 +49,7 @@ export const ERROR_TEXT: Record<string, string> = {
     'The spending limit set with the AI provider is reached. Raise it there or wait for the reset, then press Continue preparing.',
   'too large':
     'The model takes too little text for this project, even in the smallest requests. Choose another model or provider in Settings.',
+  'no memory': `${NO_MEMORY_SENTENCE}, then press Continue preparing.`,
   'request refused':
     'The AI provider did not accept the request. Look for a notice in your account with the provider, then press Continue preparing.',
   // Only a declined overview ends a preparation: every other declined piece has its text or its line.
@@ -100,8 +101,6 @@ function noModelText(provider: string, model: string): string {
 /** The sentence of a build that a provider's error stopped, by the error's category. */
 export function errorText(category: string, provider: string, model: string): string {
   if (category === 'model') return noModelText(provider, model);
-  // From Ollama `too large` means this computer's memory (see answer-runner.ts).
-  if (category === 'too large' && provider === 'ollama') return `${NO_MEMORY_SENTENCE}, then press Continue preparing.`;
   const own = isAccountProviderId(provider)
     ? ACCOUNT_ERROR_TEXT[category]
     : specOf(provider)?.kind === 'address'

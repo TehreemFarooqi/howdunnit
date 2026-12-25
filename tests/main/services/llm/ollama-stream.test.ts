@@ -173,7 +173,12 @@ describe('how an Ollama stream ends', () => {
 });
 
 describe('the context size Ollama is asked for', () => {
-  async function numCtx(chars: number, maxTokens: number, model = 'llama3'): Promise<unknown> {
+  async function numCtx(
+    chars: number,
+    maxTokens: number,
+    model = 'llama3',
+    purpose?: LlmRequest['purpose'],
+  ): Promise<unknown> {
     let body: { options: Record<string, unknown> } | undefined;
     vi.stubGlobal(
       'fetch',
@@ -183,7 +188,14 @@ describe('the context size Ollama is asked for', () => {
       }),
     );
     for await (const _ of ollamaProvider.stream(
-      { ...req, model, system: [{ text: 'x'.repeat(chars) }], messages: [{ role: 'user', content: 'q' }], maxTokens },
+      {
+        ...req,
+        model,
+        system: [{ text: 'x'.repeat(chars) }],
+        messages: [{ role: 'user', content: 'q' }],
+        maxTokens,
+        purpose,
+      },
       ctx,
     ))
       void _;
@@ -194,6 +206,17 @@ describe('the context size Ollama is asked for', () => {
     expect(await numCtx(10, 100)).toBe(4096);
     // 30,000 characters are about 10,000 tokens; with 1,500 of answer that is over two steps.
     expect(await numCtx(30_000, 1_500)).toBe(12_288);
+  });
+
+  it('keeps room for an answer as long as the request, not for the whole limit', async () => {
+    expect(await numCtx(10, 48_000, 'small')).toBe(8192);
+    expect(await numCtx(30_000, 48_000, 'large')).toBe(20_480);
+  });
+
+  it('keeps the size of preparing apart from the size of questions', async () => {
+    expect(await numCtx(60_000, 48_000, 'both', 'preparation')).toBe(40_960);
+    expect(await numCtx(10, 100, 'both')).toBe(4096);
+    expect(await numCtx(10, 100, 'both', 'preparation')).toBe(40_960);
   });
 
   it('does not ask a model for less than before, so a short question check does not make Ollama load it again', async () => {

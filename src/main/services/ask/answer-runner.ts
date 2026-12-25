@@ -17,7 +17,6 @@ import {
   type AccountReason,
 } from '../../../shared/account-reasons';
 import { isAccountProviderId, specOf } from '../../../shared/providers';
-import { ollamaSpec } from '../../../shared/provider-specs/ollama';
 import { NO_MEMORY_SENTENCE } from '../llm/memory-sentence';
 import type { AnswerTrace } from '../../brain/answer/pipeline';
 import { providerContext } from '../config/provider-context';
@@ -152,6 +151,7 @@ export type ErrorCategory =
   | 'spend limit'
   | 'model'
   | 'too large'
+  | 'no memory'
   | 'request refused'
   | 'refused'
   | 'rate limit'
@@ -207,6 +207,7 @@ const SENTENCES: Record<ErrorCategory, (name: string, ownAddress: boolean, after
     ownAddress
       ? `${name}: the server did not accept the request. Check the model and the address in Settings${after}.`
       : `${name} did not accept the request. Look for a notice in your account there.`,
+  'no memory': (_, __, after) => `${NO_MEMORY_SENTENCE}${after}.`,
   refused: (name) => `${name} declined to answer this question. Ask it in other words.`,
   'rate limit': (name) => `${name} is limiting requests. Wait a moment, then ask again.`,
   overloaded: (name) => `${name} is busy. Ask again in a moment.`,
@@ -223,8 +224,6 @@ const SENTENCES: Record<ErrorCategory, (name: string, ownAddress: boolean, after
 function sentence(providerId: string, category: ErrorCategory, inMeeting: boolean): string {
   const spec = specOf(providerId);
   const after = inMeeting ? ' after the meeting ends' : '';
-  // Ollama cuts a long request short rather than refusing it, so from it `too large` means the computer's memory.
-  if (providerId === ollamaSpec.id && category === 'too large') return `${NO_MEMORY_SENTENCE}${after}.`;
   return SENTENCES[category](spec?.displayName ?? providerId, spec?.kind === 'address', after);
 }
 
@@ -242,7 +241,14 @@ function describeError(providerId: string, classified: ClassifiedError, inMeetin
   return sentence(providerId, category, inMeeting);
 }
 
-const PERSON_MUST_ACT: ReadonlySet<ErrorCategory> = new Set(['auth', 'no credit', 'spend limit', 'model', 'too large']);
+const PERSON_MUST_ACT: ReadonlySet<ErrorCategory> = new Set([
+  'auth',
+  'no credit',
+  'spend limit',
+  'model',
+  'too large',
+  'no memory',
+]);
 /** The account's reasons that pass by themselves or leave the person nothing to do. */
 const NOTHING_TO_DO: ReadonlySet<AccountReason> = new Set([
   'rate_limited',

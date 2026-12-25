@@ -78,6 +78,20 @@ describe('mineDecisions', () => {
     expect(buildEpisodes(store)).toHaveLength(1);
   });
 
+  it('ends the pass for too little memory, and counts no failure against a piece', async () => {
+    const store = new Store(':memory:');
+    seed(store, 6);
+    // With a status that would count against the piece if it were read as a plain refusal.
+    const error = Object.assign(new Error('x'), { status: 500, data: { error: 'model requires more system memory' } });
+    for (let build = 0; build < 4; build++) {
+      const { call } = scriptedCall(Array<Error>(6).fill(error));
+      const r = await mineDecisions(deps(store, call));
+      expect(r.refused).toBe('no memory');
+    }
+    expect(buildEpisodes(store)).toHaveLength(6);
+    store.close();
+  });
+
   it('counts a call that throws as malformed and does not mark the episode mined', async () => {
     const store = new Store(':memory:');
     seed(store, 1);

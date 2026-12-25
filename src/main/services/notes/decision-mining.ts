@@ -32,7 +32,7 @@ export const MINING_CONCURRENCY = 8;
 /** Failed calls in a row after which the pass gives up. */
 const MAX_FAILURES_IN_ROW = 3;
 /** What no other piece can fare better under, as the account's refusals: the pass ends at once, and the build says why. */
-const ENDS_THE_PASS = new Set<string>(['auth', 'no credit', 'spend limit', 'model']);
+const ENDS_THE_PASS = new Set<string>(['auth', 'no credit', 'spend limit', 'model', 'no memory']);
 /** What the piece itself may be the cause of: a failed try of it. */
 const PIECE_FAILS = new Set<string>(['declined', 'too large', 'request refused', 'provider error']);
 /** The most one mining call may write: a list of short records. */

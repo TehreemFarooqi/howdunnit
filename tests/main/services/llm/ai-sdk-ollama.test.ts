@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runAgent, type RunAgentOptions } from '../../../../src/main/services/llm/ai-sdk';
 import { classifyAgentError, retryAfterMs } from '../../../../src/main/services/llm/errors';
 import { getLlmProvider } from '../../../../src/main/services/llm/registry';
+import { afterRefusal } from '../../../../src/main/services/notes/build/stage-refresh';
 
 const options = (over: Partial<RunAgentOptions> = {}): RunAgentOptions => ({
   provider: 'ollama',
@@ -74,6 +75,10 @@ describe('a preparation call to Ollama', () => {
     expect(await category()).toBe('overloaded');
     serve(() => records({ message: { content: 'half' } }));
     expect(await category()).toBe('network');
+    serve(() => records({ message: { content: 'half' } }, { error: 'unexpected EOF' }));
+    expect(await category()).toBe('overloaded');
+    serve(() => new Response('{"message":{"content":"half"}}\n<html>\n'));
+    expect(await category()).toBe('network');
     vi.stubGlobal('fetch', async () => {
       throw new TypeError('fetch failed');
     });
@@ -99,11 +104,11 @@ describe('a computer without the memory for the context', () => {
       status: 500,
     });
 
-  it('is read as a request too large, and the next one asks for no more than it needs', async () => {
+  it('is read as too little memory, and the next one asks for no more than it needs', async () => {
     let fail = true;
     const sent = serve(() => (fail ? noMemory() : answer()));
     const error = await caught(runAgent(options({ model: 'big' })));
-    expect(classifyAgentError(error, 'ollama').category).toBe('too large');
+    expect(classifyAgentError(error, 'ollama').category).toBe('no memory');
     fail = false;
     await runAgent(options({ model: 'big', messages: [{ role: 'user', content: 'short' }] }));
     expect(sent[1].body.options.num_ctx).toBe(4096);
@@ -111,6 +116,14 @@ describe('a computer without the memory for the context', () => {
 
   it('is read the same from a record inside the reply', async () => {
     serve(() => records({ error: 'model requires more system memory (12.1 GiB) than is available (7.9 GiB)' }));
-    expect(classifyAgentError(await caught(runAgent(options())), 'ollama').category).toBe('too large');
+    expect(classifyAgentError(await caught(runAgent(options())), 'ollama').category).toBe('no memory');
+  });
+});
+
+describe('a request with less to hold', () => {
+  it('is asked of the preparation for too little memory as for too large', () => {
+    const error = Object.assign(new Error('x'), { status: 500, data: { error: 'model requires more system memory' } });
+    const ctx = { llm: { provider: 'ollama' } } as never;
+    expect(afterRefusal(ctx, error, { chars: 200_000, halvings: 0, start: 200_000 }, false, 190_000)).toBe('less');
   });
 });

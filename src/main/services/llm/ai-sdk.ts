@@ -382,6 +382,7 @@ async function runOllama(opts: RunAgentOptions): Promise<RunAgentResult> {
       messages: opts.messages,
       model: opts.model,
       maxTokens: opts.maxOutputTokens ?? -1, // Ollama's "no limit"
+      purpose: 'preparation',
     },
     {
       apiKey: opts.apiKey,
