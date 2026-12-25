@@ -12,7 +12,8 @@ import { CONSENT_KEY, consentRecord, notesInUse, readConsent } from './notes-usa
 import { PlanRefusedError, UserFacingError } from '../../ipc/user-facing-error';
 import { buildNotes } from './build/orchestrator';
 import { pageWorkOf } from './build/plan-fit';
-import { countedParts } from '../../brain/understand/guide/kept';
+import { countedParts, declinedIds } from '../../brain/understand/guide/kept';
+import { declinedOutOfDate } from './build/stage-refresh';
 import { systemPagePending } from './build/stored-notes';
 import { newImportantFiles } from './build/stage-map';
 import { buildMapDigest } from '../../brain/understand/map-digest';
@@ -72,11 +73,22 @@ export const projectsFullSentence = (limit: number): string =>
 export const OUT_OF_DATE = 'Some pages are out of date. Prepare the project to update them.';
 export const STILL_OUT_OF_DATE = 'Some pages are still out of date. Press Catch up on changes to finish.';
 
-/** What to tell the user about the notes: some pages are out of date, or null. */
-function staleNote(consent: NotesConsent | null, tree: NoteTree, running: boolean): string | null {
-  if (!consent?.on) return tree.catalogue().some((c) => c.status === 'stale') ? OUT_OF_DATE : null;
-  if (!running && tree.catalogue().some((c) => c.status === 'stale')) return STILL_OUT_OF_DATE;
-  return null;
+/**
+ * What to tell the user about the notes: some pages are out of date, or null. Of the pages the provider declined to write
+ * again (`declined` of them) a catch-up finishes none, so nothing says it will when they are all there is.
+ */
+function staleNote(consent: NotesConsent | null, tree: NoteTree, running: boolean, declined: number): string | null {
+  const stale = tree.catalogue().filter((c) => c.status === 'stale').length;
+  if (!consent?.on) return stale > 0 ? OUT_OF_DATE : null;
+  return !running && stale > declined ? STILL_OUT_OF_DATE : null;
+}
+
+function gapsOf(store: Store, tree: NoteTree): NonNullable<NotesStatus['leftOut']> {
+  return {
+    files: store.entries.leftOutCount(),
+    parts: declinedIds(store).length,
+    outdated: declinedOutOfDate({ store, tree }),
+  };
 }
 
 /**
@@ -291,11 +303,13 @@ export class NotesService {
       const missing = notes.length > 0 ? pagesMissing(store, tree) : 0;
       const pendingHistory = this.pendingOf(id, store, !!run);
       const consent = this.consentOf(id, store);
+      const gaps = gapsOf(store, tree);
       return {
+        ...(gaps.files + gaps.parts + gaps.outdated > 0 ? { leftOut: gaps } : {}),
         stored: readStopRecord(store),
         consent,
         usable: notesInUse(store),
-        staleNote: staleNote(consent, tree, !!run),
+        staleNote: staleNote(consent, tree, !!run, gaps.outdated),
         notes,
         missing,
         pendingHistory,

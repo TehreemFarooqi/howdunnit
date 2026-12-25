@@ -262,6 +262,34 @@ export function stoppedLine(last: NonNullable<NotesStatus['last']>): CardView['s
 export const historyLeftLine = (pieces: number): string =>
   `${plural(pieces, 'piece')} of history left to read. Press Continue preparing to read more.`;
 
+/** The line for what the notes are known to lack, or null when they lack nothing. */
+export function leftOutLine(leftOut: NotesStatus['leftOut']): string | null {
+  if (!leftOut) return null;
+  const { files, parts, outdated } = leftOut;
+  const lines: string[] = [];
+  if (files > 0)
+    lines.push(
+      `${plural(files, 'file')} ${files === 1 ? 'was' : 'were'} left out, because the AI provider gave nothing usable for ${files === 1 ? 'it' : 'them'}. ${files === 1 ? 'Its' : 'Their'} code is still used in answers.`,
+    );
+  if (parts > 0) lines.push(`The AI provider declined to write ${plural(parts, 'part')} of the project notes.`);
+  if (outdated > 0)
+    lines.push(
+      `The AI provider declined to write ${plural(outdated, 'page')} again, so ${outdated === 1 ? 'it stays' : 'they stay'} out of date.`,
+    );
+  return lines.join(' ');
+}
+
+/** An ordinary line under the facts, or none. */
+const plainLine = (...texts: Array<string | null>): CardView['stoppedLine'] => {
+  const text = texts.filter(Boolean).join(' ');
+  return text ? { text, error: false } : null;
+};
+
+export const FOLDER_MISSING_LINE =
+  'The folder was moved, renamed or deleted. Put it back where it was, or remove the project and add the folder again.';
+export const BUILD_CUT_OFF_LINE = 'Preparing was cut off before it finished. Press Continue preparing to finish.';
+export const READ_CUT_OFF_LINE = 'Reading stopped before it finished. Press Prepare project to read it again.';
+
 /** The stored reason a prepare did not start, or null. */
 const notStartedReason = (n: NotesStatus): string | null =>
   n.last?.reason === 'not-started' && n.last.message ? n.last.message : null;
@@ -303,6 +331,7 @@ function cardViewBase(
       status: 'folder-missing',
       statusText: 'Folder not found',
       facts: null,
+      stoppedLine: { text: FOLDER_MISSING_LINE, error: true },
       start: 'none',
       menu: NO_MENU,
     };
@@ -362,11 +391,13 @@ function cardViewBase(
     };
   }
   if (!p.indexed) {
+    const reason = notStartedReason(n);
     return {
       ...base,
       status: 'not-read',
       statusText: p.hasIndexFile ? 'Reading did not finish' : 'Not read yet',
-      reason: notStartedReason(n),
+      reason,
+      stoppedLine: reason === null && p.hasIndexFile ? plainLine(READ_CUT_OFF_LINE) : null,
       start: 'none',
       // Interim label: the action is completed by the prepare sheet.
       fix: { kind: 'read', label: 'Prepare project', disabled: false },
@@ -410,8 +441,15 @@ function cardViewBase(
       fix: fix('continue', 'Prepare project'),
     };
   }
+  const leftOut = leftOutLine(n.leftOut);
   if (n.notes.some((x) => x.status === 'stale')) {
-    return { ...common, status: 'out-of-date', statusText: 'Out of date', fix: fix('catch-up', 'Catch up on changes') };
+    return {
+      ...common,
+      status: 'out-of-date',
+      statusText: 'Out of date',
+      stoppedLine: plainLine(leftOut),
+      fix: fix('catch-up', 'Catch up on changes'),
+    };
   }
   // Pages missing, no page stale and no stop record: a build that was cut off (a crash, a closed app). It is not out of date; it was never finished.
   if (n.missing > 0)
@@ -419,6 +457,7 @@ function cardViewBase(
       ...common,
       status: 'not-finished',
       statusText: 'Not finished',
+      stoppedLine: plainLine(BUILD_CUT_OFF_LINE, leftOut),
       fix: fix('continue', 'Continue preparing'),
     };
   // History left unread (a build cut off in it, or one that reached its bound): not out of date, and Start meeting still works. Continue preparing reads the next pieces.
@@ -427,10 +466,16 @@ function cardViewBase(
       ...common,
       status: 'history-left',
       statusText: 'Ready, history left',
-      stoppedLine: { text: historyLeftLine(n.pendingHistory), error: false },
+      stoppedLine: plainLine(historyLeftLine(n.pendingHistory), leftOut),
       fix: fix('continue', 'Continue preparing'),
     };
-  return { ...common, status: 'ready', statusText: 'Ready', fix: fix('catch-up', 'Catch up on changes') };
+  return {
+    ...common,
+    status: 'ready',
+    statusText: 'Ready',
+    stoppedLine: plainLine(leftOut),
+    fix: fix('catch-up', 'Catch up on changes'),
+  };
 }
 
 export type StopKind = 'index' | 'build';

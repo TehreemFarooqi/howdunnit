@@ -189,4 +189,9 @@ export interface NotesStatus {
   pendingHistory: number;
   /** Why the build cannot start now, or null when it can. */
   blocked: string | null;
+  /**
+   * What the notes are known to lack, absent when nothing is: files left out, parts and chapters the provider declined to
+   * write, and pages that stay out of date because it declined to write them again.
+   */
+  leftOut?: { files: number; parts: number; outdated: number };
 }

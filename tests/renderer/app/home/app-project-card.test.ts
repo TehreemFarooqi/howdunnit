@@ -981,3 +981,54 @@ describe('cardView: a first read or a first prepare has no Start meeting', () =>
     expect(v.facts).toBeNull();
   });
 });
+
+describe('cardView: what is missing is said on the card', () => {
+  const notes = [note({ id: 'f', kind: 'feature', status: 'fresh' })];
+  const prepared = (over: Partial<NotesStatus> = {}): CardView => cardView(project(), status({ notes, ...over }), null);
+
+  it('has an ordinary line with the numbers on a ready card with files left out and parts declined', () => {
+    const v = prepared({ leftOut: { files: 3, parts: 2, outdated: 0 } });
+    expect(v.status).toBe('ready');
+    expect(v.stoppedLine).toMatchObject({ error: false });
+    expect(v.stoppedLine!.text).toMatch(/3 files/);
+    expect(v.stoppedLine!.text).toMatch(/2 parts/);
+    expect(liveText(v, null)).toContain('3 files');
+    expect(prepared().stoppedLine).toBeNull();
+  });
+
+  it('adds it to the line about history left to read', () => {
+    const v = prepared({ pendingHistory: 7, leftOut: { files: 1, parts: 0, outdated: 0 } });
+    expect(v.status).toBe('history-left');
+    expect(v.stoppedLine!.text).toMatch(/7 pieces of history.*1 file /);
+  });
+
+  it('says on an out-of-date card how many pages were declined, and offers Catch up', () => {
+    const v = prepared({
+      notes: [note({ id: 'f', kind: 'feature', status: 'stale' })],
+      leftOut: { files: 0, parts: 0, outdated: 2 },
+    });
+    expect(v.status).toBe('out-of-date');
+    expect(v.stoppedLine!.text).toMatch(/2 pages/);
+    expect(v.fix).toMatchObject({ kind: 'catch-up', disabled: false });
+  });
+
+  it.each([
+    ['a preparation that was cut off', () => prepared({ missing: 2 }), 'Continue preparing'],
+    [
+      'a reading that was cut off',
+      () => cardView(project({ indexed: false, hasIndexFile: true }), status({ notes: [] }), null),
+      'Prepare project',
+    ],
+  ])('says what to press after %s', (_name, view, label) => {
+    const v = view();
+    expect(v.fix!.label).toBe(label);
+    expect(v.stoppedLine!.text).toContain(label);
+    expect(v.stoppedLine!.error).toBe(false);
+  });
+
+  it('says why a folder that is not there is a problem', () => {
+    const v = cardView(project({ folderExists: false }), status({ notes }), null);
+    expect(v.stoppedLine).toMatchObject({ error: true });
+    expect(v.menu.remove).toBe(true);
+  });
+});
