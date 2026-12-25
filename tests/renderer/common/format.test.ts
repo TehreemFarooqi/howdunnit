@@ -204,6 +204,13 @@ describe('summaryLines when tracked files are missing', () => {
 });
 
 describe('skipExampleLines', () => {
+  it('tells how to include a file only when a skipped one can be brought back that way', () => {
+    const none = skipExampleLines([{ reason: 'documentation', count: 3, examples: ['README.md'] }]);
+    expect(none.join()).toContain('README.md');
+    expect(none).not.toContain(REINCLUDE_HINT);
+    const some = skipExampleLines([{ reason: 'lockfile', count: 1, examples: ['package-lock.json'] }]);
+    expect(some).toContain(REINCLUDE_HINT);
+  });
   it('writes no line for a reason whose example list is empty', () => {
     expect(skipExampleLines([{ reason: 'binary', count: 2, examples: [] }])).toEqual([]);
   });

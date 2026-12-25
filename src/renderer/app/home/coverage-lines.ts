@@ -1,17 +1,18 @@
-import { REINCLUDE_HINT, canReinclude, skipLabel } from '../../../shared/skip-labels';
+import { MISSING_ON_DISK, REINCLUDE_HINT, canReinclude, skipLabel } from '../../../shared/skip-labels';
 import type { CoverageSummary } from '../../../shared/types';
 import { plural } from '../../common/format';
 
-/** One line per skip reason that has example paths, then how to re-include. Reasons without examples (secrets) show only in the count. */
+/** One line per skip reason that has example paths, then how to re-include where that applies. Reasons without examples (secrets) show only in the count. */
 export function skipExampleLines(skipped: CoverageSummary['skipped']): string[] {
   const lines = skipped.flatMap(({ reason, count, examples }) =>
-    examples && examples.length > 0 && canReinclude(reason)
+    examples && examples.length > 0 && reason !== MISSING_ON_DISK
       ? [
           `Skipped as ${skipLabel(reason)}: ${count} (e.g. ${examples.join(', ')}${count > examples.length ? ', …' : ''})`,
         ]
       : [],
   );
-  return lines.length ? [...lines, REINCLUDE_HINT] : [];
+  const hint = skipped.some((x) => (x.examples?.length ?? 0) > 0 && canReinclude(x.reason));
+  return hint ? [...lines, REINCLUDE_HINT] : lines;
 }
 
 /** What the index found, one line each, for the What was read list on a project card. Numbers and dates only. */

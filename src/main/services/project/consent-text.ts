@@ -141,7 +141,7 @@ function costItem(i: DisclosureInfo): string {
   if (other)
     return `Cost: none tracked, the model runs at ${other}, which is not this ${computerWord(i.platform ?? 'win32')}`;
   if (i.pricing === 'free') return `Cost: none, the model runs on this ${computerWord(i.platform ?? 'win32')}`;
-  if (i.pricing === 'unknown') return "Cost: this endpoint's prices are unknown, so what a build costs is not known";
+  if (i.pricing === 'unknown') return 'Cost: unknown, there is no price list for this provider';
   return `Cost: billed by ${apiName(i.providerName)} for what the build uses. It grows with the amount of code in the project`;
 }
 

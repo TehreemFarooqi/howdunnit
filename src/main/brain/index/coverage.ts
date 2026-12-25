@@ -73,7 +73,7 @@ export function formatCoverage(c: Coverage): string {
   );
   if (!c.repo.problem) {
     const examples = Object.entries(c.repo.skippedExamples ?? {}).filter(([, e]) => e.length);
-    for (const [why, e] of examples.filter(([why]) => canReinclude(why)))
+    for (const [why, e] of examples.filter(([why]) => why !== MISSING_ON_DISK))
       lines.push(
         `    Skipped as ${skipLabel(why)}: ${c.repo.skipped[why] ?? e.length} (e.g. ${e.join(', ')}${(c.repo.skipped[why] ?? 0) > e.length ? ', …' : ''})`,
       );
