@@ -11,7 +11,7 @@ export interface EarlyAnswer {
   /**
    * Gives the held answer a sink: what it has said so far is replayed in order, then it goes on live. Resolves when the run has ended,
    * with true when it said something (a delta, a reference, an end or an error) and false when it said nothing, so the caller can
-   * ask afresh instead.
+   * ask afresh instead. A run that had already ended without `done` or `error` was replaced half way: nothing of it is replayed.
    */
   attach(to: { onPrepared?: (p: AskPrepared) => void; sink: AskSink }): Promise<boolean>;
   /** The turn was not over, or something replaced it: stops the run if it is still going, and drops what it said. */
@@ -57,7 +57,7 @@ export function startEarlyAnswer(o: {
   })();
   return {
     attach: async (to) => {
-      if (cancelled) return false;
+      if (cancelled || (ended && !held.some((e) => e.type === 'done' || e.type === 'error'))) return false;
       target = to;
       for (const e of held.splice(0)) forward(to, e);
       await finished;

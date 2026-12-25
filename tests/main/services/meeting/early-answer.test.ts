@@ -80,3 +80,33 @@ describe('startEarlyAnswer', () => {
     expect(await early.attach({ sink })).toBe(false);
   });
 });
+
+describe('a held answer whose run ended without a result', () => {
+  it('replays nothing and reports false, so the question is asked afresh', async () => {
+    const early = startEarlyAnswer({
+      run: (async (a: Args) => {
+        a.onPrepared?.({ coverage: 'full', topicIds: [] });
+        a.sink.delta('half an answer');
+      }) as never,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    const { log, sink } = sinkLog();
+    const prepared = vi.fn();
+    expect(await early.attach({ onPrepared: prepared, sink })).toBe(false);
+    expect(log).toEqual([]);
+    expect(prepared).not.toHaveBeenCalled();
+  });
+
+  it('a finished one is still replayed, ending in an error or not', async () => {
+    const early = startEarlyAnswer({
+      run: (async (a: Args) => {
+        a.sink.delta('part');
+        a.sink.error('no');
+      }) as never,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    const { log, sink } = sinkLog();
+    expect(await early.attach({ sink })).toBe(true);
+    expect(log).toEqual(['delta:part', 'error:no']);
+  });
+});
