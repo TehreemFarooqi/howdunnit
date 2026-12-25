@@ -6,7 +6,7 @@ import {
   MSG_NOT_STARTED,
   MSG_SPEECH_DISCONNECTED,
 } from '../../../../src/main/services/meeting/meeting-agreement';
-import { OVERLAY, NO_MIC, frame, note, setup } from '../../../helpers/meeting-service';
+import { OVERLAY, NO_MIC, frame, note, setup, goneForGood } from '../../../helpers/meeting-service';
 import { MSG_AGREE_RUNNING } from '../../../../src/shared/constants';
 
 describe('start', () => {
@@ -181,7 +181,7 @@ describe('start', () => {
     if (!r2.ok) throw new Error('start failed');
     expect(r2.meetingId).not.toBe(r.meetingId);
     expect(s.svc.status().meetingId).toBe(r2.meetingId);
-    s.handlers().onClose('error');
+    goneForGood(s.handlers());
     expect(s.svc.status()).toEqual({ state: 'error', message: MSG_SPEECH_DISCONNECTED });
   });
 
@@ -208,7 +208,7 @@ describe('start', () => {
     expect(failed.active).toEqual([true, false]);
     const dropped = setup();
     await dropped.svc.start(OVERLAY);
-    dropped.handlers().onClose('closed');
+    goneForGood(dropped.handlers(), 'closed');
     expect(dropped.active).toEqual([true, false]);
   });
 
@@ -280,7 +280,7 @@ describe('start', () => {
   it('can start again after an error', async () => {
     const s = setup();
     await s.svc.start(OVERLAY);
-    s.handlers().onClose('error');
+    goneForGood(s.handlers());
     expect(s.svc.status().state).toBe('error');
     expect(await s.svc.start(OVERLAY)).toMatchObject({ ok: true });
   });
@@ -354,7 +354,7 @@ describe('ending a meeting', () => {
     const s = setup();
     await s.svc.start(OVERLAY);
     s.handlers().onTurn({ kind: 'end', turnIndex: 0, text: 'something said' });
-    s.handlers().onClose('closed');
+    goneForGood(s.handlers(), 'closed');
     expect(s.svc.status()).toEqual({ state: 'error', message: MSG_SPEECH_DISCONNECTED });
     expect(s.svc.askInput()).toBeNull();
     expect(s.svc.acceptAudio(OVERLAY, frame(), 'others')).toBe(false);

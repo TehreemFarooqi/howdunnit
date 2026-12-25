@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { MeetingStatus } from '../../../src/shared/types';
 import { barView, type BarInput } from '../../../src/renderer/overlay/bar-view';
 import { useOverlayStore } from '../../../src/renderer/overlay/store';
+import { RECONNECTING_NOTHING_HEARD } from '../../../src/renderer/overlay/status';
 
 const listening: MeetingStatus = { state: 'listening', meetingId: 1, projectId: 'p1' };
 const view = (meeting: MeetingStatus, over: Partial<BarInput> = {}) =>
@@ -35,5 +36,33 @@ describe('what main says stops automatic answers', () => {
     expect(useOverlayStore.getState().noticeSeq).toBe(1);
     setMeeting({ ...listening, answerNotices: ['SENTENCE-1', 'SENTENCE-2'] });
     expect(useOverlayStore.getState().noticeSeq).toBe(2);
+  });
+});
+
+describe('a PC audio stream that is being opened again', () => {
+  const lost: MeetingStatus = { ...listening, reconnecting: true, pcOn: true, micOn: false };
+
+  it('is never called listening: the bar says it is reconnecting and that nothing is heard', () => {
+    const v = view(lost);
+    expect(v.stateWord).toBe('Reconnecting…');
+    expect(v.capturing).toBe(false);
+    expect(v.notices).toEqual([RECONNECTING_NOTHING_HEARD]);
+    // The control still switches the source off, which ends the tries.
+    expect(v.pc.state).toBe('on');
+    expect(v.pc.disabled).toBe(false);
+  });
+
+  it('says only the PC audio is not heard while the microphone is', () => {
+    const v = view({ ...lost, micOn: true });
+    expect(v.capturing).toBe(true);
+    expect(v.notices[0]).not.toBe(RECONNECTING_NOTHING_HEARD);
+    expect(v.notices).toHaveLength(1);
+  });
+
+  it('brings a collapsed bar back', () => {
+    const { setMeeting } = useOverlayStore.getState();
+    setMeeting(listening);
+    setMeeting(lost);
+    expect(useOverlayStore.getState().noticeSeq).toBe(1);
   });
 });

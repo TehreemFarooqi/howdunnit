@@ -1,3 +1,4 @@
+import { goneForGood } from '../../helpers/meeting-service';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -586,7 +587,7 @@ describe('the agreement to listen and the ends of a meeting (main window, bar, n
   it('End pressed on a new bar while the state is still the error of the meeting before closes the bar', async () => {
     await agree();
     await invoke(IPC.meetingStart, fromBar());
-    sttHandlers!.onClose('error'); // the speech service goes away: the meeting ends with a reason
+    goneForGood(sttHandlers); // the speech service goes away: the meeting ends with a reason
     expect(meeting.status().state).toBe('error');
     closeBar.mockClear();
     mainEvents.length = 0;
@@ -608,7 +609,7 @@ describe('the agreement to listen and the ends of a meeting (main window, bar, n
     // the speech service drops
     await agree();
     await invoke(IPC.meetingStart, fromBar());
-    sttHandlers!.onClose('error');
+    goneForGood(sttHandlers);
     expect(mainEvents).toEqual([[IPC.evMeetingEnded, { message: DISCONNECTED }]]);
     expect(closeBar).toHaveBeenCalledTimes(1);
     // the speech service cannot be reached

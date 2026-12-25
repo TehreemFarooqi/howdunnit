@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { type MeetingDeps } from '../../../../src/main/services/meeting/meeting';
 import type { SttHandlers, SttSession } from '../../../../src/main/services/stt/provider';
 import { MIC_UNAVAILABLE_NOTICE, PC_UNAVAILABLE_NOTICE } from '../../../../src/shared/audio';
-import { OVERLAY, MIC_LIVE, MIC_LOST, frame, note, setup } from '../../../helpers/meeting-service';
+import { OVERLAY, MIC_LIVE, MIC_LOST, frame, note, setup, goneForGood } from '../../../helpers/meeting-service';
 import { MSG_SPEECH_DISCONNECTED } from '../../../../src/main/services/meeting/meeting-agreement';
 
 describe('two speech sessions (microphone on)', () => {
@@ -146,7 +146,7 @@ describe('two speech sessions (microphone on)', () => {
   it('ends the meeting as before when the PC session closes, and closes the microphone one too', async () => {
     const s = twoSessions();
     await s.svc.start(OVERLAY);
-    s.others().onClose('error');
+    goneForGood(s.others());
     expect(s.svc.status().state).toBe('error');
     expect(s.sessions[1].close).toHaveBeenCalledOnce();
   });
@@ -306,7 +306,7 @@ describe('the PC audio and the microphone as two sources a meeting can lose or s
     expect(s.open).toHaveBeenCalledTimes(2);
     s.handlers[0].onClose('error'); // the first stream is long closed
     expect(s.svc.status().state).toBe('listening');
-    s.handlers[1].onClose('closed');
+    goneForGood(s.handlers[1], 'closed');
     expect(s.svc.status()).toEqual({ state: 'error', message: DISCONNECTED });
     expect(s.ends).toEqual([{ message: DISCONNECTED }]);
   });
@@ -484,7 +484,7 @@ describe('the PC audio and the microphone as two sources a meeting can lose or s
   it('a real disconnect that arrives just before a deliberate close still ends the meeting', async () => {
     const s = sources({}, false);
     await s.svc.start(OVERLAY);
-    s.handlers[0].onClose('error');
+    goneForGood(s.handlers[0]);
     expect(s.svc.setSource(OVERLAY, 'pc', false)).toBe(false); // too late: the meeting is over
     expect(s.svc.status()).toEqual({ state: 'error', message: DISCONNECTED });
     expect(s.ends).toEqual([{ message: DISCONNECTED }]);

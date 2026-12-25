@@ -1,3 +1,4 @@
+import { goneForGood } from '../../../helpers/meeting-service';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -559,7 +560,7 @@ describe('the real meeting wiring (getMeeting)', () => {
     expect(channels).toContain(IPC.evMeetingTranscript);
     expect(h.otherSend).not.toHaveBeenCalled();
     expect(h.mainSend).not.toHaveBeenCalled();
-    h.onClose!('error'); // the speech service goes away: the one end with a reason
+    goneForGood({ onClose: h.onClose! }); // the speech service goes away: the one end with a reason
     expect(h.mainSend).toHaveBeenCalledExactlyOnceWith(IPC.evMeetingEnded, { message: MSG_SPEECH_DISCONNECTED });
     expect(h.closeBar).toHaveBeenCalledOnce();
     expect(h.otherSend).not.toHaveBeenCalled();
@@ -593,7 +594,7 @@ describe('the real meeting wiring (getMeeting)', () => {
     await agree();
     const { getMeeting } = await import('../../../../src/main/services/registry');
     await getMeeting().start(OVERLAY);
-    h.onClose!('error');
+    goneForGood({ onClose: h.onClose! });
     expect(h.mainSend).toHaveBeenCalledOnce();
     expect(h.closeBar).toHaveBeenCalledOnce();
     overlayGone(); // the closed bar reports that it is gone
