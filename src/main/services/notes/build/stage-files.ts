@@ -54,6 +54,8 @@ const ASKS = 2;
 const OF_THE_BATCH: ReadonlySet<string> = new Set(['declined', 'too large', 'request refused']);
 /** The index keeps which model last gave a usable reply about the files of this project. */
 const USABLE_KEY = 'files-model-usable';
+/** The files of the runs that ended closed, each with the hash of its content then, until a run ends well. */
+const FAILED_KEY = 'files-failed';
 /**
  * Different files that failed alone, with no reply of the run that could be used: the fault is then taken to be in every
  * request or in the model. A file the provider declined is not counted: it said that this is about the content.
@@ -414,6 +416,12 @@ export async function readFiles(
     const held: FileJob[] = [];
     // A model that has given a usable reply may fail a full set of calls in a row before it is taken for a bad hour.
     const closed = (): boolean => seen.failed.size >= (seen.proven ? FILE_CALLS : FAILED_FILES);
+    const before = new Map<string, string>(JSON.parse(store.meta.get(FAILED_KEY) ?? '[]'));
+    // A bad hour and a file that never works look alike in one run. A file that fails in a second run is taken at its word.
+    const failedBefore = ({ batch, fault }: FileJob): boolean => {
+      const rel = batch.files[0];
+      return seen.proven && fault !== 'request refused' && before.has(rel) && before.get(rel) === hashes.get(rel);
+    };
     const read = (list: readonly Batch[], name: string): ReturnType<typeof runPool> => {
       const jobs = list.map((batch, i): FileJob => {
         const job: FileJob = { id: `${name}:${i}`, batch, places: [], run: () => readBatch(ctx, model, job, seen) };
@@ -426,7 +434,7 @@ export async function readFiles(
         ended: (job, result) => {
           if (result === 'written') settle(job, false);
           else if (job.batch.files.length > 1) alone.push(...splitBatch(job.batch));
-          else if (job.fault === 'declined') settle(job, true);
+          else if (job.fault === 'declined' || failedBefore(job)) settle(job, true);
           else {
             seen.failed.add(job.batch.files[0]);
             held.push(job);
@@ -443,12 +451,17 @@ export async function readFiles(
       const kept = closed() ? held : seen.usable ? [] : held.filter((job) => job.fault === 'request refused');
       for (const job of held) if (!kept.includes(job)) settle(job, true);
       const ends = kept.at(-1);
+      if (closed()) {
+        for (const { batch } of held) before.set(batch.files[0], hashes.get(batch.files[0])!);
+        store.meta.set(FAILED_KEY, JSON.stringify([...before]));
+      }
       if (ends) {
         stop = 'error';
         ctx.errorCategory = ends.fault;
         ctx.stopWith(stop);
       }
     }
+    if (!stop) store.meta.delete(FAILED_KEY);
   } catch (err) {
     ctx.stopWith('error');
     throw err;

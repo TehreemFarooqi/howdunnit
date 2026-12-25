@@ -930,6 +930,45 @@ describe('a batch the provider will not take', () => {
     expect(await read(p.dbPath, { run: good })).toMatchObject({ stop: null, unread: 0, leftOut: 0 });
   });
 
+  /** Twelve files of a proven model, and a press of it after every one of them changed to `content`. */
+  const proven = async () => {
+    const p = await project(small(12));
+    await read(p.dbPath, { run: async (o) => answer(o) });
+    return {
+      change: async (content: string) => {
+        for (const name of Object.keys(small(12))) p.write(name, content);
+        await p.sync();
+      },
+      press: (run: Run['run']) => read(p.dbPath, { run }),
+    };
+  };
+  const failed = { stop: 'error', unread: 12, leftOut: 0 };
+
+  it('leaves out at the second run the files that failed in a run that ended closed', async () => {
+    const p = await proven();
+    await p.change('w = 1\n');
+    expect(await p.press(BAD[3][1])).toMatchObject(failed);
+    expect(await p.press(BAD[3][1])).toMatchObject({ stop: null, unread: 0, leftOut: 12 });
+  });
+
+  it('asks twice again for a file that changed since, and after a run that ended well', async () => {
+    const p = await proven();
+    await p.change('w = 1\n');
+    expect(await p.press(BAD[3][1])).toMatchObject(failed);
+    await p.change('w = 2\n');
+    expect(await p.press(BAD[3][1])).toMatchObject(failed);
+    expect(await p.press(async (o) => answer(o))).toMatchObject({ stop: null, unread: 0 });
+    await p.change('w = 1\n');
+    expect(await p.press(BAD[3][1])).toMatchObject(failed);
+  });
+
+  it('never leaves out by that a file refused with no reason', async () => {
+    const p = await proven();
+    await p.change('w = 1\n');
+    expect(await p.press(BAD[2][1])).toMatchObject(failed);
+    expect(await p.press(BAD[2][1])).toMatchObject(failed);
+  });
+
   it('leaves no file out when the replies stop being usable in the middle of a run', async () => {
     const names = Array.from({ length: 30 }, (_, i) => `g${i}.py`);
     const p = await project(Object.fromEntries(names.map((name, i) => [name, big(`g${i}`)])));
