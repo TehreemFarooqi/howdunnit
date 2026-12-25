@@ -24,6 +24,7 @@ export async function streamAsk(
     heard?: string[];
     written?: boolean;
     workingContext?: string[];
+    inMeeting?: boolean;
     requestId: number;
   },
   deps: {

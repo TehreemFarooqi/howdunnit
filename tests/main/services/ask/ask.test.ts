@@ -152,6 +152,18 @@ const ask = (question: string, deps: AskDeps, projectId = 'p1') => {
   return askQuestion({ projectId, question, sink: c.sink }, deps).then(() => c.out);
 };
 
+it('tells the model call whether a question belongs to a meeting: a heard one does', async () => {
+  const run = vi.fn();
+  const deps = makeDeps(fakeProvider, { run });
+  const meetingFlag = async (o: { heard?: string[]; inMeeting?: boolean }) => {
+    await askQuestion({ projectId: 'p1', question: 'Where do we claim jobs?', sink: collect().sink, ...o }, deps);
+    return run.mock.calls.at(-1)![4] as boolean;
+  };
+  expect(await meetingFlag({ heard: ['Them: Where do we claim jobs?'] })).toBe(true);
+  expect(await meetingFlag({ inMeeting: true })).toBe(true);
+  expect(await meetingFlag({})).toBe(false);
+});
+
 describe('a question that waits for the project to be looked up', () => {
   const waits = (signal: AbortSignal | undefined) =>
     new Promise<() => void>((resolve) => signal?.addEventListener('abort', () => resolve(() => {}), { once: true }));

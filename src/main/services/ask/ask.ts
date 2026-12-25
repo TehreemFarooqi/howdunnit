@@ -80,7 +80,13 @@ export interface AskDeps {
    * Runs the answer; the request is built for each provider that is tried, from its own capabilities. `trace` is what the
    * evidence was made of (numbers and fixed words), written with the answer's metrics line.
    */
-  run(sink: AnswerSink, requestFor: RequestFor, trace?: AnswerTrace, signal?: AbortSignal): Promise<void>;
+  run(
+    sink: AnswerSink,
+    requestFor: RequestFor,
+    trace?: AnswerTrace,
+    signal?: AbortSignal,
+    inMeeting?: boolean,
+  ): Promise<void>;
   /** True while an index job for this project runs. */
   isIndexing(id: string): boolean;
   /**
@@ -210,8 +216,13 @@ export function defaultAskDeps(): AskDeps {
     lookup: (dbPath, store, q, signal) =>
       lookups.find(dbPath, store, q, { embedder: once(loadedEmbedder(), made), ms: SEMANTIC_ASK_MS, signal }),
     cancelCount: cancelledCount,
-    run: (sink, requestFor, trace, signal) =>
-      runAnswer(sink, requestFor, { ...defaultDeps(), onMetrics: (m) => defaultMetricsSink({ ...m, trace }) }, signal),
+    run: (sink, requestFor, trace, signal, inMeeting) =>
+      runAnswer(
+        sink,
+        requestFor,
+        { ...defaultDeps(), inMeeting, onMetrics: (m) => defaultMetricsSink({ ...m, trace }) },
+        signal,
+      ),
   };
 }
 
@@ -254,6 +265,8 @@ export async function askQuestion(
     /** The question was written out in full from the meeting by the question call (heard questions only). */
     written?: boolean;
     workingContext?: string[];
+    /** A typed question asked while a meeting runs. A heard question belongs to one without this. */
+    inMeeting?: boolean;
     /** Told once, after the lookup and before any model call. Numbers and ids only. */
     onPrepared?: (p: AskPrepared) => void;
     /**
@@ -442,5 +455,6 @@ export async function askQuestion(
     },
     prepared.trace,
     o.signal,
+    o.inMeeting === true || o.heard !== undefined,
   );
 }

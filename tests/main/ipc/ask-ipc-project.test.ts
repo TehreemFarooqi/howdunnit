@@ -80,6 +80,17 @@ describe('ask:start and the meeting project', () => {
     expect(projectOfCall()).toBe(B);
   });
 
+  it('says of a question typed during a meeting, from either window, that it belongs to one', async () => {
+    const flag = () => (stream.mock.calls.at(-1)![1] as { inMeeting?: boolean }).inMeeting;
+    await ask(event(BAR, 'overlay'), A);
+    expect(flag()).toBe(true);
+    await ask(event(MAIN, 'app'), B);
+    expect(flag()).toBe(true);
+    state = 'idle';
+    await ask(event(MAIN, 'app'), B);
+    expect(flag()).toBe(false);
+  });
+
   it('leaves a typed question from the bar as sent when no meeting is on', async () => {
     state = 'idle';
     meetingProject = null;

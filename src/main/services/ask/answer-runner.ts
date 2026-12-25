@@ -113,6 +113,8 @@ export interface RunDeps {
   now?: () => number;
   /** Called once per answer that finishes. Errors and cancelled answers produce no metrics. */
   onMetrics?: (m: AnswerMetrics) => void;
+  /** The question belongs to a meeting: a sentence that sends the person to Settings says to do it afterwards. */
+  inMeeting?: boolean;
 }
 
 export function defaultDeps(): RunDeps {
@@ -179,46 +181,50 @@ export function classifyError(err: unknown, providerId: string): ClassifiedError
   return status === undefined ? found : { ...found, status };
 }
 
-/** What is wrong and what to do about it, for each category, of a provider the person chose. */
-const SENTENCES: Record<ErrorCategory, (name: string, ownAddress: boolean) => string> = {
-  auth: (name, ownAddress) =>
+/**
+ * What is wrong and what to do about it, for each category, of a provider the person chose. `after` is empty outside a meeting; in one
+ * it says when the change can be made, since keys, models and addresses cannot be changed while a meeting runs.
+ */
+const SENTENCES: Record<ErrorCategory, (name: string, ownAddress: boolean, after: string) => string> = {
+  auth: (name, ownAddress, after) =>
     ownAddress
-      ? `${name} refused the key. Check the key and the server's address in Settings.`
-      : `${name} refused the key. Check it in Settings, and what it may do in your account there.`,
-  'no credit': (name, ownAddress) =>
+      ? `${name} refused the key. Check the key and the server's address in Settings${after}.`
+      : `${name} refused the key. Check it in Settings${after}, and what it may do in your account there.`,
+  'no credit': (name, ownAddress, after) =>
     ownAddress
-      ? `${name}: the server says no credit or quota is left for this key. Check the key and the address in Settings.`
+      ? `${name}: the server says no credit or quota is left for this key. Check the key and the address in Settings${after}.`
       : `${name} has no credit or billing for this key, or the day's quota is used. Check billing with them.`,
   'spend limit': (name) => `The spending limit set with ${name} is reached. Raise it there or wait for the reset.`,
-  model: (name, ownAddress) =>
+  model: (name, ownAddress, after) =>
     ownAddress
-      ? `${name}: the model was not found, or the address is wrong. Check both in Settings.`
-      : `This key may not use the chosen model at ${name}. Choose another model in Settings or check your account there.`,
-  'too large': (name) =>
-    `This question came with more text than the model at ${name} takes. Choose another model or provider in Settings.`,
-  'request refused': (name, ownAddress) =>
+      ? `${name}: the model was not found, or the address is wrong. Check both in Settings${after}.`
+      : `This key may not use the chosen model at ${name}. Choose another model in Settings${after} or check your account there.`,
+  'too large': (name, _, after) =>
+    `This question came with more text than the model at ${name} takes. Choose another model or provider in Settings${after}.`,
+  'request refused': (name, ownAddress, after) =>
     ownAddress
-      ? `${name}: the server did not accept the request. Check the model and the address in Settings.`
+      ? `${name}: the server did not accept the request. Check the model and the address in Settings${after}.`
       : `${name} did not accept the request. Look for a notice in your account there.`,
   refused: (name) => `${name} declined to answer this question. Ask it in other words.`,
   'rate limit': (name) => `${name} is limiting requests. Wait a moment, then ask again.`,
   overloaded: (name) => `${name} is busy. Ask again in a moment.`,
-  network: (name, ownAddress) =>
+  network: (name, ownAddress, after) =>
     ownAddress
-      ? `${name}: the server could not be reached. Check that it is running and the address in Settings, then ask again.`
+      ? `${name}: the server could not be reached. Check that it is running and the address in Settings${after}, then ask again.`
       : `${name} could not be reached. Check your connection, then ask again.`,
   timeout: (name) => `${name} took too long to answer. Ask again.`,
-  'empty answer': (name) =>
-    `${name}: the model returned no text, likely because its output went to reasoning. Pick a non-reasoning model or a longer answer length.`,
+  'empty answer': (name, _, after) =>
+    `${name}: the model returned no text, likely because its output went to reasoning. Pick a non-reasoning model or a longer answer length${after ? ` in Settings${after}` : ''}.`,
   'provider error': (name) => `${name} returned an error. Ask again.`,
 };
 
-function sentence(providerId: string, category: ErrorCategory): string {
+function sentence(providerId: string, category: ErrorCategory, inMeeting: boolean): string {
   const spec = specOf(providerId);
-  return SENTENCES[category](spec?.displayName ?? providerId, spec?.kind === 'address');
+  const after = inMeeting ? ' after the meeting ends' : '';
+  return SENTENCES[category](spec?.displayName ?? providerId, spec?.kind === 'address', after);
 }
 
-function describeError(providerId: string, classified: ClassifiedError): string {
+function describeError(providerId: string, classified: ClassifiedError, inMeeting: boolean): string {
   if (classified.category === 'account') return ACCOUNT_SENTENCES[classified.reason];
   const { category } = classified;
   // The account has no provider name, model or status the person can act on: a connection that failed says so, a limit says that,
@@ -229,7 +235,7 @@ function describeError(providerId: string, classified: ClassifiedError): string 
     if (category === 'too large') return 'This project holds more text than Howdunnit can take in one request.';
     return category === 'rate limit' ? ACCOUNT_SENTENCES.rate_limited : ACCOUNT_TRY_AGAIN_SENTENCE;
   }
-  return sentence(providerId, category);
+  return sentence(providerId, category, inMeeting);
 }
 
 const PERSON_MUST_ACT: ReadonlySet<ErrorCategory> = new Set(['auth', 'no credit', 'spend limit', 'model']);
@@ -238,7 +244,7 @@ const PERSON_MUST_ACT: ReadonlySet<ErrorCategory> = new Set(['auth', 'no credit'
  * The problem an error is, or null when it passes by itself (busy, a limit, the network, a time-out) or there is nothing for the person to
  * do. The account's own reasons count, except its per-minute limit; its other categories only ever say to try again.
  */
-export function problemOf(classified: ClassifiedError, providerId: string): Problem | null {
+export function problemOf(classified: ClassifiedError, providerId: string, inMeeting = false): Problem | null {
   let cause: string;
   if (classified.category === 'account') {
     if (classified.reason === 'rate_limited') return null;
@@ -247,7 +253,7 @@ export function problemOf(classified: ClassifiedError, providerId: string): Prob
     if (isAccountProviderId(providerId) || !PERSON_MUST_ACT.has(classified.category)) return null;
     cause = classified.category;
   }
-  return { cause, message: describeError(providerId, classified) };
+  return { cause, message: describeError(providerId, classified, inMeeting) };
 }
 
 /** Builds the request from what the provider can do: native citations or labelled ones. */
@@ -321,12 +327,13 @@ export async function runAnswer(
     if (controller.signal.aborted) return; // user cancellation or a newer answer: quiet
     // A stall is the watchdog's own abort, so it is a timeout whatever the call then threw.
     const classified: ClassifiedError = stalled ? { category: 'timeout' } : classifyError(err, id);
-    const message = describeError(id, classified);
+    const inMeeting = deps.inMeeting === true;
+    const message = describeError(id, classified, inMeeting);
     // Category and status only, never the provider's own text.
     const status = classified.status === undefined ? '' : ` (HTTP ${classified.status})`;
     console.error(`[llm] ${logId(id)}: ${classified.category}${status}`);
     const reason = classified.category === 'refused' ? 'refused' : undefined;
-    const problem = problemOf(classified, id);
+    const problem = problemOf(classified, id, inMeeting);
     if (problem) sink.error(message, reason, problem);
     else sink.error(message, reason);
     return;

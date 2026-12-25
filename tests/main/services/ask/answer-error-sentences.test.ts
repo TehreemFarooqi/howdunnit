@@ -17,7 +17,7 @@ const request: LlmRequest = {
 const reply = (status: number, error: Record<string, unknown> = {}) =>
   Object.assign(new Error('provider words'), { status, error });
 
-async function told(id: string, err: unknown): Promise<{ text: string; reason?: string }> {
+async function told(id: string, err: unknown, inMeeting = false): Promise<{ text: string; reason?: string }> {
   const p = {
     id,
     stream: async function* (): AsyncIterable<LlmEvent> {
@@ -40,6 +40,7 @@ async function told(id: string, err: unknown): Promise<{ text: string; reason?: 
       contextFor: () => ({ apiKey: null }),
       stallMs: 15_000,
       stallCheckMs: 3000,
+      inMeeting,
     },
   );
   return out;
@@ -73,6 +74,21 @@ describe('the sentence of a failed question', () => {
     // The log keeps the category, and no provider text.
     expect(logged.mock.calls.flat().join(' ')).toContain(category);
     expect(logged.mock.calls.flat().join(' ')).not.toContain('provider words');
+  });
+
+  // Keys, models and addresses cannot be changed while a meeting runs.
+  it.each([
+    ['openai', reply(401)],
+    ['openai', reply(404, { code: 'model_not_found' })],
+    ['openai', reply(413)],
+    ['ollama', reply(400)],
+    ['ollama', Object.assign(new Error('x'), { code: 'ECONNRESET' })],
+  ])('%s: a question of a meeting says that Settings is for after the meeting (%#)', async (id, err) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await told(id, err, true)).text).toContain('Settings after the meeting ends');
+    const outside = (await told(id, err)).text;
+    expect(outside).toContain('Settings');
+    expect(outside).not.toContain('meeting');
   });
 
   it('marks a reply that the safety rules declined as refused', async () => {

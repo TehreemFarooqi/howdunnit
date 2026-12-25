@@ -82,7 +82,7 @@ export async function askQuestionCall(
   } catch (err) {
     // Nothing of the error is kept: its text can hold the request. An abort is told apart from a failure by the signal alone.
     if (signal.aborted) return { ok: false, reason: 'aborted' };
-    const problem = problemOf(classifyError(err, providerId), providerId);
+    const problem = problemOf(classifyError(err, providerId), providerId, true);
     return { ok: false, reason: 'failed', ...(problem ? { problem } : {}) };
   }
 }

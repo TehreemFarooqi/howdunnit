@@ -53,10 +53,11 @@ async function twoQuestions(t: ReturnType<typeof setup>): Promise<void> {
 }
 
 describe('an automatic answer that cannot be given', () => {
-  it('a question check refused for the key says so once, in the words a typed question uses', async () => {
+  it('a question check refused for the key says so once, in the words a question of the meeting uses', async () => {
     const t = meeting('anthropic', status(401));
     await twoQuestions(t);
-    const said = 'Anthropic (Claude) refused the key. Check it in Settings, and what it may do in your account there.';
+    const said =
+      'Anthropic (Claude) refused the key. Check it in Settings after the meeting ends, and what it may do in your account there.';
     expect(t.svc.status().answerNotices).toEqual([said]);
     expect(t.states.filter((s) => s.answerNotices).length).toBe(1);
     expect(JSON.stringify(t.states)).not.toContain('PROVIDER-TEXT');

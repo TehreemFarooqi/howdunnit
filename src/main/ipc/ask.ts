@@ -39,8 +39,14 @@ export function registerAskIpc(
   stream: typeof streamAsk = streamAsk,
 ): void {
   // The answer streams to the window that asked, as events; this call resolves when the answer has ended.
-  handle(IPC.askStart, INVOKE_ARGS[IPC.askStart], (event, projectId, question, requestId) =>
-    stream(event.sender, { projectId: askProject(event.sender.id, projectId, meeting()), question, requestId }),
-  );
+  handle(IPC.askStart, INVOKE_ARGS[IPC.askStart], (event, projectId, question, requestId) => {
+    const ctx = meeting();
+    return stream(event.sender, {
+      projectId: askProject(event.sender.id, projectId, ctx),
+      question,
+      requestId,
+      inMeeting: isMeetingRunning(ctx.state),
+    });
+  });
   handle(IPC.askCancel, INVOKE_ARGS[IPC.askCancel], (event, requestId) => cancelAsk(event.sender, requestId));
 }
