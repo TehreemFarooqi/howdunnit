@@ -1,3 +1,4 @@
+import { errorText } from '../../../../../src/main/services/notes/build/messages';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../../../../../src/main/brain/index/store';
 import { declinedIds } from '../../../../../src/main/brain/understand/guide/kept';
@@ -74,6 +75,14 @@ describe('an opening that is declined', () => {
     expect(r.out.reason).toBe('error');
     expect(r.out.message).toContain(ERROR_TEXT.declined.replace(/\.$/, ''));
     expect(r.agent.of('opening')).toHaveLength(2);
+  });
+});
+
+describe('what a declined overview is called', () => {
+  it('names the overview, and another model only where one can be chosen', () => {
+    for (const provider of ['anthropic', 'howdunnit']) expect(errorText('declined', provider, 'm')).toMatch(/overview/);
+    expect(errorText('declined', 'anthropic', 'm')).toMatch(/model in Settings/);
+    expect(errorText('declined', 'howdunnit', 'm')).not.toMatch(/model/);
   });
 });
 

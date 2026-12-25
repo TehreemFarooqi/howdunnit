@@ -50,7 +50,9 @@ export const ERROR_TEXT: Record<string, string> = {
     'The model takes too little text for this project, even in the smallest requests. Choose another model or provider in Settings.',
   'request refused':
     'The AI provider did not accept the request. Look for a notice in your account with the provider, then press Continue preparing.',
-  declined: 'The AI provider declined to write this under its safety rules. Continue preparing tries again.',
+  // Only a declined overview ends a preparation: every other declined piece has its text or its line.
+  declined:
+    'The AI provider declined to write the overview of this project under its safety rules. Press Continue preparing to try again, or choose another model in Settings.',
   unreadable: 'The model’s replies could not be used. Choose another model in Settings, then press Continue preparing.',
   'rate limit': `The AI provider kept rate limiting for ${TEMPORARY_GIVE_UP_TEXT}. Continue preparing to carry on when it allows more.`,
   overloaded: `The AI provider stayed busy for ${TEMPORARY_GIVE_UP_TEXT}. Continue preparing to carry on.`,
@@ -67,6 +69,8 @@ export const ERROR_TEXT: Record<string, string> = {
 const ACCOUNT_ERROR_TEXT: Record<string, string> = {
   unreadable: 'The model’s replies could not be used. Continue preparing tries again.',
   'too large': 'This project holds more text than Howdunnit can take in one request.',
+  declined:
+    'The AI provider declined to write the overview of this project under its safety rules. Press Continue preparing to try again.',
   'request refused': `${ACCOUNT_SENTENCES.request_not_allowed} Continue preparing to try again.`,
 };
 
