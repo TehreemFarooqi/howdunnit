@@ -4,6 +4,15 @@ export function errorCode(err: unknown): string | undefined {
   return typeof code === 'string' && /^[A-Z0-9_]{1,40}$/.test(code) ? code : undefined;
 }
 
+/** SQLite's result code for a full disk; the extended codes keep it in their low byte. */
+const SQLITE_FULL = 13;
+
+/** Whether a write failed because the disk is full, as the system or SQLite says it. */
+export function isDiskFull(err: unknown): boolean {
+  const { errcode } = (err ?? {}) as { errcode?: number };
+  return errorCode(err) === 'ENOSPC' || (errcode !== undefined && (errcode & 0xff) === SQLITE_FULL);
+}
+
 /** What a log may say about an error: its name, and its code when it is a short constant. Never its message, which can hold paths or text. */
 export function errorTag(err: unknown): string {
   if (!(err instanceof Error)) return typeof err;

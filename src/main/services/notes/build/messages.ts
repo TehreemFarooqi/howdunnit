@@ -103,6 +103,9 @@ export function errorText(category: string, provider: string, model: string): st
   return own ?? ERROR_TEXT[category] ?? ERROR_TEXT['provider error'];
 }
 
+export const NOTES_DISK_FULL =
+  'The project notes could not be saved, because the disk is full. Free some space, then press Continue preparing.';
+
 export const MAP_FAILED = 'The map of the project could not be made. Try again.';
 
 export const SETTINGS_NOT_WRITTEN = 'The settings page could not be written.';

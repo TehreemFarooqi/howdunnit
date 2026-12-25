@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Store } from '../../../../src/main/brain/index/store';
 import { syncProject } from '../../../../src/main/brain/sync-project';
 import { UserFacingError } from '../../../../src/main/ipc/user-facing-error';
+import { NoteTree } from '../../../../src/main/brain/understand/tree';
 import { NotesService } from '../../../../src/main/services/notes/notes';
 import { guideAgent, type GuideScript } from '../../../helpers/guide-agent';
 import { tempDir } from '../../../helpers/temp';
@@ -94,5 +95,26 @@ describe('a project whose folder holds nothing to read now', () => {
     await sync();
     await expect(svc.build('p1')).rejects.toBeInstanceOf(UserFacingError);
     expect(agent.calls).toHaveLength(calls);
+  });
+});
+
+describe('a disk that fills up while the notes are written', () => {
+  it.each<[string, object]>([
+    ['as the system says it', { code: 'ENOSPC' }],
+    ['as SQLite says it', { errcode: 13 }],
+  ])('says so: %s', async (_name, full) => {
+    const { sync, prepare } = await world({
+      onCall: (c) => {
+        if (c.kind === 'opening')
+          vi.spyOn(NoteTree.prototype, 'put').mockImplementation(() => {
+            throw Object.assign(new Error('full'), full);
+          });
+      },
+    });
+    await sync();
+    const last = (await prepare()).last!;
+    expect(last.reason).toBe('error');
+    expect(last.message).toMatch(/disk is full.*Continue preparing/);
+    vi.restoreAllMocks();
   });
 });

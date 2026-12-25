@@ -1,3 +1,4 @@
+import { NOTES_DISK_FULL } from './build/messages';
 import type { NotesConsent, NotesNeeds, NotesStatus } from '../../../shared/types';
 import { nothingToRead } from '../../brain/index/coverage';
 import { ACCOUNT_SENTENCES } from '../../../shared/account-reasons';
@@ -8,7 +9,7 @@ import type { Store } from '../../brain/index/store';
 import { NoteTree } from '../../brain/understand/tree';
 import { episodePlan } from '../../brain/understand/episodes';
 import { markStaleNotes, saveStaleReasons } from '../../brain/understand/refresh';
-import { errorTag } from '../../brain/model/errors';
+import { errorTag, isDiskFull } from '../../brain/model/errors';
 import { CONSENT_KEY, consentRecord, notesInUse, readConsent } from './notes-usable';
 import { PlanRefusedError, UserFacingError } from '../../ipc/user-facing-error';
 import { buildNotes } from './build/orchestrator';
@@ -543,7 +544,7 @@ export class NotesService {
       console.error(`[notes] build failed unexpectedly: ${errorTag(err)}`);
       result = {
         reason: 'error',
-        message: 'The build failed. Try again.',
+        message: isDiskFull(err) ? NOTES_DISK_FULL : 'The build failed. Try again.',
         written: [],
         dropped: [],
         spentUsd: readSpent(store),
