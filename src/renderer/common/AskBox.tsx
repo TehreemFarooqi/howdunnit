@@ -31,6 +31,13 @@ export function AskBox({
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
   const working = state.status === 'working';
+  // Cancel goes away when the answer ends by itself too. Focus it held falls to the page, so the question field takes it.
+  const cancelFocused = useRef(false);
+  useEffect(() => {
+    if (working || !cancelFocused.current) return;
+    cancelFocused.current = false;
+    if (document.activeElement === document.body) input.current?.focus();
+  }, [working]);
 
   const submit = (): void => {
     const q = question.trim();
@@ -73,6 +80,10 @@ export function AskBox({
           <button
             className="hd-btn hd-btn--link hd-btn--sm"
             data-testid="ask-cancel"
+            onFocus={() => (cancelFocused.current = true)}
+            onBlur={(e) => {
+              if (e.currentTarget.isConnected) cancelFocused.current = false;
+            }}
             // The button goes with the answer it cancels: the question field takes the focus.
             onClick={() => {
               cancel();

@@ -202,6 +202,15 @@ test.describe('keyboard focus is visible in both themes', () => {
       await main.keyboard.press('Enter');
       await expect(cancel).toHaveCount(0);
       await expect(input).toBeFocused();
+
+      // An answer that ends by itself takes Cancel with it: the field gets the focus then too.
+      await input.press('Enter');
+      await cancel.focus();
+      await app.evaluate(() =>
+        (globalThis as unknown as { __howdunnitE2E: { releaseAll(): void } }).__howdunnitE2E.releaseAll(),
+      );
+      await expect(cancel).toHaveCount(0);
+      await expect(input).toBeFocused();
     } finally {
       await app.close();
       cleanup();
