@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ app: { getPath: () => '' }, safeStorage: {}, ipcMain: {}, BrowserWindow: class {} }));
 
-import { askQuestion } from '../../../../src/main/services/ask/ask';
+import type { askQuestion } from '../../../../src/main/services/ask/ask';
 import { streamAsk } from '../../../../src/main/services/ask/ask-stream';
 import { runAnswer } from '../../../../src/main/services/ask/answer-runner';
 import { AskTracker } from '../../../../src/main/services/ask/ask-tracker';

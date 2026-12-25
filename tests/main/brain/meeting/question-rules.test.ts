@@ -20,13 +20,7 @@ const asks = [
   'Why not?',
 ];
 
-const smallTalk = [
-  'Thanks a lot',
-  'Okay, cool',
-  'Can you hear me?',
-  "You're muted.",
-  'Yes',
-];
+const smallTalk = ['Thanks a lot', 'Okay, cool', 'Can you hear me?', "You're muted.", 'Yes'];
 
 /** Looks social, and is not one of the exact small-talk phrases: the question check decides, since a real ask can look like this. */
 const social = [
