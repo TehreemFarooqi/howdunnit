@@ -1,7 +1,8 @@
 import { ACCOUNT_REASONS, ACCOUNT_SENTENCES } from '../../../../shared/account-reasons';
 import { PREPARE_FIRST } from '../../project/consent-text';
 import { TEMPORARY_GIVE_UP_TEXT } from '../../temporary';
-import { isAccountProviderId } from '../../../../shared/providers';
+import { isAccountProviderId, specOf } from '../../../../shared/providers';
+import { extractModelFor } from '../../../../shared/models';
 import type { StopReason } from './types';
 
 /** The `history-busy` stop: the provider gave no answer for TEMPORARY_GIVE_UP_MS while the history was read. */
@@ -40,19 +41,50 @@ export const planPagesMessage = (waiting: number): string =>
   `${waiting} ${waiting === 1 ? 'page is' : 'pages are'} waiting because your plan has no room for ${waiting === 1 ? 'it' : 'them'} this month. Continue preparing writes ${waiting === 1 ? 'it' : 'them'} when there is room.`;
 
 export const ERROR_TEXT: Record<string, string> = {
-  auth: 'The AI provider refused the key. Check the API key.',
+  auth: 'The AI provider refused the key. Check it in Settings and, in your account with the provider, what it may do.',
   'no credit':
-    'The AI provider says this key is out of credit, or has used its quota for the day. Add credit or wait for the quota to reset, then press Continue preparing.',
+    "The AI provider has no credit or billing for this key, or the day's quota is used. Check billing with the provider, then press Continue preparing.",
+  'spend limit':
+    'The spending limit set with the AI provider is reached. Raise it there or wait for the reset, then press Continue preparing.',
+  'too large':
+    'The model takes too little text for this project, even in the smallest requests. Choose another model or provider in Settings.',
+  'request refused':
+    'The AI provider did not accept the request. Look for a notice in your account with the provider, then press Continue preparing.',
+  declined: 'The AI provider declined to write this under its safety rules. Continue preparing tries again.',
   'rate limit': `The AI provider kept rate limiting for ${TEMPORARY_GIVE_UP_TEXT}. Continue preparing to carry on when it allows more.`,
   overloaded: `The AI provider stayed busy for ${TEMPORARY_GIVE_UP_TEXT}. Continue preparing to carry on.`,
   network: 'The AI provider could not be reached. Check the connection.',
-  timeout: 'The AI provider took too long. Try again.',
+  timeout: 'The AI provider took too long three times. Press Continue preparing to try again.',
   'provider error': 'The AI provider returned an error. Try again.',
   // A refusal by the Howdunnit account server: one sentence per reason code, keyed `account:<code>` as classifyAgentError names it.
   ...Object.fromEntries(ACCOUNT_REASONS.map((r) => [`account:${r}`, ACCOUNT_SENTENCES[r]])),
   // The build waits out the account's per-minute limit, so it ends on this one only after TEMPORARY_GIVE_UP_MS of it.
   'account:rate_limited': `Your Howdunnit account kept hitting its per-minute limit for ${TEMPORARY_GIVE_UP_TEXT}. Continue preparing to carry on.`,
 };
+
+/** The Howdunnit account has no key, model or billing to check, so these say what happened in its own words. */
+const ACCOUNT_ERROR_TEXT: Record<string, string> = {
+  'too large': 'Howdunnit could not take a request this large. Continue preparing to try again.',
+  'request refused': `${ACCOUNT_SENTENCES.request_not_allowed} Continue preparing to try again.`,
+};
+
+/** A model the key may not use, or that is not at the address: the sentence names what the notes are written with. */
+function noModelText(provider: string, model: string): string {
+  if (specOf(provider)?.kind === 'address')
+    return `The model ${model} was not found, or the address is wrong. Check both in Settings, then press Continue preparing.`;
+  // The notes are written with two models: the chosen one, and a smaller one for files and history.
+  const small = extractModelFor(provider, model);
+  const names =
+    small && small !== model ? `the models the notes are written with (${model} and ${small})` : `the model ${model}`;
+  return `This key may not use ${names}. Check what it may use in your account with the provider, then press Continue preparing.`;
+}
+
+/** The sentence of a build that a provider's error stopped, by the error's category. */
+export function errorText(category: string, provider: string, model: string): string {
+  if (category === 'model') return noModelText(provider, model);
+  const own = isAccountProviderId(provider) ? ACCOUNT_ERROR_TEXT[category] : undefined;
+  return own ?? ERROR_TEXT[category] ?? ERROR_TEXT['provider error'];
+}
 
 export const MAP_FAILED = 'The map of the project could not be made. Try again.';
 

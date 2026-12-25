@@ -7,7 +7,7 @@ import { readSpent, saveSpent } from '../build-record';
 import { combineMining, type MiningResult } from '../decision-mining';
 import { coverageOf, hasPage, live } from './stored-notes';
 import { SYSTEM_FINAL_KEY, createBuildContext } from './context';
-import { ERROR_TEXT, stopMessage, withPages } from './messages';
+import { errorText, stopMessage, withPages } from './messages';
 import type {
   BuildContext,
   BuildProgress,
@@ -285,11 +285,10 @@ export class BuildRun {
 
   /** The result for a stage that ended with something other than success. */
   ended(reason: StopReason): BuildResult {
-    if (reason === 'error')
-      return this.result(
-        'error',
-        ERROR_TEXT[this.ctx!.errorCategory ?? 'provider error'] ?? ERROR_TEXT['provider error'],
-      );
+    if (reason === 'error') {
+      const { errorCategory = 'provider error', llm } = this.ctx!;
+      return this.result('error', errorText(errorCategory, llm.provider, llm.model));
+    }
     return this.result(reason);
   }
 
