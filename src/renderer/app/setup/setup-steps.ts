@@ -14,7 +14,7 @@ export const PANEL_CLOSED = { intent: undefined, account: 'signed-out' } as cons
 
 /** The one-sentence lead under the first screen's heading. macOS says this Mac. */
 export function welcomeLead(platform: string): string {
-  return `Answers about your project, in your meetings. Your code is read on this ${computerWord(platform)}; only redacted parts are sent.`;
+  return `Answers about your project, in your meetings. Your code is read on this ${computerWord(platform)} and sent to the AI provider, with keys and passwords removed where they are recognised.`;
 }
 
 /** The first screen of both builds: the heading, and the one-sentence lead under it. */
