@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import type * as FsPromises from 'node:fs/promises';
+import type { open, readdir, stat } from 'node:fs/promises';
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,7 @@ import { tempDir } from '../../../helpers/temp';
 /** Set by a test: the error that opening, looking at or listing this path ends with. */
 const fault = vi.hoisted(() => ({ of: undefined as ((path: string, call: string) => string | undefined) | undefined }));
 vi.mock('node:fs/promises', async (importOriginal) => {
-  const real = await importOriginal<typeof FsPromises>();
+  const real = await importOriginal<{ open: typeof open; readdir: typeof readdir; stat: typeof stat }>();
   const faulty =
     (name: string, call: (...args: never[]) => Promise<unknown>) =>
     (path: unknown, ...rest: unknown[]) => {

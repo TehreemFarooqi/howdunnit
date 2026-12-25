@@ -1,5 +1,5 @@
 import type * as ChildProcess from 'node:child_process';
-import type * as Fs from 'node:fs';
+import type { createReadStream as CreateReadStream } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -31,7 +31,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 const opened = vi.hoisted(() => [] as string[]);
 vi.mock('node:fs', async (importOriginal) => {
-  const real = await importOriginal<typeof Fs>();
+  const real = await importOriginal<{ createReadStream: typeof CreateReadStream }>();
   const createReadStream = (...args: Parameters<typeof real.createReadStream>) => {
     opened.push(String(args[0]));
     return real.createReadStream(...args);
