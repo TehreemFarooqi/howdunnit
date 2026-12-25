@@ -10,7 +10,7 @@ import {
   afterConfirm,
   afterSheetClose,
   afterSetupMove,
-  afterStopChange,
+  afterCardButtonChange,
   afterViewChange,
   afterAccountBlockChange,
 } from '../../../src/renderer/app/focus';
@@ -28,17 +28,15 @@ describe('where focus goes after a confirmed delete or remove', () => {
   });
 });
 
-describe('where focus goes when Stop goes away', () => {
-  it('moves to the card heading when the button that had focus is gone because the build or the read ended', () => {
-    expect(afterStopChange('build', null, true)).toBe('heading');
-    expect(afterStopChange('index', null, true)).toBe('heading');
+describe('where focus goes when a card button that had it goes away or goes grey', () => {
+  it('moves to the card heading', () => {
+    expect(afterCardButtonChange({ isConnected: false, disabled: false }, false)).toBe('heading');
+    expect(afterCardButtonChange({ isConnected: true, disabled: true }, false)).toBe('heading');
   });
-  it('stays where it is when the button did not have focus, when Stop only changes kind, or when there was none', () => {
-    expect(afterStopChange('build', null, false)).toBe('none');
-    expect(afterStopChange('index', 'build', true)).toBe('none');
-    expect(afterStopChange('build', 'build', true)).toBe('none');
-    expect(afterStopChange(null, null, true)).toBe('none');
-    expect(afterStopChange(null, 'build', true)).toBe('none');
+  it('stays put while the button can still be used, when the person has moved on, and when none had it', () => {
+    expect(afterCardButtonChange({ isConnected: true, disabled: false }, false)).toBe('none');
+    expect(afterCardButtonChange({ isConnected: false, disabled: false }, true)).toBe('none');
+    expect(afterCardButtonChange(null, false)).toBe('none');
   });
 });
 

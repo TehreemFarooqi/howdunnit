@@ -29,6 +29,7 @@ export function AskBox({
   }, [visible, state.status, dismiss]);
   const [question, setQuestion] = useState('');
   const inputId = useId();
+  const input = useRef<HTMLInputElement>(null);
   const working = state.status === 'working';
 
   const submit = (): void => {
@@ -43,6 +44,7 @@ export function AskBox({
       </label>
       <div className="hd-ask ask-bar">
         <input
+          ref={input}
           id={inputId}
           data-testid="ask-input"
           value={question}
@@ -68,7 +70,15 @@ export function AskBox({
       </div>
       {working && (
         <div className="ask-row ask-actions">
-          <button className="hd-btn hd-btn--link hd-btn--sm" data-testid="ask-cancel" onClick={cancel}>
+          <button
+            className="hd-btn hd-btn--link hd-btn--sm"
+            data-testid="ask-cancel"
+            // The button goes with the answer it cancels: the question field takes the focus.
+            onClick={() => {
+              cancel();
+              input.current?.focus();
+            }}
+          >
             Cancel answer
           </button>
         </div>

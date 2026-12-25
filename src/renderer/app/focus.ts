@@ -21,15 +21,15 @@ export function afterSheetClose(opened: {
 }
 
 /**
- * Where focus goes when a card's Stop button changes. Stop is one element that stays while its kind changes; when it goes away
- * (the build or the read ended) and it had focus, focus moves to the card's heading so the keyboard user is not dropped to the page.
+ * A card button that had the focus can go away (Stop when the build ends) or be greyed out (every action while one runs), which drops the
+ * keyboard user to the page: focus then goes to the card's heading. `elsewhere` is true when another control has it by now.
  */
-export function afterStopChange(
-  previous: 'index' | 'build' | null,
-  next: 'index' | 'build' | null,
-  hadFocus: boolean,
+export function afterCardButtonChange(
+  button: { isConnected: boolean; disabled: boolean } | null,
+  elsewhere: boolean,
 ): 'heading' | 'none' {
-  return hadFocus && previous !== null && next === null ? 'heading' : 'none';
+  if (button === null || (button.isConnected && !button.disabled)) return 'none';
+  return elsewhere ? 'none' : 'heading';
 }
 
 /** The first load and a change of view move focus to the view's top heading; a request that brings its own target keeps it. */
