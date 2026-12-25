@@ -81,14 +81,24 @@ export interface Room {
   start: number;
 }
 
-export const canHalve = (room: Room): boolean => room.halvings < HALVINGS && room.chars > LEAST_CHARS;
+const canHalve = (room: Room): boolean => room.halvings < HALVINGS && room.chars > LEAST_CHARS;
 
 const half = (chars: number): number => Math.max(LEAST_CHARS, Math.floor(chars / 2));
 
-export function halve(room: Room, forSize: boolean): void {
-  room.chars = half(room.chars);
-  room.halvings++;
-  if (forSize) room.forSize = half(room.forSize ?? room.start);
+/** Whether a smaller room there is left to take would hold less than the request that was sent. */
+export function canShrink(room: Room, sent: number): boolean {
+  let chars = room.chars;
+  for (let left = HALVINGS - room.halvings; left > 0; left--) chars = half(chars);
+  return chars < sent;
+}
+
+/** Halves the room until it holds less than `sent`, so that the same request is not sent again. */
+export function halve(room: Room, forSize: boolean, sent: number): void {
+  do {
+    room.chars = half(room.chars);
+    room.halvings++;
+    if (forSize) room.forSize = half(room.forSize ?? room.start);
+  } while (room.chars >= sent && canHalve(room));
 }
 
 /** Called once a call with this room was answered. */
@@ -109,10 +119,17 @@ export function roomOf(ctx: BuildContext): Room {
  * provider names is believed at once. A refusal with no cause may be passing, so the request is sent once more; `again`
  * says that it was, and that this is the second refusal of the very same request.
  */
-export function afterRefusal(ctx: BuildContext, err: unknown, room: Room, again: boolean): 'again' | 'less' | null {
+export function afterRefusal(
+  ctx: BuildContext,
+  err: unknown,
+  room: Room,
+  again: boolean,
+  /** The size of the request that was refused, in bytes. */
+  sent: number,
+): 'again' | 'less' | null {
   const { category } = classifyAgentError(err, ctx.llm.provider);
   if (category === 'request refused' && !again) return 'again';
-  return (category === 'request refused' || category === 'too large') && canHalve(room) ? 'less' : null;
+  return (category === 'request refused' || category === 'too large') && canShrink(room, sent) ? 'less' : null;
 }
 
 interface Due {
@@ -1115,7 +1132,8 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
       groups.push(...grouping.groups);
       more ||= grouping.more;
     }
-    let refused = false;
+    /** The size of the largest request of the round that a smaller room would cut, or 0. */
+    let refused = 0;
     let split = false;
     const jobs: PoolJob[] = groups.map((group, i) => ({
       id: `refresh-${i}`,
@@ -1128,13 +1146,14 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
               : [],
           ),
         );
+        const instructions = refreshSystem(group.code, renderFacts(group.facts).text);
         let r: Awaited<ReturnType<typeof runStage>>;
         for (let again = false; ; again = true) {
           try {
             r = await runStage(ctx, {
               name: 'refresh',
               ...(page.headers ? { headers: page.headers, onReply: page.replied } : {}),
-              instructions: refreshSystem(group.code, renderFacts(group.facts).text),
+              instructions,
               message: refreshMessage(ask),
               maxOutputTokens: OUTPUT_TOKENS,
               stream: true,
@@ -1153,10 +1172,11 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
               }
               return { result: 'failed' };
             }
-            const next = afterRefusal(ctx, err, room, again);
+            const size = Buffer.byteLength(instructions);
+            const next = afterRefusal(ctx, err, room, again, size);
             if (next === 'again') continue;
             if (next === 'less') {
-              refused = true;
+              refused = Math.max(refused, size);
               return { result: 'failed' };
             }
             let category: string | undefined;
@@ -1185,7 +1205,7 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
     if (pool.stop) return pool.stop;
     if (refused) {
       // Asked again with less; a refused round is no repeat. At most HALVINGS times.
-      halve(room, true);
+      halve(room, true, refused);
       asks--;
     }
     // Asking page by page what a call asked together is no repeat either.

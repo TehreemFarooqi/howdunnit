@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NoteTree } from '../../../../../src/main/brain/understand/tree';
 import { buildNotes, ERROR_TEXT } from '../../../../../src/main/services/notes/build/orchestrator';
-import { codeStore, guideAgent, type GuideCallKind } from '../../../../helpers/guide-agent';
+import { codeStore, guideAgent, largeCodeStore, type GuideCallKind } from '../../../../helpers/guide-agent';
 import { buildDeps } from '../../../../helpers/staged-agent';
 
 // When the room for the code is halved: the provider named size, or refused the very same request twice with no cause. It is
@@ -9,7 +9,7 @@ import { buildDeps } from '../../../../helpers/staged-agent';
 
 let store: ReturnType<typeof codeStore>;
 beforeEach(() => {
-  store = codeStore();
+  store = largeCodeStore();
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -86,6 +86,20 @@ describe('the room for the code of the guide', () => {
     expect(r.out.message).toContain(ERROR_TEXT['request refused'].replace(/\.$/, ''));
     expect(r.room).toBeUndefined();
   });
+
+  it.each<[string, () => Error, number]>([
+    ['refused with no cause', UNEXPLAINED, 2],
+    ['too large', TOO_LONG, 1],
+  ])(
+    'sends a small project’s opening no more often than a smaller room can change it: %s',
+    async (_name, err, calls) => {
+      store.close();
+      store = codeStore();
+      const r = await prepare('opening', Infinity, err);
+      expect(r.out.reason).toBe('error');
+      expect(r.calls).toHaveLength(calls);
+    },
+  );
 
   it('forgets it when the notes are deleted', async () => {
     expect((await prepare('opening', 1, TOO_LONG)).room).toBeDefined();

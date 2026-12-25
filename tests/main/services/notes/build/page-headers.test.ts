@@ -3,7 +3,7 @@ import type { RunAgentOptions } from '../../../../../src/main/services/llm/ai-sd
 import { buildNotes } from '../../../../../src/main/services/notes/build/orchestrator';
 import { PAGE_HEADER } from '../../../../../src/main/services/notes/build/page-key';
 import { buildDeps, MODEL } from '../../../../helpers/staged-agent';
-import { PARTS, codeStore, guideAgent, partText } from '../../../../helpers/guide-agent';
+import { PARTS, codeStore, guideAgent, largeCodeStore, partText } from '../../../../helpers/guide-agent';
 import { outOfDate } from '../../../../helpers/changed';
 import { countedParts } from '../../../../../src/main/brain/understand/guide/kept';
 import type { Store } from '../../../../../src/main/brain/index/store';
@@ -186,7 +186,8 @@ describe('the page header', () => {
 
   it('a part keeps its key when the opening is written again, so its page is not counted twice', async () => {
     flavour.store = true;
-    const store = codeStore();
+    // Large enough that a refused call is asked again with less, and the other parts are written meanwhile.
+    const store = largeCodeStore();
     const keyOf = new Map<string, string[]>();
     const run = async (failing: boolean) => {
       const agent = guideAgent({

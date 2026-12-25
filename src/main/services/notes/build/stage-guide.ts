@@ -49,7 +49,7 @@ import {
   afterRefusal,
   asksOfOpening,
   declinedOutOfDate,
-  canHalve,
+  canShrink,
   halve,
   keepRoom,
   mostlyStale,
@@ -542,14 +542,15 @@ async function writeOpening(
       } catch (err) {
         const end = endOfRun(ctx, err);
         if (end) return end;
-        const next = afterRefusal(ctx, err, room, again);
+        const sent = Buffer.byteLength(read.system);
+        const next = afterRefusal(ctx, err, room, again, sent);
         if (next === 'again') {
           again = true;
           continue;
         }
         const rated = classifyAgentError(err, llm.provider).category === 'rate limit' && ++refusals >= 2;
-        if (next === 'less' || (rated && canHalve(room))) {
-          halve(room, next === 'less');
+        if (next === 'less' || (rated && canShrink(room, sent))) {
+          halve(room, next === 'less', sent);
           read = await systemWithin(ctx, room.chars, facts);
           refusals = 0;
           again = false;
@@ -615,7 +616,7 @@ function job(
           if (end) return { result: end };
           if (classifyAgentError(err, ctx.llm.provider).category === 'declined')
             return { result: (await declined()) ?? 'failed' };
-          const next = afterRefusal(ctx, err, room, again);
+          const next = afterRefusal(ctx, err, room, again, Buffer.byteLength(g.system));
           if (next === 'again') continue;
           if (next === 'less') {
             tooLarge();
@@ -806,7 +807,7 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
     if (pool.stop) return pool.stop;
     if (refused) {
       // Asked again with less. At most HALVINGS times.
-      halve(room, true);
+      halve(room, true, Buffer.byteLength(g.system));
       read = undefined;
       warm = false;
     }

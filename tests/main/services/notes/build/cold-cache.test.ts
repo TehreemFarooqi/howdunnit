@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildNotes } from '../../../../../src/main/services/notes/build/orchestrator';
-import { codeStore, guideAgent, type GuideCall } from '../../../../helpers/guide-agent';
+import { codeStore, largeCodeStore, guideAgent, type GuideCall } from '../../../../helpers/guide-agent';
 import { buildDeps } from '../../../../helpers/staged-agent';
 
 // A run that loads the code anew pays for it once: one call goes alone, and the others read it from the provider's cache.
@@ -60,7 +60,7 @@ describe('the calls of the guide while the cache is cold', () => {
 
   it('start with one alone after the room was halved', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const store = codeStore();
+    const store = largeCodeStore();
     const tooLong = (): Error => Object.assign(new Error('prompt is too long'), { statusCode: 400 });
     // The first round goes at once, after the opening; each of its calls is refused for size.
     const r = await held(store, (_c, n) => (n <= 3 ? tooLong() : undefined));

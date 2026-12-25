@@ -139,21 +139,28 @@ export function codeStore(path = ':memory:', files: string[] = FILES): Store {
   return store;
 }
 
-export function giveCode(store: Store, rel: string, version = 0): void {
+/** A `codeStore` whose code fills more than half of any room, so that a smaller room sends less. */
+export function largeCodeStore(): Store {
+  const store = codeStore();
+  for (const rel of FILES) giveCode(store, rel, 0, 9_000);
+  return store;
+}
+
+export function giveCode(store: Store, rel: string, version = 0, count = 20): void {
   const test = rel.startsWith('tests/');
-  const text = Array.from({ length: 20 }, (_, i) => `const line${i + 1} = ${i + 1 + version};`).join('\n');
+  const text = Array.from({ length: count }, (_, i) => `const line${i + 1} = ${i + 1 + version};`).join('\n');
   store.fileTable.replaceFileIndex({
     path: `/p/${rel}`,
     rel,
     lang: 'typescript',
     role: 'code',
     method: 'regex',
-    lines: 20,
+    lines: count,
     pathTokens: rel,
     symbolTokens: '',
     symbols: [],
     imports: [],
-    pieces: [{ ord: 0, l0: 1, l1: 20, kind: test ? 'test' : 'code', names: ['line1'], scope: '', text }],
+    pieces: [{ ord: 0, l0: 1, l1: count, kind: test ? 'test' : 'code', names: ['line1'], scope: '', text }],
   });
   // The lines as a sync stores them, which is what the guide's writer is given.
   store.docs.replaceSource(`/p/${rel}`, chunkLines(rel, text.split('\n'), 1, `/p/${rel}`, 0));
