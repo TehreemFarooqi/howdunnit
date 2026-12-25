@@ -12,6 +12,7 @@ import { TextVectorRepo } from '../../../../../src/main/brain/index/store/text-v
 import { syncProject } from '../../../../../src/main/brain/sync-project';
 import { NoteTree } from '../../../../../src/main/brain/understand/tree';
 import type { RunAgentOptions, RunAgentResult } from '../../../../../src/main/services/llm/ai-sdk';
+import { AnswerRefusedError } from '../../../../../src/main/services/llm/provider';
 import { createBuildContext, runStage } from '../../../../../src/main/services/notes/build/context';
 import { readFiles, type FileVectors } from '../../../../../src/main/services/notes/build/stage-files';
 import type { NotesLlm, RunDeps } from '../../../../../src/main/services/notes/build/types';
@@ -113,6 +114,7 @@ async function read(
       hashes: [...store.entries.fileHashes().keys()].sort(),
       stages: ctx.stages,
       category: ctx.errorCategory,
+      leftOut: store.entries.leftOutCount(),
     };
   } finally {
     ctx.dispose();
@@ -181,26 +183,26 @@ describe('going through the files', () => {
     expect(new Set(starts).size).toBe(2);
   });
 
-  it('marks a file that is split only when every part of it was read', async () => {
+  it('marks a file that is split once every part of it was read or left out', async () => {
     const p = await project({ 'a.py': big('a') + big('b') });
     let calls = 0;
     const out = await read(p.dbPath, {
       run: async (o) => (calls++ === 0 ? answer(o) : reply('9 1 | a row about a file the batch does not hold')),
     });
-    expect(out.hashes).toEqual([]);
-    expect(out.entries).toEqual([]);
+    expect(out).toMatchObject({ hashes: ['a.py'], unread: 0, leftOut: 1 });
+    expect(out.entries).toHaveLength(1);
   });
 
   it.each([
     ['cannot be read', reply('9 1 | a row about a file the batch does not hold')],
     ['was cut short', reply('1 1-1 | a.py holds one value', { cutShort: true })],
     ['was cut short before any row', reply('', { cutShort: true })],
-  ])('asks once more when a reply %s, then leaves the files unread', async (_name, bad) => {
+  ])('asks once more when a reply %s, then leaves the file out', async (_name, bad) => {
     const p = await project({ 'a.py': 'x = 1\n' });
     const run = vi.fn(async () => bad);
     const out = await read(p.dbPath, { run });
     expect(run).toHaveBeenCalledTimes(2);
-    expect(out).toMatchObject({ stop: null, hashes: [], entries: [], unread: 1 });
+    expect(out).toMatchObject({ stop: null, hashes: ['a.py'], entries: [], unread: 0, leftOut: 1 });
   });
 
   it.each([
@@ -217,7 +219,7 @@ describe('going through the files', () => {
 
   it('does not believe that a large batch holds nothing to say', async () => {
     const p = await project({ 'a.py': big('a') });
-    expect(await read(p.dbPath, { run: async () => reply('') })).toMatchObject({ unread: 1, hashes: [] });
+    expect(await read(p.dbPath, { run: async () => reply('') })).toMatchObject({ unread: 0, leftOut: 1 });
   });
 
   it.each([
@@ -509,7 +511,7 @@ describe('the vectors of what was gone through', () => {
   it('counts no file whose sentences are not in, though its pieces have their vectors', async () => {
     const p = await project({ 'a.py': 'x = 1\n' });
     const seen: string[] = [];
-    const out = await read(p.dbPath, { run: async () => reply('a.py | 9'), vectors: vectors(seen) });
+    const out = await read(p.dbPath, { run: async () => Promise.reject(trouble(401)), vectors: vectors(seen) });
     expect(out.unread).toBe(1);
     expect(out.progress.filter(([done]) => done > 0)).toEqual([]);
     expect(seen.some((t) => t.includes('x = 1'))).toBe(true);
@@ -742,5 +744,83 @@ describe('the vectors of what was gone through', () => {
     } finally {
       put.mockRestore();
     }
+  });
+});
+
+/** What a provider may say of one batch and not of another. Each throws, except the last. */
+const BAD: Array<[string, () => Promise<RunAgentResult>]> = [
+  ['declined', async () => Promise.reject(new AnswerRefusedError('no'))],
+  ['too large', async () => Promise.reject(Object.assign(new Error('prompt is too long: 9'), { statusCode: 400 }))],
+  ['refused with no reason', async () => Promise.reject(trouble(400))],
+  ['unreadable', async () => reply('a | row | that | is | none')],
+];
+
+/** Answers every call but those holding `rel`, which get `bad`; `calls` lists the files of each call. */
+const except = (rel: string, bad: () => Promise<RunAgentResult>, calls: string[][] = []) => ({
+  calls,
+  run: async (o: RunAgentOptions) => {
+    calls.push(filesIn(o));
+    return filesIn(o).includes(rel) ? bad() : answer(o);
+  },
+});
+
+describe('a batch the provider will not take', () => {
+  it.each(BAD)('is asked again file by file when %s, and the file that fails alone is left out', async (name, bad) => {
+    const p = await project({ 'a.py': 'x = 1\n', 'b.py': 'y = 2\n' });
+    const { run, calls } = except('b.py', bad);
+    const out = await read(p.dbPath, { run });
+    const asks = name === 'unreadable' ? 2 : 1;
+    expect(calls).toEqual([...Array(asks).fill(['a.py', 'b.py']), ['a.py'], ...Array(asks).fill(['b.py'])]);
+    expect(out).toMatchObject({ stop: null, unread: 0, leftOut: 1, hashes: ['a.py', 'b.py'] });
+    expect(out.entries.map((e) => e.rel)).toEqual(['a.py']);
+    expect(out.progress.at(-1)).toEqual([2, 2]);
+
+    // Nothing is sent again until the file changes.
+    await read(p.dbPath, { run });
+    expect(calls).toHaveLength(2 * asks + 1);
+    p.write('b.py', 'y = 3\n');
+    await p.sync();
+    const again = vi.fn(async (o: RunAgentOptions) => answer(o));
+    expect(await read(p.dbPath, { run: again })).toMatchObject({ leftOut: 0, unread: 0 });
+    expect(filesIn(again.mock.calls[0][0])).toEqual(['b.py']);
+  });
+
+  it('is not sent a second time when it holds one file', async () => {
+    const p = await project({ 'a.py': 'x = 1\n' });
+    const { run, calls } = except('a.py', BAD[0][1]);
+    expect(await read(p.dbPath, { run })).toMatchObject({ stop: null, unread: 0, leftOut: 1 });
+    expect(calls).toEqual([['a.py']]);
+  });
+
+  it('ends the stage, leaving nothing out, when refused with no reason and nothing else was answered', async () => {
+    const p = await project({ 'a.py': 'x = 1\n' });
+    const { run, calls } = except('a.py', BAD[2][1]);
+    const out = await read(p.dbPath, { run });
+    expect(out).toMatchObject({ stop: 'error', category: 'request refused', unread: 1, leftOut: 0 });
+    expect(calls).toEqual([['a.py']]);
+  });
+
+  it('ends the stage at the third file in a row refused with no reason, and leaves none out', async () => {
+    const p = await project({ 'a.py': 'a = 1\n', 'b.py': 'b = 2\n', 'c.py': 'c = 3\n', 'd.py': 'd = 4\n' });
+    const out = await read(p.dbPath, { run: async () => BAD[2][1]() });
+    expect(out).toMatchObject({ stop: 'error', category: 'request refused', unread: 4, leftOut: 0 });
+  });
+
+  it('keeps the sentences of the other parts of a file that comes in several batches', async () => {
+    const p = await project({ 'a.py': big('a') + big('b') });
+    let n = 0;
+    const out = await read(p.dbPath, {
+      run: async (o) => (++n === 2 ? BAD[0][1]() : answer(o)),
+    });
+    expect(n).toBeGreaterThan(1);
+    expect(out).toMatchObject({ stop: null, unread: 0, leftOut: 1 });
+    expect(out.entries.length).toBe(n - 1);
+  });
+
+  it('stops at once on a failure that is not about the batch', async () => {
+    const p = await project({ 'a.py': 'x = 1\n', 'b.py': 'y = 2\n' });
+    const run = vi.fn(async () => Promise.reject(trouble(401)));
+    expect(await read(p.dbPath, { run })).toMatchObject({ stop: 'error', category: 'auth', leftOut: 0 });
+    expect(run).toHaveBeenCalledOnce();
   });
 });

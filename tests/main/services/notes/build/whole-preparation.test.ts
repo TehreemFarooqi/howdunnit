@@ -154,16 +154,15 @@ describe('a whole preparation', () => {
     },
   );
 
-  it('says which files it could not go through, is not final with them, and asks for those alone', async () => {
+  it('leaves out the files nothing readable came back about, is final without them, and does not ask again', async () => {
     const store = made();
     const first = await prepare(store, { reply: (c) => (c.kind === 'files' ? 'no rows | here' : undefined) });
     expect(first.out.reason).toBe('finished');
-    expect(first.out.message).toContain(`${PRODUCT.length} files`);
-    expect(systemPagePending(store)).toBe(true);
-    const next = await prepare(store);
-    expect(next.agent.kinds()).toEqual(['files']);
-    expect(next.out.reason).toBe('finished');
+    expect(store.entries.leftOutCount()).toBe(PRODUCT.length);
     expect(systemPagePending(store)).toBe(false);
+    const next = await prepare(store);
+    expect(next.agent.calls).toEqual([]);
+    expect(next.out.reason).toBe('nothing-to-do');
   });
 
   it('says that part of the settings page is missing when chapters never came, and asks for those alone', async () => {

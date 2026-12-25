@@ -6,7 +6,13 @@ import { guidePassageTexts } from '../../../brain/lookup/load';
 import type { Entry } from '../../../brain/model/entry';
 import { pieceText } from '../../../brain/model/piece';
 import type { Fact } from '../../../brain/model/fact';
-import { BATCH_CHARS, makeBatches, type Batch, type BatchFile } from '../../../brain/understand/sentences/batches';
+import {
+  BATCH_CHARS,
+  makeBatches,
+  splitBatch,
+  type Batch,
+  type BatchFile,
+} from '../../../brain/understand/sentences/batches';
 import { SENTENCES_INSTRUCTIONS } from '../../../brain/understand/sentences/prompt';
 import { isReadable, readReply, type Place } from '../../../brain/understand/sentences/read-reply';
 import { extractModelFor } from '../../../../shared/models';
@@ -15,8 +21,9 @@ import { runPool, type PoolJob } from './pool';
 import type { BuildContext, PageOutcome, StopReason } from './types';
 
 // Going through every file: a small model writes, for each place that decides something, one sentence and the questions that
-// end there. A file is done when every batch that holds a part of it could be read; what is not done is asked again by the
-// next preparation or catch-up, and only files whose content changed since they were read are sent at all.
+// end there. A batch that cannot be had is asked again file by file, and a file that fails alone is left out and put on
+// record. A file is done when every part of it was read or left out; what is not done is asked again by the next
+// preparation or catch-up, and only files whose content changed since they were done are sent at all.
 
 const FACT_SLICE = 5_000;
 
@@ -41,10 +48,24 @@ export const FILE_CALLS = 8;
 const OUTPUT_TOKENS = 48_000;
 /** A reply that cannot be kept is asked for once more. */
 const ASKS = 2;
+/** The failures of a call that can be about what it held, not about the key, the model or the plan. */
+const OF_THE_BATCH: ReadonlySet<string> = new Set(['declined', 'too large', 'request refused']);
+/** Files refused one after another with no reason given: the fault is then taken to be in every request. */
+const REFUSALS_IN_A_ROW = 3;
 
 interface FileJob extends PoolJob {
   batch: Batch;
   places: Place[];
+  /** The batch was refused with no reason, which may as well be true of every request. */
+  unexplained?: true;
+}
+
+/** What the calls of one run have shown so far. */
+interface Seen {
+  /** Some call got a reply, so requests as such go through. */
+  answered: boolean;
+  /** Single files refused with no reason since the last reply or other failure. */
+  refused: number;
 }
 
 /** How many files are put together before others get their turn. */
@@ -109,9 +130,10 @@ async function redacted(ctx: BuildContext, places: Place[]): Promise<Place[]> {
 
 /**
  * One batch: asked, and asked once more when the reply cannot be kept. Two whole replies with no place and no row say that
- * there is nothing to say, which is believed of a small batch only: the last of a run, or a catch-up's.
+ * there is nothing to say, which is believed of a small batch only: the last of a run, or a catch-up's. 'failed' means this
+ * batch could not be had; any other failure ends the stage.
  */
-async function readBatch(ctx: BuildContext, model: string, job: FileJob): Promise<PageOutcome> {
+async function readBatch(ctx: BuildContext, model: string, job: FileJob, seen: Seen): Promise<PageOutcome> {
   try {
     let nothing = true;
     for (let ask = 0; ask < ASKS; ask++) {
@@ -127,6 +149,8 @@ async function readBatch(ctx: BuildContext, model: string, job: FileJob): Promis
       // The stop rules are asked again for every reply before anything of it is kept: the agreement may be gone by now.
       const stopped = run.stop ?? ctx.checkStop();
       if (stopped) return { result: stopped };
+      seen.answered = true;
+      seen.refused = 0;
       const text = run.text ?? '';
       const reply = readReply(text, job.batch);
       if (!run.cutShort && isReadable(reply)) {
@@ -140,11 +164,18 @@ async function readBatch(ctx: BuildContext, model: string, job: FileJob): Promis
   } catch (err) {
     const end = endOfRun(ctx, err);
     if (end) return { result: end };
-    let outcome: PageOutcome = { result: 'error' };
+    let failed = { category: '', retryAfterMs: undefined as number | undefined };
     failRun(ctx, err, '[notes] reading files', (category, retryAfterMs) => {
-      outcome = { result: 'error', category, retryAfterMs };
+      failed = { category, retryAfterMs };
     });
-    return outcome;
+    const error: PageOutcome = { result: 'error', ...failed };
+    if (!OF_THE_BATCH.has(failed.category)) return error;
+    if (failed.category !== 'request refused') seen.refused = 0;
+    else {
+      if (job.batch.files.length === 1 && ++seen.refused >= REFUSALS_IN_A_ROW) return error;
+      job.unexplained = true;
+    }
+    return { result: 'failed' };
   }
 }
 
@@ -294,8 +325,8 @@ export async function readFiles(
     const passages = guidePassageTexts(store).map((text) => ({ hash: textHash(text), text }));
     if ((await embed(ctx, embedder, passages)) === 'no-model') giveUp();
   };
-  /** Each file's parts still to be read, and the entries of the parts that were. */
-  const parts = new Map<string, { left: number; entries: Entry[] }>();
+  /** Each file's parts still to be read, the entries of the parts that were, and whether one was left out. */
+  const parts = new Map<string, { left: number; entries: Entry[]; leftOut?: true }>();
   for (const batch of batches)
     for (const rel of new Set(batch.files)) {
       const part = parts.get(rel) ?? { left: 0, entries: [] };
@@ -316,6 +347,9 @@ export async function readFiles(
         still.map((rel) => ({ rel, hash: hashes.get(rel)! })),
         still.flatMap((rel) => parts.get(rel)?.entries ?? []),
       );
+      store.entries.leaveOut(
+        still.filter((rel) => parts.get(rel)?.leftOut).map((rel) => ({ rel, hash: hashes.get(rel)! })),
+      );
       return still;
     });
     for (const rel of stored) sentencesDue.delete(rel);
@@ -326,6 +360,17 @@ export async function readFiles(
       wake();
     }
     report(stored);
+  };
+  /** A batch is done with: what was written about its files is kept, or they are left out. */
+  const settle = (job: FileJob, leftOut: boolean): void => {
+    const whole: string[] = [];
+    for (const rel of new Set(job.batch.files)) {
+      const part = parts.get(rel)!;
+      if (leftOut) part.leftOut = true;
+      part.entries.push(...job.places.filter((p) => p.rel === rel).map((p) => ({ ...p, how: 'model' as const })));
+      if (--part.left === 0) whole.push(rel);
+    }
+    keep(whole);
   };
   // Files that only lack vectors are not asked about; an error of this side ends the build like one of the other.
   const made = makeVectors().then(
@@ -338,29 +383,44 @@ export async function readFiles(
   // Whatever is thrown from here on, the side that makes vectors is told that no more sentences come, and waited for.
   let failed: Awaited<typeof made>;
   let pool: Awaited<ReturnType<typeof runPool>>;
+  let stop: StopReason | null;
   try {
     // What is passed over has been gone through, with nothing to say about it.
     keep(passed);
     const model = extractModelFor(llm.provider, llm.model) ?? llm.model;
-    const jobs = batches.map((batch, i): FileJob => {
-      const job: FileJob = { id: `files:${i}`, batch, places: [], run: () => readBatch(ctx, model, job) };
-      return job;
-    });
-    pool = await runPool(jobs, {
-      ctx,
-      concurrency: { now: FILE_CALLS },
-      ended: (job, result) => {
-        // A part that could not be read leaves its files unread: their count never reaches nothing.
-        if (result !== 'written') return;
-        const whole: string[] = [];
-        for (const rel of new Set(job.batch.files)) {
-          const part = parts.get(rel)!;
-          part.entries.push(...job.places.filter((p) => p.rel === rel).map((p) => ({ ...p, how: 'model' as const })));
-          if (--part.left === 0) whole.push(rel);
-        }
-        keep(whole);
-      },
-    });
+    const seen: Seen = { answered: false, refused: 0 };
+    const concurrency = { now: FILE_CALLS };
+    /** The files of the batches that could not be had, one to a batch. */
+    const alone: Batch[] = [];
+    /** Batches of one file refused with no reason: left out only if the run shows that other requests are answered. */
+    const unexplained: FileJob[] = [];
+    const read = (list: readonly Batch[], name: string): ReturnType<typeof runPool> => {
+      const jobs = list.map((batch, i): FileJob => {
+        const job: FileJob = { id: `${name}:${i}`, batch, places: [], run: () => readBatch(ctx, model, job, seen) };
+        return job;
+      });
+      return runPool(jobs, {
+        ctx,
+        concurrency,
+        ended: (job, result) => {
+          if (result === 'written') settle(job, false);
+          else if (job.batch.files.length > 1) alone.push(...splitBatch(job.batch));
+          else if (job.unexplained) unexplained.push(job);
+          else settle(job, true);
+        },
+      });
+    };
+    pool = await read(batches, 'files');
+    if (!pool.stop && !pool.fatal && alone.length > 0) pool = await read(alone, 'files:alone');
+    stop = pool.stop ?? ctx.checkStop();
+    if (!stop && unexplained.length > 0) {
+      if (seen.answered) for (const job of unexplained) settle(job, true);
+      else {
+        stop = 'error';
+        ctx.errorCategory = 'request refused';
+        ctx.stopWith(stop);
+      }
+    }
   } catch (err) {
     ctx.stopWith('error');
     throw err;
@@ -369,5 +429,5 @@ export async function readFiles(
     wake();
     failed = await made;
   }
-  return { stop: pool.stop ?? ctx.checkStop(), fatal: pool.fatal ?? failed?.err, unread: sentencesDue.size };
+  return { stop, fatal: pool.fatal ?? failed?.err, unread: sentencesDue.size };
 }
