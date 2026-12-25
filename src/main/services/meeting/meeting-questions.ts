@@ -40,6 +40,8 @@ interface EarlyWork {
   abort: AbortController;
   /** The call has returned (a question, a skip or a failure). */
   callDone: boolean;
+  /** It returned no verdict (it failed): the turn is judged at its end as any turn. */
+  failed?: boolean;
   /** The turn ended with the same words while the call was out or the answer was held. */
   confirmed: boolean;
   /** The question the call wrote and the answer started for it, when it wrote one. */
@@ -217,14 +219,19 @@ export class QuestionDetector {
     }
   }
 
-  /** The question call started at the early signal is back. A question starts the answer, held; a skip or a failure is final for this turn. */
+  /** The question call started at the early signal is back. A question starts the answer, held; a skip is final for this turn, a failure is not. */
   private earlyQuestionWritten(early: EarlyWork, out: QuestionCallOutcome): void {
     try {
       if (this.early !== early) return; // dropped: the speaker carried on, a newer turn, or the end
       if (this.callAbort === early.abort) this.callAbort = null;
       early.callDone = true;
       if (early.abort.signal.aborted || !this.host.listening()) return this.cancelEarly();
-      if (!out.ok || out.result.kind !== 'question') return; // not asked again for this turn when it ends with the same words
+      if (!out.ok) {
+        early.failed = true;
+        if (early.confirmed) this.judgeAfterFailure(early);
+        return;
+      }
+      if (out.result.kind !== 'question') return; // not asked again for this turn when it ends with the same words
       if (!this.deps.autoAnswer?.() || !this.host.autoHolds()) return this.cancelEarly();
       const judged = { speaker: 'others' as Speaker, index: early.index };
       const turn = this.host.tail.turns().find((x) => x.speaker === judged.speaker && x.index === judged.index);
@@ -251,8 +258,15 @@ export class QuestionDetector {
   private confirmEarly(early: EarlyWork): void {
     early.confirmed = true;
     if (early.written) this.publishEarly(early);
-    else if (early.callDone) this.early = null; // the call said skip or failed: that is its answer for this turn
+    else if (early.failed) this.judgeAfterFailure(early);
+    else if (early.callDone) this.early = null; // the call said skip: that is its answer for this turn
     // else the call is still out: earlyQuestionWritten publishes when it returns
+  }
+
+  /** The early work brought no verdict and its turn has ended: it is judged as any finished turn. */
+  private judgeAfterFailure(early: EarlyWork): void {
+    this.early = null;
+    this.launchQuestionCall(early.index, false);
   }
 
   /** The held question becomes the detected question: the bar is told, and asks for it through the same pipeline as the hotkey. */
