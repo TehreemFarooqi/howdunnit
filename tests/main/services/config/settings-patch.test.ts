@@ -1,13 +1,26 @@
 import { tempDir } from '../../../helpers/temp';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import type { readFileSync as ReadFileSync } from 'fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { applySettingsPatch } from '../../../../src/main/services/config/settings-patch';
 import type * as SecretsModule from '../../../../src/main/services/config/secrets';
 import type { settings as settingsFn } from '../../../../src/main/services/config/settings';
 import { deepMerge } from '../../../../src/shared/merge';
 
-const h = vi.hoisted(() => ({ dir: '' }));
+const h = vi.hoisted(() => ({ dir: '', held: false }));
+// Another program holds settings.json.
+vi.mock('fs', async (importOriginal) => {
+  const real = await importOriginal<{ readFileSync: typeof ReadFileSync }>();
+  return {
+    ...real,
+    readFileSync: (...args: Parameters<typeof real.readFileSync>) => {
+      if (h.held && String(args[0]).endsWith('settings.json'))
+        throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      return real.readFileSync(...args);
+    },
+  };
+});
 vi.mock('electron', () => ({
   app: { getPath: () => h.dir, isPackaged: true },
   safeStorage: {
@@ -28,6 +41,7 @@ const url = (s: ReturnType<Mods['settings']>) => s.get().llm.endpoints.openaiCom
 
 beforeEach(async () => {
   h.dir = tempDir('howdunnit-patch-');
+  h.held = false;
   vi.resetModules();
   m = {
     apply: (await import('../../../../src/main/services/config/settings-patch')).applySettingsPatch,
@@ -67,6 +81,19 @@ describe('applySettingsPatch', () => {
     await m.apply({ setupDone: true });
     await m.apply({ llm: { endpoints: { ollama: { baseURL: 'http://localhost:11435' } } } });
     expect(m.secrets.getSecret('openai-compatible')).toBe('sk-compat');
+  });
+
+  it('keeps the key when the new URL cannot be saved because the settings file is held', async () => {
+    await m.apply(patchUrl('https://a.example/v1'));
+    await m.secrets.setSecret('openai-compatible', 'sk-compat');
+    h.held = true;
+    vi.resetModules();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const apply = (await import('../../../../src/main/services/config/settings-patch')).applySettingsPatch;
+    const secrets = await import('../../../../src/main/services/config/secrets');
+    await secrets.initSecrets();
+    await expect(apply(patchUrl('https://b.example/v1'))).rejects.toThrow();
+    expect(secrets.getSecret('openai-compatible')).toBe('sk-compat');
   });
 
   it('does not apply the new URL if the key could not be deleted (fails closed)', async () => {

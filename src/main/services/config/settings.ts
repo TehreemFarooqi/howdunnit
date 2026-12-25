@@ -127,9 +127,15 @@ class SettingsStore {
     return this.foreign.length;
   }
 
-  set(patch: DeepPartial<Settings>): Settings {
+  /** The settings, or the refusal a save would end with: for a caller that changes something else before it saves. */
+  assertSaveable(): Settings {
     const current = this.get();
     if (this.held) throw new UserFacingError(SETTINGS_HELD);
+    return current;
+  }
+
+  set(patch: DeepPartial<Settings>): Settings {
+    const current = this.assertSaveable();
     const next = withStoredModel(withoutUnavailableProvider(deepMerge(current, patch)));
     const room = Math.max(0, MAX_STORED_PROJECTS - next.projects.length);
     const saved = { ...next, projects: [...next.projects, ...this.foreign.slice(0, room)] };

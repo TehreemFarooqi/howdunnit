@@ -28,7 +28,7 @@ async function applyPatch(patch: DeepPartial<Settings>): Promise<Settings> {
   for (const id of KEYED_CUSTOM_ADDRESS_IDS) {
     const next = endpointInPatch(patch, id);
     if (next === undefined) continue;
-    const current = endpointOf(settings().get(), id) ?? '';
+    const current = endpointOf(settings().assertSaveable(), id) ?? '';
     if (normalizeUrl(next) !== normalizeUrl(current)) await setSecret(id, '');
   }
   return settings().set(patch);
