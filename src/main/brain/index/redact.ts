@@ -280,9 +280,6 @@ const BOUND: LabelRule[] = [
   quotedAfter(String.raw`§Q~[\])]~(?:\?:|or\b|\{)~Q`),
   quotedAfter(String.raw`§Q~\)~\.unwrap_or(?:_else)?\(~(?:\|\w{0,20}\|~)?(?:String::from\(~)?Q`),
   quotedAfter(String.raw`\$\{\w{0,64}?§:?[-=]Q`),
-  quotedAfter(
-    String.raw`(?:env\w{0,30}|environ\.get|ENV\.fetch|setdefault|[gs]etProperty|getOrDefault|GetValue(?:<\w{1,40}\??>)?|\b(?:get|config|define))\(~Q[\w.:-]{0,64}?§Q~,~(?:default~=~)?Q`,
-  ),
   quotedAfter(String.raw`variable~Q[\w-]{0,64}?§Q~\{[^{}]{0,400}?\bdefault~=~Q`),
   // Flags and options of a command line. The forms whose names end in P take a one-letter name first.
   quotedAfter(String.raw`\.String(?:Var)?\(~(?:&?[\w.]{1,80}~,~)?Q[\w.-]{0,64}?§Q~,~Q`),
@@ -295,6 +292,13 @@ const BOUND: LabelRule[] = [
   quotedAfter(
     String.raw`\b(?:name|key)Q?~[:=]~Q[\w.:-]{0,64}?§Q~,?(?:~Q\w{1,20}Q~:~(?:Q[^"'\r\n]{0,80}Q|\w{1,40})~,){0,2}~Q?valueQ?~[:=]~Q`,
   ),
+  // The second value of a call is its default. After the options: `add("api_key", "--password", "value")` names one there.
+  quotedAfter(
+    String.raw`(?:env[\w.]{0,30}|environ\.get|ENV\.fetch|setdefault|[gs]etProperty|getOrDefault|GetValue(?:<\w{1,40}\??>)?|\b(?:get|config|define))\(~Q[\w.:-]{0,64}?§Q~,~(?:default~=~)?Q`,
+  ),
+  // The same where the rule for upper-case names above has already taken the start: `DB_PASSWORD = os.environ.get(` up to the quote.
+  quotedAfter(String.raw`\[REDACTED:assignment\]~Q[\w.:-]{0,64}?§Q~,~(?:default~=~)?Q`),
+  quotedAfter(String.raw`§[ \t]{0,8}=[ \t]{0,8}\[REDACTED:assignment\]~(?:\?\?=?|\|\|=?|\?:|or\b)~Q`),
 ];
 
 const XML_VALUE = { value: /[^<>{}\r\n]{4,4096}(?=\]\]>|\s{0,80}<\/)/y, rest: /(?:)/y, test: isWritten };

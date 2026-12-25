@@ -546,6 +546,58 @@ describe('a password bound to its name in the ways languages have', () => {
     for (const value of [word, short]) expect(redactPatterns(form.replace('@', value))).toBe(form.replace('@', mark));
   });
 
+  // An older rule takes the start of the call under an upper-case name at the start of a line, whatever the call is.
+  it.each([
+    'os.environ.get("#", "@")',
+    "os.getenv('#', '@')",
+    'str(os.environ.get("#", "@"))',
+    'os.environ.get(\n    "#", "@"\n)',
+    'os.getenv("#") or "@"',
+    'os.environ["#"] or "@"',
+    'env("#", default="@")',
+    'env.str("#", default="@")',
+    'config("#", default="@")',
+    'ENV.fetch("#", "@")',
+    'ENV.fetch("#") { "@" }',
+    "process.env.# ?? '@'",
+    'process.env.# || "@"',
+    'System.getProperty("#", "@")',
+  ])('takes the default of %s under every name it is given to', (call) => {
+    for (const name of ['DB_PASSWORD', 'SECRET_KEY', 'API_TOKEN'])
+      for (const line of [`${name} = `, `  ${name}=`, `export ${name}=`, `${name}: str = `, `const ${name} = `, 'x = '])
+        // JavaScript, and a name with a type or `const` before it, stand in no file of settings.
+        for (const settings of /str|const|process/.test(line + call) ? [false] : [false, true]) {
+          const text = line + call.replace('#', name).replace('@', word);
+          const done = redactPatterns(text, settings);
+          expect(done).not.toContain(word);
+          expect(done.startsWith(line)).toBe(true);
+          expect(done.split('\n')).toHaveLength(text.split('\n').length);
+        }
+  });
+
+  it('takes what stands behind a value it could not read', () => {
+    expect(redactPatterns(`DB_PASSWORD = settings.main or "${word}"`)).not.toContain(word);
+  });
+
+  it.each([
+    'env.run("db-password", "--password", "@")',
+    'env("db-password", "--password", "@")',
+    'API_TOKEN = login("api-token", "--password", "@")',
+    'API_KEY = add("api_key", "--password", default="@")',
+  ])('takes the value of an option that stands where a default could: %s', (form) => {
+    expect(redactPatterns(form.replace('@', word))).not.toContain(word);
+  });
+
+  it.each([
+    'SORT_KEY = args.sort or "created_at"',
+    'PRIMARY_KEY = opts.pk || "customer_id"',
+    'CACHE_KEY = join("orders", "daily")',
+    'DB_PASSWORD = os.environ.get("DB_PASSWORD", "")',
+    'API_TOKEN = pick("API_TOKEN", "/run/secrets/token")',
+  ])('keeps what follows the call in %s', (line) => {
+    expect(redactPatterns(line).endsWith(line.slice(line.indexOf('"')))).toBe(true);
+  });
+
   it.each([
     '- name: DB_PASSWORD\n  value: @',
     '- name: DB_PASSWORD\n  value: "@"',
