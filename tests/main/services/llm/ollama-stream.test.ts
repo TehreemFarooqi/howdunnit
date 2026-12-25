@@ -171,3 +171,45 @@ describe('how an Ollama stream ends', () => {
     expect((await run()).at(-1)).toEqual({ type: 'done', end: 'complete' });
   });
 });
+
+describe('the context size Ollama is asked for', () => {
+  async function numCtx(chars: number, maxTokens: number): Promise<unknown> {
+    let body: { options: Record<string, unknown> } | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        body = JSON.parse(init.body as string) as typeof body;
+        return new Response('{"done":true}\n');
+      }),
+    );
+    for await (const _ of ollamaProvider.stream(
+      { ...req, system: [{ text: 'x'.repeat(chars) }], messages: [{ role: 'user', content: 'q' }], maxTokens },
+      ctx,
+    ))
+      void _;
+    return body!.options.num_ctx;
+  }
+
+  it('holds the request and the answer, in steps, never below 4096', async () => {
+    expect(await numCtx(10, 100)).toBe(4096);
+    // 30,000 characters are about 10,000 tokens; with 1,500 of answer that is over two steps.
+    expect(await numCtx(30_000, 1_500)).toBe(12_288);
+  });
+
+  it('counts the evidence, which travels in the message', async () => {
+    let body: { options: { num_ctx: number } } | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        body = JSON.parse(init.body as string) as typeof body;
+        return new Response('{"done":true}\n');
+      }),
+    );
+    for await (const _ of ollamaProvider.stream(
+      { ...req, documents: [{ id: 'D1', kind: 'code', title: 't', blocks: [{ id: 'S1', text: 'y'.repeat(60_000) }] }] },
+      ctx,
+    ))
+      void _;
+    expect(body!.options.num_ctx).toBeGreaterThanOrEqual(20_480);
+  });
+});

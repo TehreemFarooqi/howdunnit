@@ -24,6 +24,17 @@ export function ollamaEnd(doneReason: unknown): StreamEnd {
   return 'length';
 }
 
+/** Ollama's own default context size, and the step a larger one is rounded up to. */
+const CONTEXT_STEP = 4096;
+
+/**
+ * The context Ollama is to load: the request, counted generously at three characters a token, and the answer. Without it Ollama keeps its
+ * own size and silently cuts off the beginning of a longer request.
+ */
+function contextSize(chars: number, maxTokens: number): number {
+  return Math.max(1, Math.ceil((chars / 3 + maxTokens) / CONTEXT_STEP)) * CONTEXT_STEP;
+}
+
 // Local Ollama server — no API key, fully offline. Streams NDJSON from /api/chat.
 
 /** The server address for Ollama's own API, without a trailing slash or a /v1 the user may have typed. The context carries the default when none is set. */
@@ -80,6 +91,8 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
 
   async *stream(req: LlmRequest, ctx: ProviderContext): AsyncIterable<LlmEvent> {
     const url = serverUrl(ctx);
+    const messages = [{ role: 'system', content: joinSystem(req) }, ...messagesWithEvidence(req)];
+    const chars = messages.reduce((n, m) => n + m.content.length, 0);
     const res = await fetch(`${url}/api/chat`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -87,8 +100,9 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
       body: JSON.stringify({
         model: req.model,
         stream: true,
-        messages: [{ role: 'system', content: joinSystem(req) }, ...messagesWithEvidence(req)],
+        messages,
         options: {
+          num_ctx: contextSize(chars, req.maxTokens),
           num_predict: req.maxTokens,
         },
       }),

@@ -43,6 +43,8 @@ export const MAX_REFERENCE_PATH_CHARS = 1024;
 
 /** Abort an LLM stream if no event arrives for this long. */
 export const LLM_STALL_TIMEOUT_MS = 15_000;
+/** The wait for the first word from a server at an address the user gave: loading a model and reading the request can take over a minute there. */
+export const LLM_ADDRESS_FIRST_WORD_MS = 120_000;
 
 /** The Windows user model id of the app: the `appId` of the `build` section in package.json (a test keeps the two equal). The taskbar groups windows by it. */
 export const APP_USER_MODEL_ID = 'dev.howdunnit.app';

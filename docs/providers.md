@@ -7,7 +7,7 @@ Choose an answer provider in **Settings → Answers**. For typed questions, that
 | Anthropic (default) | Enter an Anthropic API key. |
 | OpenAI | Enter an OpenAI API key. |
 | Google Gemini | Enter a Gemini API key. |
-| Ollama | Set the address and choose a model you have pulled. The default address is `http://localhost:11434`. |
+| Ollama | Set the address and choose a model you have pulled. The default address is `http://localhost:11434`. Howdunnit asks Ollama for a context large enough for each request, so a long one is not cut off; a large one needs more memory. |
 | OpenAI-compatible endpoint | Enter the base URL, the model ID, and a key if the endpoint needs one. Changing the URL removes the stored key. |
 | Howdunnit account (Store builds only) | Sign in. No key of your own is needed. |
 
@@ -27,7 +27,7 @@ A reply is used as whole only when the provider says it ended normally, and the 
 | Answer questions | `claude-sonnet-5-5` | `gpt-6.1-terra` | `gemini-4-hydrogen` |
 | Describe the files, rewrite heard questions and extract decisions | `claude-haiku-5-5` | `gpt-6-luna` | `gemini-3.5-flash-lite` |
 
-You can change the answer model in Settings; the other roles are fixed per provider. Ollama and an OpenAI-compatible endpoint use the model you choose for every role.
+You can change the answer model in Settings; the other roles are fixed per provider. Ollama and an OpenAI-compatible endpoint use the model you choose for every role. An answer from either may take up to two minutes to start, as a model loading on your own machine can.
 
 Answers and the question rewrite ask each model for as little reasoning as it allows, so live answers come quickly. Writing project notes uses each model's default.
 

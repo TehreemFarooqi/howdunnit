@@ -751,3 +751,40 @@ describe('how the stream ended', () => {
     expect(classifyError(new AnswerRefusedError('x'), 'anthropic')).toEqual({ category: 'refused' });
   });
 });
+
+describe('the wait for the first word from a server at your own address', () => {
+  /** A provider that says its first word after `first` ms and its next after `then` ms more. */
+  const slow = (id: string, first: number, then = 0): LlmProvider =>
+    provider(id, async function* (_req, ctx) {
+      const wait = (ms: number) =>
+        new Promise<void>((resolve, reject) => {
+          setTimeout(resolve, ms);
+          ctx.signal.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+      await wait(first);
+      yield { type: 'delta', text: 'a' } satisfies LlmEvent;
+      await wait(then);
+      yield { type: 'done', end: 'complete' } satisfies LlmEvent;
+    });
+  async function ask(p: LlmProvider): Promise<string[]> {
+    vi.useFakeTimers();
+    const { sink, events } = sinkSpy();
+    const run = runAnswer(sink, request, deps(p));
+    await vi.advanceTimersByTimeAsync(300_000);
+    await run;
+    return events;
+  }
+
+  it.each(['ollama', 'openai-compatible'])('%s may take up to two minutes', async (id) => {
+    expect(await ask(slow(id, 90_000))).toEqual(['delta:a', 'done']);
+  });
+
+  it('ends after two minutes, and between words the limit stays', async () => {
+    expect(await ask(slow('ollama', 130_000))).toEqual([expect.stringMatching(/^error:.*took too long/)]);
+    expect(await ask(slow('ollama', 1_000, 30_000))).toEqual(['delta:a', expect.stringMatching(/took too long/)]);
+  });
+
+  it('a hosted provider is given no longer', async () => {
+    expect(await ask(slow('anthropic', 30_000))).toEqual([expect.stringMatching(/took too long/)]);
+  });
+});

@@ -1,5 +1,5 @@
 import type { AnswerErrorReason, LlmRequest, StreamEnd, Usage } from '../../../shared/types';
-import { LLM_STALL_TIMEOUT_MS } from '../../../shared/constants';
+import { LLM_ADDRESS_FIRST_WORD_MS, LLM_STALL_TIMEOUT_MS } from '../../../shared/constants';
 import {
   AnswerRefusedError,
   ConnectionClosedError,
@@ -282,8 +282,9 @@ export async function runAnswer(
   const startedAt = now();
   let firstDeltaAt: number | null = null;
   let answered: { provider: string; model: string; inputChars: number } | undefined;
+  const firstWordMs = specOf(id)?.kind === 'address' ? LLM_ADDRESS_FIRST_WORD_MS : deps.stallMs;
   const watchdog = setInterval(() => {
-    if (Date.now() - lastEventAt > deps.stallMs) {
+    if (Date.now() - lastEventAt > (firstDeltaAt === null ? firstWordMs : deps.stallMs)) {
       stalled = true;
       call.abort();
     }
