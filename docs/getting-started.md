@@ -87,9 +87,13 @@ On Windows, **Hide the meeting bar from screen shares** asks Windows to leave th
 | The provider reports no credit | Top up the provider's balance or quota, then choose **Continue preparing**. |
 | The card says the spending limit set with the AI provider is reached | Raise the limit with the provider or wait for it to reset, then choose **Continue preparing**. |
 | The card says files were left out, or that the provider declined to write parts or pages | The project can be asked. A left-out file is asked about again when it changes; its code is used in answers meanwhile. Choose **Catch up on changes** after you change files. |
-| The card says the code was not read because of Git | Do what the card says: install Git, make the folder trusted by Git, or remove settings that point to another computer. Then choose **Prepare project** or **Catch up on changes**. |
+| The card says the code was not read because of Git | Do what the card says: install Git, make the folder it names trusted by Git, remove settings that point to another computer, or run `git status` in the folder. Then choose **Prepare project** or **Catch up on changes**. |
+| The card says nothing was found in the folder that Howdunnit can read | Check that you connected the right folder and that `.gitignore` does not leave its files out. A folder of documents or pictures alone is not prepared. Then choose **Prepare project** or **Catch up on changes**. |
+| The card says the project notes are not complete | Choose **Continue preparing**. |
+| The card says the model's replies could not be used | Choose another model in **Settings → Answers**, then **Continue preparing**. With the Howdunnit account, choose **Continue preparing**. |
+| The card says the provider declined to write the overview | Choose **Continue preparing**, or with your own key choose another model in **Settings → Answers** first. |
 | The card says the index was made by another version | Choose **Remove project** in the card's menu, then add the folder again with **Connect new project**. |
-| The card says the disk is full | Free some space, then try again. |
+| The card says the disk is full | Free some space, then choose what the card says: **Prepare project** or **Continue preparing**. |
 | Ollama cannot be reached | Start Ollama and check the endpoint in **Settings → Answers**. |
 | The audio check hears nothing | Play sound on the computer. If the microphone is missing, allow desktop apps to use it in Windows' microphone privacy settings. On a Mac, if you refused the permission macOS asked for, turn it back on in **System Settings → Privacy & Security**, where Microphone is a list of apps. On Linux, PC audio follows the default output in the sound settings. |
 | After an update on a Mac, a prompt asks about "howdunnit Safe Storage" in your keychain | Enter your login keychain password and choose **Always Allow**. Your saved keys stay, and the prompt does not return until the next update. The app opens its window after you answer. A fresh install does not show it. |

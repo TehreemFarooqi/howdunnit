@@ -10,14 +10,14 @@ Howdunnit now reads exact facts out of your code before any question is asked, a
 
 ### Changed
 
-- **Projects have to be connected again.** A project prepared with an earlier version cannot be opened: its card says **Reading did not finish**. Remove it, then connect its folder and prepare it again.
+- **Projects have to be connected again.** A project prepared with an earlier version cannot be opened: its card says that another version made its index. Remove it, then connect its folder and prepare it again.
 - **The project notes are written from the code itself.** A program reads exact facts out of the code and settings, a small model writes a sentence about each place that decides something, and the notes model writes the notes in a few calls. The model does not need to support tool calls.
 - **Answers rest on the code, not only on the notes.** The lines of code and settings that fit a question now go to your provider with it, redacted like the rest of the project, so an answer can name exact values. The prepare sheet and the screen before a meeting say so.
 - **Catch up on changes rewrites by paragraph.** Only the paragraphs that rest on changed files are written again; the rest of the notes stay word for word. When more than two paragraphs in five are out of date, the notes are written anew.
 - **What is left out of a project.** Files with names such as `passwords.yml`, `credentials.json` or `api_keys.txt` are never read. Passwords and keys written into code or settings are redacted in more of the ways they are written, such as the default of a setting, a command-line flag or a container's environment. Redaction can still miss one.
 - **Spoken questions are worked on sooner.** In a meeting the work starts at the question mark in what is being said, not only when the speech service signals that the turn is ending. The answer is still shown only when the turn ends with the same words.
 - **Deepgram does not keep meeting audio for training.** Every meeting audio stream opts out of Deepgram's Model Improvement Program, so Deepgram keeps the audio only as long as it takes to transcribe it.
-- **One refused piece does not stop a preparation.** A batch of files the provider declines, refuses or finds too large is asked again file by file, and a file that still fails is left out. A part of the notes the provider declines to write says so in its place. The card counts both.
+- **One refused piece does not stop a preparation.** A batch of files the provider declines, refuses, finds too large or answers unreadably is asked again file by file, and a file that still fails is left out. When no reply of the model can be used, the preparation stops and says so instead. A part of the notes the provider declines to write says so in its place. The card counts both.
 
 ### Fixed
 
@@ -26,7 +26,7 @@ Howdunnit now reads exact facts out of your code before any question is asked, a
 - **History left unread is read again.** When the app closed while a preparation was reading the project's history, or a preparation stopped at its limit of history for one build, the card said Ready and the rest of the history was never read. The card now says **Ready, history left** with how many pieces are left, and **Continue preparing** or **Catch up on changes** reads them.
 - **The app no longer lists cameras.** Listing the microphones listed the cameras as well, although the app never uses one.
 - **The card says why a preparation stopped and what to do.** A spending limit, a model the key may not use, a request that is too large and a declined request each have their own sentence. A reply the provider's safety rules broke off, or one that did not end normally, is no longer stored as if it were whole.
-- **A folder Git cannot read says which problem it is.** Git missing, a folder Git does not trust, settings that point to another computer and other failures each say what to do, and what was read before stays usable. An index made by another version and a full disk say what to do as well.
+- **A folder Git cannot read says which problem it is.** Git missing, a folder Git does not trust, settings that point to another computer and other failures each say what to do, and what was read before stays usable. An index made by another version, a full disk and a folder with nothing Howdunnit can read say what to do as well; such a folder is not prepared.
 
 ### Known limitations
 

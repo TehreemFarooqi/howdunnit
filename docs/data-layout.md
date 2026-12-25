@@ -18,6 +18,6 @@ Howdunnit also reads two folders it never changes: Claude Code's sessions in `.c
 - `settings.json` is checked when the app starts. Unknown or invalid fields are dropped and defaults fill the rest.
 - `secrets.json` holds only encrypted keys and the account session token. They cannot be read on another computer or from another user account.
 - A project index is not encrypted. It holds redacted text and is protected by your user account. **Remove project** deletes its `.db` file.
-- Each index records its layout version. Howdunnit opens only an index of the version it was built for and leaves any other untouched. Such a project's card says **Reading did not finish**. Choose **Remove project**, then connect the folder again to build a new index.
+- Each index records its layout version. Howdunnit opens only an index of the version it was built for and leaves any other untouched. Such a project's card says that its index was made by another version. Choose **Remove project**, then connect the folder again to build a new index.
 - Meeting transcripts are never written to disk.
 - Uninstalling Howdunnit leaves this folder in place. Delete it to remove everything.

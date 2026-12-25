@@ -17,7 +17,7 @@ An answer cut short by the model's output limit keeps its text, with a notice un
 
 ## While a project is prepared
 
-A reply is used as whole only when the provider says it ended normally, and the text of a declined reply is thrown away. A key the provider refuses, no credit or quota, a reached spending limit and a model the key may not use end the preparation at once, and the card says which. A rate limit, an overloaded provider and a dropped connection are waited for, for up to ten minutes without an answer. A request the provider finds too large, or refuses without a reason, is asked again in smaller pieces. The card counts the files left out and the parts or pages the provider declined to write. [How a preparation goes on](architecture.md#how-an-answer-is-made)
+A reply is used as whole only when the provider says it ended normally, and the text of a declined reply is thrown away. A key the provider refuses, no credit or quota, a reached spending limit and a model the key may not use end the preparation at once, and the card says which. A rate limit, an overloaded provider and a dropped connection are waited for, for up to ten minutes without an answer. A request the provider finds too large, or refuses without a reason, is asked again in smaller pieces, where smaller pieces would send less. When no reply of a model can be used, the preparation stops and says so. The card counts the files left out and the parts or pages the provider declined to write. [How a preparation goes on](architecture.md#how-an-answer-is-made)
 
 ## Default models
 
