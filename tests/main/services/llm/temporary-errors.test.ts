@@ -46,8 +46,8 @@ describe('classifyAgentError: temporary overload', () => {
       ).category,
     ).toBe('overloaded');
   });
-  it('keeps a 400 as a provider error, and 429, 504 and 401 as they were', () => {
-    expect(classifyAgentError({ statusCode: 400 }, 'anthropic')).toEqual({ category: 'provider error', status: 400 });
+  it('takes a 400 as a refused request, and 429, 504 and 401 as they were', () => {
+    expect(classifyAgentError({ statusCode: 400 }, 'anthropic')).toEqual({ category: 'request refused', status: 400 });
     expect(classifyAgentError({ statusCode: 429 }, 'anthropic').category).toBe('rate limit');
     expect(classifyAgentError({ statusCode: 504 }, 'anthropic').category).toBe('timeout');
     expect(classifyAgentError({ statusCode: 401 }, 'anthropic').category).toBe('auth');

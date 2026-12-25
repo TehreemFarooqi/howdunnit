@@ -19,7 +19,7 @@ import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
 import { isAccountProviderId, type ProviderId } from '../../../shared/providers';
 import { PROVIDER_HOSTS } from './hosts';
 import { noRedirectFetch } from './no-redirect-fetch';
-import { ConnectionClosedError, STREAM_ENDED_EARLY, type ProviderCapabilities } from './provider';
+import { AnswerRefusedError, ConnectionClosedError, STREAM_ENDED_EARLY, type ProviderCapabilities } from './provider';
 import { makeUsage } from './prices';
 import { strictJsonSchema } from './strict-schema';
 
@@ -332,6 +332,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
   };
   if (opts.stream) return readStreamed(ai.streamText, request, opts);
   const result = await generateText(request);
+  if (result.finishReason === 'content-filter') throw declined();
 
   const toolCalls: AgentToolCall[] = [];
   for (const step of result.steps) {
@@ -360,6 +361,9 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
     ...(result.finishReason === 'length' ? { cutShort: true as const } : {}),
   };
 }
+
+/** A reply the provider's safety rules broke off: what arrived of it is not the text, so none of it is handed on. */
+const declined = (): Error => new AnswerRefusedError('The provider declined the reply');
 
 const droppedStream = (): Error =>
   Object.assign(new ConnectionClosedError(STREAM_ENDED_EARLY), { code: 'UND_ERR_SOCKET' });
@@ -391,6 +395,7 @@ async function readStreamed(
   const finish: string = await reply.finishReason;
   if (finish === 'interrupted' || (finish === 'other' && (await reply.rawFinishReason) === undefined))
     throw droppedStream();
+  if (finish === 'content-filter') throw declined();
   return {
     text: await reply.text,
     toolCalls: [],

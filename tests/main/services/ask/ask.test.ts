@@ -362,7 +362,7 @@ describe('references can only point at blocks the app supplied', () => {
       },
     };
     const out = await ask('Why do we claim jobs from the queue?', makeDeps(a));
-    expect(out.error).toBe('a: provider error (HTTP 500)');
+    expect(out.error).toMatch(/^a is busy/);
     expect(out.done).toBeNull();
     expect(out.refs).toEqual([]);
   });
@@ -528,7 +528,7 @@ describe('failure states', () => {
         throw Object.assign(new Error('boom'), { status: 429 });
       },
     };
-    expect((await ask('Where do we claim jobs?', makeDeps(failing))).error).toBe('bad: rate limit (HTTP 429)');
+    expect((await ask('Where do we claim jobs?', makeDeps(failing))).error).toMatch(/^bad is limiting requests/);
   });
 });
 

@@ -9,14 +9,14 @@ import {
 } from '../llm/provider';
 import { getLlmProvider } from '../llm/registry';
 import { makeUsage } from '../llm/prices';
-import { accountReasonInChain, EmptyAnswerError, isNetworkFailure, noCredit } from '../llm/errors';
+import { classifyAgentError, EmptyAnswerError } from '../llm/errors';
 import {
   ACCOUNT_SENTENCES,
   ACCOUNT_TRY_AGAIN_SENTENCE,
   ACCOUNT_UNREACHABLE_SENTENCE,
   type AccountReason,
 } from '../../../shared/account-reasons';
-import { isAccountProviderId } from '../../../shared/providers';
+import { isAccountProviderId, specOf } from '../../../shared/providers';
 import type { AnswerTrace } from '../../brain/answer/pipeline';
 import { providerContext } from '../config/provider-context';
 import { settings } from '../config/settings';
@@ -26,8 +26,9 @@ import { settings } from '../config/settings';
 // the request. A failure there is the answer's error: nothing else is tried.
 //
 // Errors from providers are never forwarded: their text can contain request
-// bodies, headers, keys or echoed prompt content. Only a short category and the
-// HTTP status leave this module (to the sink and to the console).
+// bodies, headers, keys or echoed prompt content. Only the app's own sentence for
+// the category leaves this module for the sink, and the category and HTTP status
+// for the console.
 
 export interface AnswerSink {
   delta(text: string): void;
@@ -133,55 +134,80 @@ export function cancelAnswer(): void {
 }
 
 export type ErrorCategory =
-  'auth' | 'no credit' | 'rate limit' | 'network' | 'timeout' | 'empty answer' | 'refused' | 'provider error';
+  | 'auth'
+  | 'no credit'
+  | 'spend limit'
+  | 'model'
+  | 'too large'
+  | 'request refused'
+  | 'refused'
+  | 'rate limit'
+  | 'overloaded'
+  | 'network'
+  | 'timeout'
+  | 'empty answer'
+  | 'provider error';
 
 export type ClassifiedError =
   { category: ErrorCategory; status?: number } | { category: 'account'; reason: AccountReason; status?: number };
 
 /** Reads an error only to classify it. Nothing from its message, body or headers is returned. */
 export function classifyError(err: unknown, providerId: string): ClassifiedError {
-  if (typeof err !== 'object' || err === null) return { category: 'provider error' };
-  const e = err as { status?: unknown; code?: unknown; name?: unknown; message?: unknown };
-  const status = typeof e.status === 'number' && e.status >= 100 && e.status <= 599 ? e.status : undefined;
-  const withStatus = (category: ErrorCategory) => (status === undefined ? { category } : { category, status });
-  // Before the 401/403 check: a refusal by the account server must not send the user to check a key they do not have.
-  const reason = accountReasonInChain(err, providerId);
-  if (reason) return status === undefined ? { category: 'account', reason } : { category: 'account', reason, status };
   if (err instanceof EmptyAnswerError) return { category: 'empty answer' };
-  if (err instanceof AnswerRefusedError) return { category: 'refused' };
   if (err instanceof ConnectionClosedError) return { category: 'network' };
-  // The account has no key to check and no credit of its own: its sign-in is refused, or the server failed.
-  const account = isAccountProviderId(providerId);
-  if (status === 401 || status === 403) {
-    return account
-      ? { category: 'account', reason: 'not_signed_in', ...(status === undefined ? {} : { status }) }
-      : withStatus('auth');
-  }
-  if (!account && noCredit(err)) return withStatus('no credit');
-  if (status === 429) return withStatus('rate limit');
-  if (status === 408 || status === 504 || e.name === 'TimeoutError') return withStatus('timeout');
-  if (isNetworkFailure(err)) return withStatus('network');
-  return withStatus('provider error');
+  // The preparation's reading of an error, so that a question and a preparation say the same thing is wrong.
+  const { category, status } = classifyAgentError(err, providerId);
+  const found: ClassifiedError = category.startsWith('account:')
+    ? { category: 'account', reason: category.slice('account:'.length) as AccountReason }
+    : {
+        category:
+          category === 'declined'
+            ? 'refused'
+            : category === 'no-tools' || category === 'aborted'
+              ? 'provider error'
+              : (category as ErrorCategory),
+      };
+  return status === undefined ? found : { ...found, status };
 }
 
-/** What the window shows when the provider declined to answer. The runner decides by the error's class, never by this text. */
-export const REFUSED_SENTENCE = 'the provider declined to answer this question.';
+/** What is wrong and what to do about it, for each category, of a provider the person chose. */
+const SENTENCES: Record<ErrorCategory, (name: string, ownAddress: boolean) => string> = {
+  auth: (name) => `${name} refused the key. Check it in Settings, and what it may do in your account there.`,
+  'no credit': (name) =>
+    `${name} has no credit or billing for this key, or the day's quota is used. Check billing with them.`,
+  'spend limit': (name) => `The spending limit set with ${name} is reached. Raise it there or wait for the reset.`,
+  model: (name, ownAddress) =>
+    ownAddress
+      ? `${name}: the model was not found, or the address is wrong. Check both in Settings.`
+      : `This key may not use the chosen model at ${name}. Choose another model in Settings or check your account there.`,
+  'too large': (name) =>
+    `This question came with more text than the model at ${name} takes. Choose another model or provider in Settings.`,
+  'request refused': (name) => `${name} did not accept the request. Look for a notice in your account there.`,
+  refused: (name) => `${name} declined to answer this question.`,
+  'rate limit': (name) => `${name} is limiting requests. Wait a moment, then ask again.`,
+  overloaded: (name) => `${name} is busy. Ask again in a moment.`,
+  network: (name) => `${name} could not be reached. Check your connection, then ask again.`,
+  timeout: (name) => `${name} took too long to answer. Ask again.`,
+  'empty answer': (name) =>
+    `${name}: the model returned no text, likely because its output went to reasoning. Pick a non-reasoning model or a longer answer length.`,
+  'provider error': (name) => `${name} returned an error. Ask again.`,
+};
 
-function describeError(providerId: string, err: unknown): string {
-  const classified = classifyError(err, providerId);
+function sentence(providerId: string, category: ErrorCategory): string {
+  const spec = specOf(providerId);
+  return SENTENCES[category](spec?.displayName ?? providerId, spec?.kind === 'address');
+}
+
+function describeError(providerId: string, classified: ClassifiedError): string {
   if (classified.category === 'account') return ACCOUNT_SENTENCES[classified.reason];
-  const { category, status } = classified;
+  const { category } = classified;
   // The account has no provider name, model or status the person can act on: a connection that failed says so, a limit says that,
   // and anything else says only to try again, all in the account's own words.
   if (isAccountProviderId(providerId)) {
     if (category === 'network') return ACCOUNT_UNREACHABLE_SENTENCE;
     return category === 'rate limit' ? ACCOUNT_SENTENCES.rate_limited : ACCOUNT_TRY_AGAIN_SENTENCE;
   }
-  if (category === 'empty answer') {
-    return `${providerId}: the model returned no text, likely because its output went to reasoning. Pick a non-reasoning model or a longer answer length.`;
-  }
-  if (category === 'refused') return `${providerId}: ${REFUSED_SENTENCE}`;
-  return `${providerId}: ${category}${status === undefined ? '' : ` (HTTP ${status})`}`;
+  return sentence(providerId, category);
 }
 
 /** Builds the request from what the provider can do: native citations or labelled ones. */
@@ -252,13 +278,13 @@ export async function runAnswer(
     // The sink is told below, outside this try: a sink that throws is not a provider failure.
   } catch (err) {
     if (controller.signal.aborted) return; // user cancellation or a newer answer: quiet
-    const message = stalled
-      ? isAccountProviderId(id)
-        ? ACCOUNT_TRY_AGAIN_SENTENCE
-        : `${id}: timeout (no data)`
-      : describeError(id, err);
-    console.error('[llm]', message); // category and status only, never the provider's own text
-    sink.error(message, classifyError(err, id).category === 'refused' ? 'refused' : undefined);
+    // A stall is the watchdog's own abort, so it is a timeout whatever the call then threw.
+    const classified: ClassifiedError = stalled ? { category: 'timeout' } : classifyError(err, id);
+    const message = describeError(id, classified);
+    // Category and status only, never the provider's own text.
+    const status = classified.status === undefined ? '' : ` (HTTP ${classified.status})`;
+    console.error(`[llm] ${logId(id)}: ${classified.category}${status}`);
+    sink.error(message, classified.category === 'refused' ? 'refused' : undefined);
     return;
   } finally {
     clearInterval(watchdog);

@@ -114,9 +114,11 @@ describe('a failed answer through the Howdunnit account', () => {
 describe('a failed answer through a provider the person chose keeps its category', () => {
   it('names the provider and the category', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    expect(await failureOf('anthropic', () => status(401, 'authentication_error'))).toBe('anthropic: auth (HTTP 401)');
+    expect(await failureOf('anthropic', () => status(401, 'authentication_error'))).toMatch(
+      /^Anthropic \(Claude\) refused the key\./,
+    );
     expect(await failureOf('anthropic', () => new EmptyAnswerError('empty'))).toMatch(
-      /^anthropic: the model returned no text/,
+      /^Anthropic \(Claude\): the model returned no text/,
     );
   });
 });

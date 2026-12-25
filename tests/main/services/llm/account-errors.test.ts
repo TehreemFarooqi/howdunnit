@@ -122,10 +122,10 @@ describe('the notes build words a refusal by its code', () => {
   it('the account is never out of credit or a model without tools: those readings are for a key and a model the person chose', () => {
     const credit = native('billing_error', 400);
     expect(classifyAgentError(credit, 'anthropic').category).toBe('no credit');
-    expect(classifyAgentError(credit, HOSTED).category).toBe('provider error');
+    expect(classifyAgentError(credit, HOSTED).category).toBe('request refused');
     const tools = Object.assign(new Error('this model does not support tools'), { status: 400 });
     expect(classifyAgentError(tools, 'ollama').category).toBe('no-tools');
-    expect(classifyAgentError(tools, HOSTED).category).toBe('provider error');
+    expect(classifyAgentError(tools, HOSTED).category).toBe('request refused');
   });
 });
 
@@ -353,7 +353,7 @@ describe('an account code is read only from the account provider', () => {
         stallCheckMs: 3000,
       },
     );
-    expect(events).toEqual(['openai-compatible: auth (HTTP 401)']);
+    expect(events).toEqual([expect.stringMatching(/^OpenAI-compatible endpoint refused the key\./)]);
   });
 });
 
