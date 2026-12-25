@@ -1,9 +1,11 @@
 import type * as ChildProcess from 'node:child_process';
+import type * as Fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { gitCommits, gitWorktrees, runGit } from '../../../../src/main/brain/index/git';
+import { linksAway } from '../../../../src/main/brain/index/git-reach';
 import { listRepoFiles } from '../../../../src/main/brain/index/repo';
 import { REAL_GIT_LIMIT } from '../../../helpers/real-git-limit';
 import { tempDir } from '../../../helpers/temp';
@@ -26,6 +28,26 @@ vi.mock('node:child_process', async (importOriginal) => {
   });
   return { ...real, execFile };
 });
+
+const opened = vi.hoisted(() => [] as string[]);
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<typeof Fs>();
+  const createReadStream = (...args: Parameters<typeof real.createReadStream>) => {
+    opened.push(String(args[0]));
+    return real.createReadStream(...args);
+  };
+  return { ...real, createReadStream };
+});
+
+/** Windows makes links only for some accounts (Developer Mode or an administrator). */
+function canLink(): boolean {
+  try {
+    symlinkSync('a', join(tempDir('can-link-'), 'b'), 'file');
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const AWAY = '//localhost/none-share';
 const BACK = '\\\\localhost\\none-share';
@@ -353,3 +375,47 @@ describe('a repository that stays on this computer', { timeout: REAL_GIT_LIMIT }
     expect(started.calls).toBe(2);
   });
 });
+
+describe.runIf(process.platform === 'win32' && canLink())(
+  'a link inside a repository that leads to another computer',
+  { timeout: REAL_GIT_LIMIT },
+  () => {
+    it.each<[string, (dir: string) => void]>([
+      [
+        'its settings file',
+        (dir) => {
+          rmSync(join(dir, '.git', 'config'));
+          symlinkSync(`${BACK}\\config`, join(dir, '.git', 'config'), 'file');
+        },
+      ],
+      [
+        'the folder that names it',
+        (dir) => {
+          renameSync(join(dir, '.git'), join(dir, 'kept'));
+          symlinkSync(`${BACK}\\repo`, join(dir, '.git'), 'dir');
+        },
+      ],
+    ])('is not followed, and git is not started: %s', async (_what, make) => {
+      const root = repository();
+      make(root);
+      started.calls = 0;
+      await expect(ask(root)).rejects.toMatchObject({ reachesAway: true, here: false });
+      expect(started.calls).toBe(0);
+    });
+
+    it('is not opened when it is named HEAD', async () => {
+      const root = repository();
+      symlinkSync(`${BACK}\\head`, join(root, 'HEAD'), 'file');
+      opened.length = 0;
+      await ask(root);
+      expect(opened).not.toContain(join(root, 'HEAD'));
+    });
+
+    it('is followed into the project itself, when the project lies on a share', async () => {
+      const link = join(tempDir('git-reach-'), 'l');
+      symlinkSync(`${BACK}\\project\\a.ts`, link, 'file');
+      expect(await linksAway(link, `${BACK}\\project`)).toBe(false);
+      expect(await linksAway(link, `${BACK}\\other`)).toBe(true);
+    });
+  },
+);

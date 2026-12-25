@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import { readdir, readFile, readlink, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, parse, relative, resolve, sep } from 'node:path';
@@ -42,25 +42,38 @@ function near(base: string, path: string): string {
   return path.startsWith('~/') ? join(homedir(), path.slice(2)) : resolve(base, path);
 }
 
-const statOf = (file: string) => stat(file).catch(() => undefined);
+/**
+ * Asked before anything here opens or resolves a path: a throw when a link on the way leads to another computer. The
+ * folders `project` itself lies in are the user's own way to it, so only links below what a path shares with them count.
+ */
+async function stays(project: string, path: string): Promise<void> {
+  let base = project;
+  while (!isInside(path, base) && dirname(base) !== base) base = dirname(base);
+  if (await linksAway(path, base)) throw new Away();
+}
+
+async function statOf(project: string, file: string) {
+  await stays(project, file);
+  return stat(file).catch(() => undefined);
+}
 
 /** The text of a file, or undefined where there is none to read. */
-async function read(file: string): Promise<string | undefined> {
-  if (((await statOf(file))?.size ?? 0) > MAX_BYTES) throw new Away(true);
+async function read(project: string, file: string): Promise<string | undefined> {
+  if (((await statOf(project, file))?.size ?? 0) > MAX_BYTES) throw new Away(true);
   return readFile(file, 'utf8').catch(() => undefined);
 }
 
 const real = async (path: string): Promise<string> => (await realpath(path).catch(() => path)).toLowerCase();
 const oneLine = (text: string): string => text.replace(/(?<![\r\n])[\r\n]+$/, '');
 /** The folder a `.git` in `dir` stands for: itself, or where its one line leads. */
-async function gitDirOf(dir: string): Promise<string | undefined> {
-  const link = await read(join(dir, '.git'));
+async function gitDirOf(project: string, dir: string): Promise<string | undefined> {
+  const link = await read(project, join(dir, '.git'));
   if (link === undefined) return join(dir, '.git');
   return link.startsWith('gitdir: ') ? near(dir, oneLine(link.slice(8))) : undefined;
 }
 
-async function commonOf(gitDir: string): Promise<string> {
-  const common = await read(join(gitDir, 'commondir'));
+async function commonOf(project: string, gitDir: string): Promise<string> {
+  const common = await read(project, join(gitDir, 'commondir'));
   return common === undefined ? gitDir : near(gitDir, oneLine(common));
 }
 
@@ -74,8 +87,8 @@ async function follow(first: string[], next: (file: string) => Promise<string[]>
 }
 
 /** The files one settings file includes; a throw when a value leads elsewhere. `folder`: see `check`. */
-async function included(file: string, folder?: string): Promise<string[]> {
-  if (!(await statOf(file))?.isFile()) return [];
+async function included(project: string, file: string, folder?: string): Promise<string[]> {
+  if (!(await statOf(project, file))?.isFile()) return [];
   // `GIT_DIR` names what cannot exist, so that git looks for no repository.
   const env = { ...process.env, GIT_DIR: join(file, 'none') };
   const args = ['config', '--file', file, '--no-includes', '--list', '-z'];
@@ -92,8 +105,11 @@ async function included(file: string, folder?: string): Promise<string[]> {
     const opened = key === REFS ? value.replace(/^[^:]*:\/\//, '') : value;
     if (AWAY.test(opened)) throw new Away();
     // Git lists the folder a repository names here as the project; a junction or `subst` is the same folder.
-    if (key === 'core.worktree' && folder && (await real(resolve(dirname(file), value))) !== (await real(folder)))
-      throw new Away(true);
+    if (key === 'core.worktree' && folder) {
+      const tree = resolve(dirname(file), value);
+      await stays(project, tree);
+      if ((await real(tree)) !== (await real(folder))) throw new Away(true);
+    }
     if (!key.startsWith('include')) continue;
     const path = value.replace(/^:\(optional\)/, '');
     if (ELSEWHERE.test(path)) throw new Away(true);
@@ -102,14 +118,14 @@ async function included(file: string, folder?: string): Promise<string[]> {
   return paths;
 }
 
-async function check(gitDir: string, folder: string): Promise<void> {
-  const common = await commonOf(gitDir);
+async function check(project: string, gitDir: string, folder: string): Promise<void> {
+  const common = await commonOf(project, gitDir);
   const own = [join(common, 'config'), join(gitDir, 'config.worktree')];
   // Git takes `core.worktree` from the first only in a git folder that is its own common folder.
   const named = common === gitDir ? own : own.slice(1);
-  await follow(own, (file) => included(file, named.includes(file) ? folder : undefined));
+  await follow(own, (file) => included(project, file, named.includes(file) ? folder : undefined));
   await follow([join(common, 'objects')], async (objects) =>
-    ((await read(join(objects, 'info', 'alternates'))) ?? '')
+    ((await read(project, join(objects, 'info', 'alternates'))) ?? '')
       .split(/\r?\n/)
       .filter((line) => line && !line.startsWith('#'))
       .map((line) => {
@@ -119,9 +135,11 @@ async function check(gitDir: string, folder: string): Promise<void> {
       }),
   );
   // `git worktree list` opens what each of these names.
+  await stays(project, join(common, 'worktrees'));
   const worktrees = await readdir(join(common, 'worktrees')).catch(() => []);
   if (worktrees.length > MAX_WORKTREES) throw new Away(true);
-  for (const name of worktrees) near(common, oneLine((await read(join(common, 'worktrees', name, 'gitdir'))) ?? ''));
+  for (const name of worktrees)
+    near(common, oneLine((await read(project, join(common, 'worktrees', name, 'gitdir'))) ?? ''));
 }
 
 /** A path that names another computer; `\\?\C:\` and `\\?\Volume{…}` are of this one. */
@@ -155,8 +173,9 @@ export async function linksAway(
       to = await textOf(at);
     }
     if (to === undefined) return false;
-    if (ON_ANOTHER_COMPUTER.test(to)) return true;
     next = resolve(dirname(at), to, ...parts);
+    // A project opened from a share may name itself in full.
+    if (ON_ANOTHER_COMPUTER.test(to) && !isInside(next, root)) return true;
   }
   return true;
 }
@@ -164,11 +183,14 @@ export async function linksAway(
 /** Every repository from `root` upwards: git goes on past a folder that turns out to be none. */
 async function above(root: string): Promise<void> {
   for (let dir = root; ; dir = dirname(dir)) {
-    const linked = existsSync(join(dir, '.git')) ? await gitDirOf(dir) : undefined;
-    if (linked !== undefined) await check(linked, dir);
-    // A repository without a `.git` begins its `HEAD` so; git reads no more than this.
-    const head = await text(createReadStream(join(dir, 'HEAD'), { end: 255 })).catch(() => '');
-    if (/^(?:ref:|[0-9a-f]{40})/i.test(head)) await check(dir, dir);
+    const linked = (await statOf(root, join(dir, '.git'))) ? await gitDirOf(root, dir) : undefined;
+    if (linked !== undefined) await check(root, linked, dir);
+    // A repository without a `.git` begins its `HEAD` so; git reads no more than this. A `HEAD` that is a link git does
+    // not follow, so one that leads away is left alone.
+    const head = await stays(root, join(dir, 'HEAD'))
+      .then(() => text(createReadStream(join(dir, 'HEAD'), { end: 255 })))
+      .catch(() => '');
+    if (/^(?:ref:|[0-9a-f]{40})/i.test(head)) await check(root, dir, dir);
     if (dirname(dir) === dir) return;
   }
 }
@@ -179,8 +201,8 @@ async function below(root: string): Promise<void> {
   const look = async (dir: string): Promise<void> => {
     for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
       if (entry.name.toLowerCase() === '.git') {
-        const gitDir = await gitDirOf(dir);
-        if (gitDir !== undefined) await commonOf(gitDir);
+        const gitDir = await gitDirOf(root, dir);
+        if (gitDir !== undefined) await commonOf(root, gitDir);
       } else if (entry.isDirectory()) todo.push(join(dir, entry.name));
     }
   };
