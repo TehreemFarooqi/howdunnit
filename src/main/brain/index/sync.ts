@@ -21,7 +21,6 @@ import { PARSER_VERSION } from './sources/constants';
 import { capExchange, type Exchange, type ExchangeDrops } from './sources/exchanges';
 import type { DiscoverResult, HistorySource, SessionFile } from './sources/types';
 import { CURSOR_NOTICE_KEY } from './coverage';
-import { hasGuideText } from '../understand/guide/pack';
 import { lineHasher, REPO_SCHEMA, Store } from './store';
 import { memoryNoteText } from './doc-text';
 import { chunkText } from './text';
@@ -48,6 +47,8 @@ export interface SyncOptions {
   progress?: (p: SyncProgress) => void;
   /** Runs after history and memory are read and before coverage is written. The index layer does not know what it does. */
   afterHistory?: (store: Store, o: { prune: boolean }) => Promise<void>;
+  /** Whether the code that was read gives nothing to work from. Asked of the index layer's caller, which knows what is made of it. */
+  holdsNothing?: (store: Store) => Promise<boolean>;
   /** How every git call of the sync is made; starts the real git when absent. A test that is not about git gives one that answers itself. */
   git?: GitRunner;
 }
@@ -158,7 +159,7 @@ export async function syncIndex(o: SyncOptions): Promise<Coverage> {
         const { files, skipped, skippedExamples, tooLarge } = before;
         repo = { ...repo, files, skipped, skippedExamples, tooLarge };
       }
-    } else if (!(await hasGuideText(store))) repo.problemReason = 'nothing-read';
+    } else if (await o.holdsNothing?.(store)) repo.problemReason = 'nothing-read';
     o.progress?.({ phase: 'git' });
     // When git can't read the repo, what earlier runs indexed is kept rather than wiped.
     let commits = repo.problem ? undefined : await gitCommits(projectDir, undefined, git);
