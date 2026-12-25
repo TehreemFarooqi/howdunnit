@@ -353,15 +353,27 @@ test.describe('built app', () => {
       const main = await mainPage(app);
       await main.evaluate(() => window.howdunnit.settingsSet({ setupDone: true, llm: { provider: 'anthropic' } }));
       test.skip(!(await storeDummyKey(main)), 'OS key storage unavailable');
+      // What the page hands over to be stored is kept here, to see it as main gets it.
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('secrets:set');
+        ipcMain.handle('secrets:set', (_e, _id, value: string) => {
+          (globalThis as { __stored?: string }).__stored = value;
+          return { anthropic: true };
+        });
+      });
       await main.getByTestId('open-settings').click();
       await main.getByTestId('settings-nav-answers').click();
-      await main.getByTestId('key-input-anthropic').fill('pasted-and-not-saved');
+      // Spaces are not a key.
+      await main.getByTestId('key-input-anthropic').fill('   ');
+      await expect(main.getByTestId('key-save-anthropic')).toBeDisabled();
+      await main.getByTestId('key-input-anthropic').fill('  pasted-and-not-saved ');
       await main.getByTestId('llm-test').click();
       // The stored key is not what was pasted, so it is not tested in its place.
       await expect(main.getByTestId('verify-result')).toContainText('save the key');
       await main.getByTestId('key-input-anthropic').press('Enter');
       await expect(main.getByTestId('key-saved')).toBeVisible();
       await expect(main.getByTestId('key-input-anthropic')).toHaveValue('');
+      expect(await app.evaluate(() => (globalThis as { __stored?: string }).__stored)).toBe('pasted-and-not-saved');
     } finally {
       await app.close();
       removeTempDir(userData);

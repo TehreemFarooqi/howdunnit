@@ -56,14 +56,16 @@ export function KeyField({
   onTypingChange?: (typing: boolean) => void;
 }): React.JSX.Element {
   const [value, setValueState] = useState('');
+  // Spaces around a pasted key are not part of it, and spaces alone are not a key.
+  const key = value.trim();
   const setValue = (v: string): void => {
     setValueState(v);
-    onTypingChange?.(v !== '');
+    onTypingChange?.(v.trim() !== '');
   };
   const [error, setError] = useState<string | null>(null);
   const saved = useFlash(KEY_SAVED_MS);
   const save = async (): Promise<void> => {
-    const r = await saveKeyCall(() => window.howdunnit.secretsSet(providerId, value));
+    const r = await saveKeyCall(() => window.howdunnit.secretsSet(providerId, key));
     if ('error' in r) {
       setError(r.error);
       return;
@@ -99,13 +101,13 @@ export function KeyField({
             saved.clear();
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && value) void save();
+            if (e.key === 'Enter' && key) void save();
           }}
         />
         <button
-          className={keySaveClass(value !== '')}
+          className={keySaveClass(key !== '')}
           data-testid={`key-save-${providerId}`}
-          disabled={!value}
+          disabled={!key}
           onClick={() => void save()}
         >
           {hasKey ? 'Replace' : 'Save'}
