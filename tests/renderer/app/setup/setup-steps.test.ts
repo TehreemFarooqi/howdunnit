@@ -13,6 +13,15 @@ describe('first-run wording', () => {
   });
 });
 
+describe('what the first page says about where the code goes', () => {
+  it('names the provider the person chooses, or the Howdunnit account where that is the only one', async () => {
+    const { welcomeLead } = await import('../../../../src/renderer/app/setup/setup-steps');
+    expect(welcomeLead('win32', false)).toContain('the AI provider you choose');
+    expect(welcomeLead('win32', true)).toContain('your Howdunnit account');
+    expect(welcomeLead('win32', true)).not.toContain('AI provider');
+  });
+});
+
 describe('welcome step logic', () => {
   it('opens on the welcome step only when the account is listed', () => {
     expect(firstStep(true)).toBe(0);
