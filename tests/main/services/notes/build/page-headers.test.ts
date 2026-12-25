@@ -255,9 +255,10 @@ describe('the page header', () => {
   it('a page limit refusal forgets the keys of its call, so the next preparation fits them to the room', async () => {
     const store = codeStore();
     await prepare(store, new Set(), 30, { breaks: true });
-    // An account that never counted them.
+    // An account that never counted them. A run that goes on sends one call alone, so it is that call the account refuses.
     await prepare(store, new Set(), 30, { refuse: 'new_pages_used' });
     const next = await prepare(store, new Set(), 2);
-    expect(next.titles).toHaveLength(2);
+    // The 15 parts of the call that did not go are still on record; the 15 of the refused one need room again, and 2 fit.
+    expect(next.titles).toHaveLength(15 + 2);
   });
 });

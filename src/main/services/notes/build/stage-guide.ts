@@ -118,6 +118,8 @@ interface Read {
 /** What every call of a run goes with. */
 interface Guide extends Read {
   ctx: BuildContext;
+  /** Called when the reply of one of them begins: from then on the provider has the code in its cache. */
+  replied?(): void;
   stored?(noteId: string): void;
 }
 
@@ -128,10 +130,14 @@ async function systemWithin(ctx: BuildContext, room: number, all: readonly Fact[
   return { system: guideSystem(await packCode(ctx.store, Math.max(0, room - frame), given), facts), given };
 }
 
-const call = (g: Pick<Guide, 'ctx' | 'system'>, message: string, name = 'guide', page?: PageCall) =>
+const call = (g: Pick<Guide, 'ctx' | 'system' | 'replied'>, message: string, name = 'guide', page?: PageCall) =>
   runStage(g.ctx, {
     name,
-    ...(page?.headers ? { headers: page.headers, onReply: page.replied } : {}),
+    ...(page?.headers ? { headers: page.headers } : {}),
+    onReply: () => {
+      if (page?.headers) page.replied();
+      g.replied?.();
+    },
     instructions: g.system,
     message,
     maxOutputTokens: OUTPUT_TOKENS,
@@ -580,6 +586,7 @@ function job(
         }
       }
       if (r.stop) return { result: r.stop };
+      g.replied?.();
       keepRoom(ctx, room);
       const stopped = await store((r.text ?? '').slice(0, REPLY_CHARS), r.cutShort === true);
       return { result: stopped ?? 'written' };
@@ -664,12 +671,21 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
     },
   });
   if (refreshed) return refreshed;
+  // The code is in the provider's cache when the opening was just written with it; loaded anew, one call writes it first.
+  let warm = read !== undefined;
   for (let round = 0; round <= REPEATS; round++) {
     const list = due();
     const chapters = chaptersMissing().length > 0;
     if (!list.length && !chapters) break;
     read ??= await systemWithin(ctx, room.chars, facts);
-    const g: Guide = { ctx, ...read, stored: options.stored };
+    let replied!: () => void;
+    const begun = new Promise<void>((resolve) => {
+      replied = () => {
+        warm = true;
+        resolve();
+      };
+    });
+    const g: Guide = { ctx, ...read, stored: options.stored, replied };
     const keyed = (group: readonly GuidePart[]) => () => pageCall(ctx, group);
     let refused = false;
     const tooLarge = (): void => {
@@ -703,13 +719,19 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
           tooLarge,
         ),
       );
-    const pool = await runPool(jobs, { ctx, concurrency, ended: () => ctx.progress?.() });
+    const pool = await runPool(jobs, {
+      ctx,
+      concurrency,
+      ...(warm ? {} : { lead: begun }),
+      ended: () => ctx.progress?.(),
+    });
     if (pool.fatal !== undefined) throw pool.fatal;
     if (pool.stop) return pool.stop;
     if (refused) {
       // Asked again with less; a refused round is no repeat. At most HALVINGS times.
       halve(room, true);
       read = undefined;
+      warm = false;
       round--;
     }
   }

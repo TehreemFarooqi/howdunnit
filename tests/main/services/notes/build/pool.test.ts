@@ -100,3 +100,74 @@ describe('the pool when the provider has trouble', () => {
     expect(began).toEqual(['a', 'b']);
   });
 });
+
+describe('the pool while the cache is cold', () => {
+  /** Jobs that run until the test settles them, and a lead the test begins. */
+  function held() {
+    const began: string[] = [];
+    const settle = new Map<string, (o: PageOutcome) => void>();
+    const jobs = ['a', 'b', 'c'].map((id) => ({
+      id,
+      run: () => new Promise<PageOutcome>((resolve) => (settle.set(id, resolve), void began.push(id))),
+    }));
+    let reply!: () => void;
+    const lead = new Promise<void>((resolve) => (reply = resolve));
+    return { began, settle, jobs, lead, reply };
+  }
+  const run = (h: ReturnType<typeof held>, ctx = context(instantClock())) =>
+    runPool(h.jobs, { ctx, concurrency: { now: 3 }, lead: h.lead, ended: () => {} });
+  const starts = (h: ReturnType<typeof held>, ids: string[]) => vi.waitFor(() => expect(h.began).toEqual(ids));
+  const rest = () => new Promise((resolve) => setImmediate(resolve));
+
+  it('runs one job alone and starts the others when its reply begins', async () => {
+    const h = held();
+    const running = run(h);
+    await starts(h, ['a']);
+    await rest();
+    expect(h.began).toEqual(['a']);
+    h.reply();
+    await starts(h, ['a', 'b', 'c']);
+    for (const id of h.began) h.settle.get(id)!(written);
+    expect((await running).stop).toBeNull();
+  });
+
+  it('keeps a lead that waits and tries again as the lead', async () => {
+    const h = held();
+    const running = run(h);
+    await starts(h, ['a']);
+    h.settle.get('a')!(busy);
+    await starts(h, ['a', 'a']);
+    await rest();
+    expect(h.began).toEqual(['a', 'a']);
+    h.settle.get('a')!(written);
+    // Trouble halved the pool to one, as it does when warm.
+    await starts(h, ['a', 'a', 'b']);
+    h.settle.get('b')!(written);
+    await starts(h, ['a', 'a', 'b', 'c']);
+    h.settle.get('c')!(written);
+    await running;
+  });
+
+  it('hands over to the next job when the lead ends without a reply', async () => {
+    const h = held();
+    const running = run(h);
+    await starts(h, ['a']);
+    h.settle.get('a')!({ result: 'failed' });
+    await starts(h, ['a', 'b']);
+    await rest();
+    expect(h.began).toEqual(['a', 'b']);
+    h.settle.get('b')!(written);
+    await starts(h, ['a', 'b', 'c']);
+    h.settle.get('c')!(written);
+    await running;
+  });
+
+  it('ends on a stop though no reply ever began', async () => {
+    const h = held();
+    const running = run(h);
+    await starts(h, ['a']);
+    h.settle.get('a')!({ result: 'consent' });
+    expect((await running).stop).toBe('consent');
+    expect(h.began).toEqual(['a']);
+  }, 5_000);
+});
