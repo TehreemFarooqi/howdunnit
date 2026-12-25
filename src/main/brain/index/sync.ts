@@ -21,6 +21,7 @@ import { PARSER_VERSION } from './sources/constants';
 import { capExchange, type Exchange, type ExchangeDrops } from './sources/exchanges';
 import type { DiscoverResult, HistorySource, SessionFile } from './sources/types';
 import { CURSOR_NOTICE_KEY } from './coverage';
+import { hasGuideText } from '../understand/guide/pack';
 import { lineHasher, REPO_SCHEMA, Store } from './store';
 import { memoryNoteText } from './doc-text';
 import { chunkText } from './text';
@@ -157,7 +158,7 @@ export async function syncIndex(o: SyncOptions): Promise<Coverage> {
         const { files, skipped, skippedExamples, tooLarge } = before;
         repo = { ...repo, files, skipped, skippedExamples, tooLarge };
       }
-    }
+    } else if (!(await hasGuideText(store))) repo.problemReason = 'nothing-read';
     o.progress?.({ phase: 'git' });
     // When git can't read the repo, what earlier runs indexed is kept rather than wiped.
     let commits = repo.problem ? undefined : await gitCommits(projectDir, undefined, git);

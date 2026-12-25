@@ -34,7 +34,7 @@ export interface ExcludedSession {
 }
 
 /** Why the files of a git repository could not be listed. */
-export type RepoProblem = 'no-git' | 'not-trusted' | 'remote' | 'other';
+export type RepoProblem = 'no-git' | 'not-trusted' | 'remote' | 'other' | 'nothing-read';
 
 /** What the index knows about a project, reported after every sync. */
 export interface Coverage {

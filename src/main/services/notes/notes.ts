@@ -1,4 +1,5 @@
 import type { NotesConsent, NotesNeeds, NotesStatus } from '../../../shared/types';
+import { nothingToRead } from '../../brain/index/coverage';
 import { ACCOUNT_SENTENCES } from '../../../shared/account-reasons';
 import { newPagesFor, newPagesShort, pageGateOf, type PlanCheck } from '../../../shared/plan-room';
 import { PLAN_NEEDED_SENTENCE } from '../../../shared/payments';
@@ -396,7 +397,7 @@ export class NotesService {
     try {
       const consent = this.consentOf(id, store);
       if (!consent?.on) throw new UserFacingError(PREPARE_FIRST);
-      const reason = this.blockedReason(id, store);
+      const reason = this.blockedReason(id, store) ?? nothingToRead(store);
       if (reason) throw new UserFacingError(reason);
       // The build counts as running from here: the plan check below can be a network call, and a status read during it must not see an idle project.
       state = { controller: new AbortController(), progress: null };
@@ -583,8 +584,7 @@ export class NotesService {
       if (result.reason === 'finished') {
         clearBuildState(store);
         if (result.incomplete) writeStopRecord(store, last);
-      }
-      else if (result.reason === 'nothing-to-do') clearStopRecord(store);
+      } else if (result.reason === 'nothing-to-do') clearStopRecord(store);
       else writeStopRecord(store, last);
     } catch {
       // The record is a convenience; the in-memory result still stands.

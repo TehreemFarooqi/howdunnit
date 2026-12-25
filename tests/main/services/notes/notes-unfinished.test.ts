@@ -1,8 +1,9 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { Store } from '../../../../src/main/brain/index/store';
 import { syncProject } from '../../../../src/main/brain/sync-project';
+import { UserFacingError } from '../../../../src/main/ipc/user-facing-error';
 import { NotesService } from '../../../../src/main/services/notes/notes';
 import { guideAgent, type GuideScript } from '../../../helpers/guide-agent';
 import { tempDir } from '../../../helpers/temp';
@@ -36,7 +37,7 @@ async function world(script: GuideScript = {}) {
     await vi.waitFor(() => expect(svc.status('p1').running).toBe(false), { timeout: 10_000 });
     return svc.status('p1');
   };
-  return { dbPath, sync, svc, service, agent, prepare };
+  return { folder, dbPath, sync, svc, service, agent, prepare };
 }
 
 describe('a full re-read of a prepared project that did not end', () => {
@@ -80,5 +81,18 @@ describe('a finished preparation with a part that never came', () => {
     const last = (await prepare()).last!;
     expect(last).toMatchObject({ reason: 'finished', incomplete: true });
     expect(service().status('p1').last).toMatchObject({ reason: 'finished', incomplete: true, message: last.message });
+  });
+});
+
+describe('a project whose folder holds nothing to read now', () => {
+  it('is not prepared again, and nothing is sent', async () => {
+    const { folder, sync, svc, agent, prepare } = await world();
+    await sync();
+    await prepare();
+    const calls = agent.calls.length;
+    rmSync(join(folder, 'src'), { recursive: true });
+    await sync();
+    await expect(svc.build('p1')).rejects.toBeInstanceOf(UserFacingError);
+    expect(agent.calls).toHaveLength(calls);
   });
 });

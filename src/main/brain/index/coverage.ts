@@ -34,6 +34,8 @@ const CODE_UNREAD: Record<RepoProblem, string> = {
     'The code was not read, because the folder’s Git settings point to a folder on another computer. Change those settings, or use a copy of the project that is all on this computer, then try again.',
   other:
     'The code was not read, because Git could not read this folder. Run git status in the folder to see what Git says, then try again.',
+  'nothing-read':
+    'Nothing was found in this folder that Howdunnit can read. Check that it is the right folder and that .gitignore does not leave its files out, then try again.',
 };
 
 /** Window sentences for a history source that could not be read. Chosen by source id. */
@@ -155,7 +157,9 @@ const day = (iso: string | undefined): string | undefined => iso?.slice(0, 10);
 export function coverageSummary(c: Coverage): CoverageSummary {
   // Fixed wording only: the upstream text (git stderr, folder paths) stays in the local CLI output.
   const missing = c.repo.problem ? 0 : (c.repo.skipped[MISSING_ON_DISK] ?? 0);
-  const codeProblem = c.repo.problem ? codeUnreadLine(c.repo.problemReason ?? 'other', c.projectDir) : undefined;
+  // A folder that was read and holds nothing carries a reason and no problem of git's.
+  const reason = c.repo.problemReason ?? (c.repo.problem ? 'other' : undefined);
+  const codeProblem = reason && codeUnreadLine(reason, c.projectDir);
   const problems = [
     codeProblem,
     missing > 0 && missingFilesSentence(missing),
@@ -187,6 +191,14 @@ export function coverageSummary(c: Coverage): CoverageSummary {
     ...(codeProblem ? { codeProblem } : {}),
     tookMs: c.tookMs,
   };
+}
+
+/** The sentence when the last read found nothing to write a guide from, or null: nothing is then sent to a provider. */
+export function nothingToRead(store: Store): string | null {
+  const raw = store.meta.get('coverage');
+  if (!raw) return null;
+  const { repo } = JSON.parse(raw) as Coverage;
+  return repo.problemReason === 'nothing-read' ? CODE_UNREAD['nothing-read'] : null;
 }
 
 export const CURSOR_NOTICE_KEY = 'cursor-notice';

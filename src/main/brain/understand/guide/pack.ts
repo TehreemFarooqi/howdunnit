@@ -367,6 +367,16 @@ export function fileBlock(store: Store, row: FileIndexRow, room: number): string
   return text.slice(0, end >= head.length ? end : Math.max(head.length, most));
 }
 
+/** Whether the writer of the guide would be given any text of the project at all. */
+export async function hasGuideText(store: Store): Promise<boolean> {
+  const slicer = new Slicer();
+  for (const row of store.fileTable.eachFileIndexRow()) {
+    await slicer.pause();
+    if (textOf(store, row)) return true;
+  }
+  return false;
+}
+
 /**
  * The code and settings as `## path` blocks, at most `budget` characters. The files that are in it are added to `given`:
  * only what a writer had can be what it wrote rests on.
