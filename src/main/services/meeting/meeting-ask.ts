@@ -123,13 +123,12 @@ export async function meetingAsk(
   }
   if (!heard) {
     const state = deps.meeting.status().state;
-    return refuse(
-      state === 'listening'
-        ? MSG_NOTHING_HEARD
-        : state === 'starting'
-          ? 'Still connecting. Ask again in a moment.'
-          : 'No meeting is running.',
-    );
+    if (state === 'listening') {
+      // Nothing to answer yet is not a failure: the reply says so with its own reason.
+      stopRunning();
+      return { kind: 'error', message: MSG_NOTHING_HEARD, reason: 'nothing-heard' };
+    }
+    return refuse(state === 'starting' ? 'Still connecting. Ask again in a moment.' : 'No meeting is running.');
   }
   // A heard question is answered from the meeting's own project, whatever is active now; only an API that gives none falls back to the active project.
   const projectId = deps.meeting.projectId() ?? deps.activeProject();

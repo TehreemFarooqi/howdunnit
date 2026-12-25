@@ -350,7 +350,7 @@ describe('the Answer key: what is checked before anything is sent, and which mee
   it('a press that will be refused makes no question call (nothing heard, no project)', async () => {
     const { meetingAsk } = await load();
     const none = base({ askInput: vi.fn(() => null) });
-    await expect(meetingAsk(wc() as never, 1, none as never)).rejects.toThrow();
+    await expect(meetingAsk(wc() as never, 1, none as never)).resolves.toMatchObject({ reason: 'nothing-heard' });
     expect(none.meeting.writeOutAsk).not.toHaveBeenCalled();
     const noProject = base();
     noProject.activeProject.mockReturnValue(null as never);

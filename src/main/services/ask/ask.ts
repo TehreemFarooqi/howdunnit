@@ -284,7 +284,7 @@ export async function askQuestion(
   if (o.signal?.aborted) return;
   const cancelsAtStart = deps.cancelCount?.();
   // A meeting question with nothing heard must never fall through to the typed-question prompt.
-  if (o.heard !== undefined && !hasHeardText(o.heard)) return sink.error(MSG_NOTHING_HEARD);
+  if (o.heard !== undefined && !hasHeardText(o.heard)) return sink.error(MSG_NOTHING_HEARD, 'nothing-heard');
   const project = deps.project(o.projectId);
   if (!project) return sink.error(MSG_UNKNOWN_PROJECT);
   const dbPath = deps.indexPath(o.projectId);

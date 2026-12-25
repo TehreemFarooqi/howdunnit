@@ -83,12 +83,21 @@ function makeDeps(provider: LlmProvider, over: Partial<AskDeps> = {}): AskDeps {
 }
 
 function collect() {
-  const out = { text: '', refs: [] as Reference[], done: null as AnswerDone | null, error: null as string | null };
+  const out = {
+    text: '',
+    refs: [] as Reference[],
+    done: null as AnswerDone | null,
+    error: null as string | null,
+    reason: null as string | null,
+  };
   const sink: AskSink = {
     delta: (t) => (out.text += t),
     reference: (r) => out.refs.push(r),
     done: (d) => (out.done = d),
-    error: (m) => (out.error = m),
+    error: (m, reason) => {
+      out.error = m;
+      out.reason = reason ?? null;
+    },
   };
   return { out, sink };
 }
@@ -176,6 +185,7 @@ describe('a meeting question, guards', () => {
     );
     expect(seen).toHaveLength(0);
     expect(c.out.error).toBe(MSG_NOTHING_HEARD);
+    expect(c.out.reason).toBe('nothing-heard');
     expect(c.out.done).toBeNull();
   });
 

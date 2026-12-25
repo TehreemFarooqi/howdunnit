@@ -58,7 +58,11 @@ describe('meetingAsk', () => {
     const { meetingAsk } = await load();
     const d = base();
     d.meeting.askInput.mockReturnValueOnce(null as never);
-    await expect(meetingAsk(wc as never, 1, d as never)).rejects.toThrow(MSG_NOTHING_HEARD);
+    await expect(meetingAsk(wc as never, 1, d as never)).resolves.toEqual({
+      kind: 'error',
+      message: MSG_NOTHING_HEARD,
+      reason: 'nothing-heard',
+    });
     d.meeting.askInput.mockReturnValueOnce(null as never);
     d.meeting.status.mockReturnValueOnce({ state: 'starting' } as never);
     await expect(meetingAsk(wc as never, 1, d as never)).rejects.toThrow('Still connecting. Ask again in a moment.');
@@ -74,7 +78,11 @@ describe('meetingAsk', () => {
     const { meetingAsk } = await load();
     const d = { ...base(), cancelRunning: vi.fn() };
     d.meeting.askInput.mockReturnValue(null as never);
-    await expect(meetingAsk(wc as never, 2, d as never)).rejects.toThrow(MSG_NOTHING_HEARD);
+    await expect(meetingAsk(wc as never, 2, d as never)).resolves.toEqual({
+      kind: 'error',
+      message: MSG_NOTHING_HEARD,
+      reason: 'nothing-heard',
+    });
     expect(d.cancelRunning).toHaveBeenCalledTimes(1);
     d.meeting.askInput.mockReturnValue({ query: 'q', heard: ['x'] } as never);
     d.activeProject.mockReturnValueOnce(null as never);

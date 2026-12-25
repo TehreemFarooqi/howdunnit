@@ -756,7 +756,11 @@ describe('a meeting ending ends its answer (A1, production wiring)', () => {
     await agree();
     await getMeeting().start(OVERLAY); // listening, nothing heard
     askTracker.begin(ev.sender, 'answer:error', undefined, 1);
-    await expect(h.handle.get(IPC.meetingAsk)!(ev, 2)).rejects.toThrow(MSG_NOTHING_HEARD);
+    await expect(h.handle.get(IPC.meetingAsk)!(ev, 2)).resolves.toEqual({
+      kind: 'error',
+      message: MSG_NOTHING_HEARD,
+      reason: 'nothing-heard',
+    });
     expect(h.cancel).toHaveBeenCalledTimes(1);
   });
 });
