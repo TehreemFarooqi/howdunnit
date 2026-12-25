@@ -301,7 +301,7 @@ const plainLine = (...texts: Array<string | null>): CardView['stoppedLine'] => {
 export const FOLDER_MISSING_LINE =
   'The folder was moved, renamed or deleted. Put it back where it was, or remove the project and add the folder again.';
 export const BUILD_CUT_OFF_LINE = 'Preparing was cut off before it finished. Press Continue preparing to finish.';
-export const READ_CUT_OFF_LINE = 'Reading stopped before it finished. Press Prepare project to read it again.';
+export const READ_CUT_OFF_LINE = 'There is no finished reading of this folder. Press Prepare project to read it.';
 
 /** The stored reason a prepare did not start, or null. */
 const notStartedReason = (n: NotesStatus): string | null =>

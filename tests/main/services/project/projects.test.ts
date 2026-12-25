@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import type { PathLike, Stats, StatSyncOptions } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Store } from '../../../../src/main/brain/index/store';
+import { DatabaseSync } from 'node:sqlite';
+import { IndexSchemaError, Store } from '../../../../src/main/brain/index/store';
 import { syncProject } from '../../../../src/main/brain/sync-project';
 import { fakeGit } from '../../../helpers/fake-git';
 import { createFixtureProject } from '../../../helpers/fixture-project';
@@ -487,5 +488,24 @@ describe('a project whose code git could not read', () => {
     store.meta.set('coverage', JSON.stringify(unreadCoverage));
     store.close();
     expect(listProjects()[0]).toMatchObject({ indexed: false, hasIndexFile: true });
+  });
+});
+
+describe('removing a project whose index is of another version', () => {
+  it('deletes the old index, so that adding the folder again starts afresh', async () => {
+    const { addProject, removeProject, indexPathFor } = await load();
+    const folder = join(base, 'old');
+    mkdirSync(folder);
+    const { id } = addProject(folder);
+    mkdirSync(join(indexPathFor(id), '..'), { recursive: true });
+    const old = new DatabaseSync(indexPathFor(id));
+    old.exec('CREATE TABLE t (x); PRAGMA user_version = 99');
+    old.close();
+    expect(() => new Store(indexPathFor(id))).toThrow(IndexSchemaError);
+
+    removeProject(id);
+    expect(existsSync(indexPathFor(id))).toBe(false);
+    expect(addProject(folder).id).toBe(id);
+    new Store(indexPathFor(id)).close();
   });
 });

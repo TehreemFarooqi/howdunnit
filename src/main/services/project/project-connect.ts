@@ -1,5 +1,5 @@
 import type { CoverageSummary, IndexProgress } from '../../../shared/types';
-import { IndexCancelledError, UserFacingError } from '../../ipc/user-facing-error';
+import { IndexCancelledError, IndexProblemError, UserFacingError } from '../../ipc/user-facing-error';
 import { PROVIDER_CHANGED_WHILE_READING } from './consent-text';
 
 /** What a connect is refused with while another connect is running. */
@@ -83,7 +83,10 @@ export class ProjectConnect {
         ),
         new Promise<null>((r) => setTimeout(() => r(null), 0)),
       ]);
-      if (early instanceof UserFacingError && !(early instanceof IndexCancelledError))
+      if (
+        early instanceof UserFacingError &&
+        !(early instanceof IndexCancelledError || early instanceof IndexProblemError)
+      )
         throw new UserFacingError('Another folder is indexing. Try again when it finishes.');
       const job: Promise<void> = this.run(projectId, indexing, stillAgreed).finally(() => {
         this.jobs.delete(job);
@@ -109,7 +112,7 @@ export class ProjectConnect {
       // A read the user stopped is not a failure: no sentence, no stored reason, nothing started. The card goes back to its state before.
       if (err instanceof IndexCancelledError) return;
       console.error('[connect] indexing failed');
-      this.deps.report(id, READ_FAILED);
+      this.deps.report(id, err instanceof IndexProblemError ? err.message : READ_FAILED);
       return;
     }
     // The free staleness pass: it consumes the change log of this first read (the whole file list is not a change),
