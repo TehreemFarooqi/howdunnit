@@ -119,7 +119,7 @@ export const SETTINGS_PARTLY_WRITTEN = 'Part of the settings page could not be w
 export const withPages = (base: string, pages: { written: number; planned: number }): string =>
   `${base.replace(/\.$/, '')}. ${pages.written} of ${pages.planned} topics have a page.`;
 
-/** The sentence of a finished build. */
+/** The sentence of a finished build. What the card says on a line of its own (pages the provider declined to write again) is not in it. */
 export function finishedMessage(o: {
   pagesThisBuild: number;
   pages: { written: number; planned: number };
@@ -129,8 +129,6 @@ export function finishedMessage(o: {
   settingsPartly?: boolean;
   /** Files that could not be gone through. */
   filesUnread?: number;
-  /** Pages that stay out of date because the provider declined to write them again. */
-  outdated?: number;
 }): string {
   const lines = [
     `Wrote ${o.pagesThisBuild} ${o.pagesThisBuild === 1 ? 'page' : 'pages'}. ${o.pages.written} of ${o.pages.planned} topics have a page.`,
@@ -140,9 +138,5 @@ export function finishedMessage(o: {
   if (o.settingsPartly) lines.push(SETTINGS_PARTLY_WRITTEN);
   if (o.filesUnread)
     lines.push(`${o.filesUnread} ${o.filesUnread === 1 ? 'file' : 'files'} could not be gone through.`);
-  if (o.outdated)
-    lines.push(
-      `The AI provider declined to write ${o.outdated} ${o.outdated === 1 ? 'page again, so it stays' : 'pages again, so they stay'} out of date.`,
-    );
   return lines.join(' ');
 }

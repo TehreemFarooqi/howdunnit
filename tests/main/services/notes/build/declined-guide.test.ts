@@ -243,7 +243,7 @@ describe('changed paragraphs that are declined', () => {
     const before = read((s) => s.notes.get('billing')!.text);
     const r = await prepare(refresh, (s) => s.notes.get('billing')!);
     expect(r.out.reason).toBe('finished');
-    expect(r.out.message).toMatch(/declined to write 1 page again/);
+    expect(r.out.message).not.toMatch(/declined/); // the card says it, on its own line
     expect(r.seen.text).toBe(before);
     expect(r.seen.status).toBe('stale');
     expect(r.agent.of('refresh')).toHaveLength(1);
@@ -256,7 +256,7 @@ describe('changed paragraphs that are declined', () => {
     expect(asked[0]).toBe('Billing,Shipping');
     expect(asked.slice(1).sort()).toEqual(['Billing', 'Shipping']);
     expect(r.seen).toEqual({ billing: 'stale', shipping: 'ok' });
-    expect(r.out.message).toMatch(/declined to write 1 page again/);
+    expect(r.out.message).not.toMatch(/declined/); // the card says it, on its own line
   });
 
   it('are not asked about again until one of their files changes', async () => {
@@ -265,7 +265,7 @@ describe('changed paragraphs that are declined', () => {
     const next = await prepare(refresh);
     expect(next.agent.calls).toEqual([]);
     expect(next.out.reason).toBe('finished');
-    expect(next.out.message).toMatch(/declined to write 1 page again/);
+    expect(next.out.message).not.toMatch(/declined/); // the card says it, on its own line
 
     project.write('src/billing.py', code(3));
     await project.sync();

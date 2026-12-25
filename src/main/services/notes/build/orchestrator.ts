@@ -281,7 +281,6 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
         settingsFailed: guide.chapters.length === CHAPTERS.length,
         settingsPartly: guide.chapters.length > 0 && guide.chapters.length < CHAPTERS.length,
         filesUnread: files.unread,
-        outdated: guide.outdated,
       });
     // With no part stored nothing can be asked: a failed build, which the card remembers and offers to continue.
     if (run.failed.size > 0 && run.counts().written === 0) return { ...run.result('error'), message: wrote() };
@@ -322,7 +321,7 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
     if (run.pagesCut > 0) return run.result('plan-pages', planPagesMessage(run.pagesCut));
     const didNothing =
       bc.stages.length === 0 && !files.entered && run.reading.decisions === null && run.reading.history === null;
-    // What stays out of date for a declined page is said even by a run that had nothing else to do.
+    // A page left out of date because it was declined makes even a run with nothing else to do no `nothing-to-do`.
     if (didNothing && !guide.outdated) return run.result('nothing-to-do');
     const left = run.failed.size > 0 || guide.chapters.length > 0;
     return { ...run.result('finished', wrote()), ...(left ? { incomplete: true as const } : {}) };
