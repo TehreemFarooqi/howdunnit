@@ -110,7 +110,12 @@ describe('the room for the code of the guide', () => {
 
     const again = guideAgent();
     expect((await buildNotes(buildDeps(store, { run: again.run }))).reason).toBe('finished');
-    expect(again.of('parts').flatMap((c) => c.titles).sort()).toEqual([...refused[0].titles].sort());
+    expect(
+      again
+        .of('parts')
+        .flatMap((c) => c.titles)
+        .sort(),
+    ).toEqual([...refused[0].titles].sort());
     expect(again.of('chapters')).toHaveLength(0);
   });
 
