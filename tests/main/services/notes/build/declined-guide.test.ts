@@ -29,11 +29,15 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 /** A preparation in which the calls `declines` names are declined, and what is stored after it. */
-async function prepare<T = undefined>(declines: (c: GuideCall) => boolean = () => false, look?: (store: Store) => T) {
+async function prepare<T = undefined>(
+  declines: (c: GuideCall) => boolean = () => false,
+  look?: (store: Store) => T,
+  refusal: () => Error = () => new AnswerRefusedError('declined'),
+) {
   const agent = guideAgent({
     parts: PARTS,
     onCall: (c) => {
-      if (declines(c)) throw new AnswerRefusedError('declined');
+      if (declines(c)) throw refusal();
     },
   });
   const store = new Store(project.dbPath);
@@ -257,6 +261,21 @@ describe('changed paragraphs that are declined', () => {
     expect(asked.slice(1).sort()).toEqual(['Billing', 'Shipping']);
     expect(r.seen).toEqual({ billing: 'stale', shipping: 'ok' });
     expect(r.out.message).not.toMatch(/declined/); // the card says it, on its own line
+  });
+
+  it('are asked page by page when the call is refused with no reason, and the run says so', async () => {
+    await changed('src/billing.py', 'src/shipper.py');
+    const refusal = () => Object.assign(new Error('refused'), { statusCode: 400 });
+    const r = await prepare(billingRefresh, status, refusal);
+    const asked = r.agent.of('refresh').map((c) => [...c.titles].sort().join());
+    expect(asked.sort()).toEqual(['Billing', 'Billing', 'Billing,Shipping', 'Billing,Shipping', 'Shipping']);
+    expect(r.seen).toEqual({ billing: 'stale', shipping: 'ok' });
+    expect(r.out.reason).toBe('error');
+    expect(r.out.message).toContain(ERROR_TEXT['request refused'].replace(/\.$/, ''));
+    // It is not on record as declined, so the next run asks again.
+    const next = await prepare(undefined, status);
+    expect(next.agent.of('refresh').map((c) => c.titles)).toEqual([['Billing']]);
+    expect(next.seen.billing).toBe('ok');
   });
 
   it('are not asked about again until one of their files changes', async () => {

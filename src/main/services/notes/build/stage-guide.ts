@@ -96,6 +96,8 @@ export interface GuideMissing {
   chapters: string[];
   /** How many pages stay out of date because the provider declined to write them again. */
   outdated?: number;
+  /** A call stayed refused with no reason: what it asked for alone is missing or out of date, and everything else is in. */
+  refused?: true;
 }
 
 /** 'failed': no opening could be made of the reply. */
@@ -589,7 +591,7 @@ async function writeOpening(
  * One call of the parts or of the closing chapters, as a job of the pool. A call refused as too large while the room can
  * still be halved ends with nothing and says so, for the next round to ask with less. A declined call is no failure of
  * the stage: `declined` deals with what it asked for. Neither is a call refused twice with no cause and nothing less to
- * ask with: it says so through `stuck`, and the calls beside it go on.
+ * ask with: `refused` deals with what it asked for, and the calls beside it go on.
  */
 function job(
   g: Guide,
@@ -599,7 +601,7 @@ function job(
   room: Room,
   tooLarge: () => void,
   declined: () => Promise<StopReason | null>,
-  stuck: () => void,
+  refused: () => void,
   paged?: () => PageCall,
 ): PoolJob {
   const { ctx } = g;
@@ -630,7 +632,7 @@ function job(
           let retryAfter: number | undefined;
           failRun(ctx, err, '[guide] call', (c, after) => ([category, retryAfter] = [c, after]));
           if (category === 'request refused') {
-            stuck();
+            refused();
             return { result: 'failed' };
           }
           return { result: 'error', category, retryAfterMs: retryAfter };
@@ -710,9 +712,9 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
   const due = (): GuidePart[] => missing().filter((p) => wanted.has(p.id));
 
   const concurrency = options.concurrency ?? { now: 3 };
-  /** The parts, by id, and the chapters, by title, of a call that was declined: asked for one by one from then on. */
+  /** The parts, by id, and the chapters, by title, of a call that was declined or refused: asked for one by one from then on. */
   const alone = new Set<string>();
-  /** The parts and chapters of a call that stayed refused: not sent again in this run. */
+  /** The parts and chapters, and the pages to be written again, refused when asked for alone: not sent again in this run. */
   const stuck = new Set<string>();
   const refreshed = await runRefresh(ctx, {
     wanted,
@@ -720,6 +722,7 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
     facts,
     room,
     concurrency,
+    refused: stuck,
     paged: (group) => pageCall(ctx, group),
     stored: (id) => {
       options.stored?.(id);
@@ -747,14 +750,17 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
       refused = true;
     };
     let split = false;
+    const oneByOne = (keys: readonly string[]): void => {
+      for (const key of keys) alone.add(key);
+      split = true;
+    };
     /** A part that was declined when asked for by itself gets the text that says so. */
     const declinedGroup = (group: readonly GuidePart[]) => async (): Promise<StopReason | null> => {
       if (group.length === 1) {
         const given = new Set(group[0].files);
         return storeParts(ctx, declinedPart(group[0]), false, group, facts, given, g.stored, true);
       }
-      for (const p of group) alone.add(p.id);
-      split = true;
+      oneByOne(group.map((p) => p.id));
       return null;
     };
     const together = list.filter((p) => !alone.has(p.id));
@@ -774,7 +780,7 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
           room,
           tooLarge,
           declinedGroup(group),
-          () => group.forEach((p) => stuck.add(p.id)),
+          () => (group.length === 1 ? stuck.add(group[0].id) : oneByOne(group.map((p) => p.id))),
           keyed(group),
         ),
       );
@@ -789,11 +795,10 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
           room,
           tooLarge,
           async () => {
-            for (const c of chaptersMissing()) alone.add(c);
-            split = true;
+            oneByOne(chaptersMissing());
             return null;
           },
-          () => missingChapters.forEach((c) => stuck.add(c)),
+          () => oneByOne(chaptersMissing()),
         ),
       );
     else
@@ -829,14 +834,11 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
   }
   // A part whose old page is still stored stays out of date; `failed` is for one with no page.
   for (const p of due()) ctx.store.topics.setTopicState(p.id, { status: ctx.tree.node(p.id) ? 'stale' : 'failed' });
-  if (stuck.size > 0) {
-    ctx.errorCategory = 'request refused';
-    return 'error';
-  }
   const outdated = declinedOutOfDate(ctx);
   return {
     parts: missing().map((p) => p.id),
     chapters: chaptersMissing(),
     ...(outdated ? { outdated } : {}),
+    ...(stuck.size > 0 ? { refused: true as const } : {}),
   };
 }

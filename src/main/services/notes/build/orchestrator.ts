@@ -282,6 +282,13 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
         settingsPartly: guide.chapters.length > 0 && guide.chapters.length < CHAPTERS.length,
         filesUnread: files.unread,
       });
+    /** A call of the guide stayed refused: the run goes on to its end, and ends by saying so. */
+    const refused = guide.refused === true;
+    const endRefused = (): BuildResult => {
+      bc.errorCategory = 'request refused';
+      return run.ended('error');
+    };
+    if (refused && run.counts().written === 0) return endRefused();
     // With no part stored nothing can be asked: a failed build, which the card remembers and offers to continue.
     if (run.failed.size > 0 && run.counts().written === 0) return { ...run.result('error'), message: wrote() };
     // The history read beside the parts may have found decisions about a part that was stored meanwhile.
@@ -292,7 +299,7 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
         console.error(`[notes] rebuilding the why sections failed: ${errorTag(err)}`);
       }
     }
-    const whole = guide.parts.length === 0 && guide.chapters.length === 0 && files.unread === 0;
+    const whole = !refused && guide.parts.length === 0 && guide.chapters.length === 0 && files.unread === 0;
     store.meta.set(SYSTEM_FINAL_KEY, whole ? '1' : '0');
     run.reachReady();
     void lookups.reload(store.path);
@@ -313,6 +320,7 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
     }
     // The row of the history ends here, so that the card does not go on saying that it is read.
     run.leave('history');
+    if (refused) return endRefused();
     if (run.reading.busy)
       return run.result(
         'history-busy',

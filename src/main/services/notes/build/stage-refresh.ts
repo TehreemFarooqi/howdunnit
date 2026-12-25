@@ -1099,14 +1099,17 @@ export interface RefreshOptions {
   facts: readonly Fact[];
   room: Room;
   concurrency: { now: number };
+  /** Takes the id of each page whose call, alone, stayed refused with no reason ('' for the new files): not sent again. */
+  refused: Set<string>;
   /** The header of a call that writes these parts. */
   paged(parts: readonly GuidePart[]): PageCall;
   stored?(noteId: string): void;
 }
 
 /**
- * Writes the paragraphs that rest on changed files again, in as few calls as hold them. A declined call is no stop: what a
- * call about several pages asked is asked page by page, and a page declined alone goes on record.
+ * Writes the paragraphs that rest on changed files again, in as few calls as hold them. A call that is declined, or stays
+ * refused with no reason, is no stop: what a call about several pages asked is asked page by page. A page declined alone
+ * goes on record; one refused alone stays out of date, and `refused` takes it.
  */
 export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<StopReason | null> {
   const { room } = o;
@@ -1114,11 +1117,11 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
   let more = false;
   let before = Infinity;
   const answered = new Map<string, number>();
-  /** The notes of the calls that were declined, '' for the new files: each is asked about in a call of its own. */
+  /** The notes of the calls that were declined or refused, '' for the new files: each is asked about in a call of its own. */
   const alone = new Set<string>();
   const isAlone = (u: Unit): boolean => alone.has(u.noteId ?? '');
   for (;;) {
-    const units = unitsOf(ctx, o.wanted, o.newFiles);
+    const units = unitsOf(ctx, o.wanted, o.newFiles).filter((u) => !o.refused.has(u.noteId ?? ''));
     if (!units.length) return null;
     // A run of calls that only went on with what did not fit, and got somewhere, is no asking again.
     const left = units.reduce((n, u) => n + u.paragraphs.reduce((s, p) => s + p.stale, u.newFiles.length), 0);
@@ -1147,6 +1150,15 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
           ),
         );
         const instructions = refreshSystem(group.code, renderFacts(group.facts).text);
+        /** What the call asked together is asked page by page; `single` deals with a page that was alone. */
+        const onePageEach = (single: (unit: Unit) => void): PageOutcome => {
+          if (group.units.length === 1) single(group.units[0]);
+          else {
+            for (const u of group.units) alone.add(u.noteId ?? '');
+            split = true;
+          }
+          return { result: 'failed' };
+        };
         let r: Awaited<ReturnType<typeof runStage>>;
         for (let again = false; ; again = true) {
           try {
@@ -1164,14 +1176,8 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
             page.failed(err);
             const end = endOfRun(ctx, err);
             if (end) return { result: end };
-            if (classifyAgentError(err, ctx.llm.provider).category === 'declined') {
-              if (group.units.length === 1) recordRefusal(ctx, group.units[0], group.sent);
-              else {
-                for (const u of group.units) alone.add(u.noteId ?? '');
-                split = true;
-              }
-              return { result: 'failed' };
-            }
+            if (classifyAgentError(err, ctx.llm.provider).category === 'declined')
+              return onePageEach((unit) => recordRefusal(ctx, unit, group.sent));
             const size = Buffer.byteLength(instructions);
             const next = afterRefusal(ctx, err, room, again, size);
             if (next === 'again') continue;
@@ -1182,6 +1188,7 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
             let category: string | undefined;
             let retryAfter: number | undefined;
             failRun(ctx, err, '[guide] refresh', (c, after) => ([category, retryAfter] = [c, after]));
+            if (category === 'request refused') return onePageEach((unit) => o.refused.add(unit.noteId ?? ''));
             return { result: 'error', category, retryAfterMs: retryAfter };
           }
         }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NoteTree } from '../../../../../src/main/brain/understand/tree';
 import { buildNotes, ERROR_TEXT } from '../../../../../src/main/services/notes/build/orchestrator';
+import { CHAPTERS } from '../../../../../src/main/services/notes/build/stage-guide';
 import { codeStore, guideAgent, largeCodeStore, PARTS, type GuideCallKind } from '../../../../helpers/guide-agent';
 import { buildDeps } from '../../../../helpers/staged-agent';
 
@@ -87,10 +88,14 @@ describe('the room for the code of the guide', () => {
     expect(r.room).toBeUndefined();
   });
 
-  it('writes what the other calls give when one stays refused, and goes on with what is missing', async () => {
+  it('asks what a refused call held one by one, writes the others, reads the history and then says so', async () => {
     // A project so small that no smaller room would send less: the request cannot be made another one.
     store.close();
     store = codeStore();
+    // A memory note: history that is read after the guide.
+    store.docs.replaceSource('/mem/a.md', [
+      { kind: 'memory', source: '/mem/a.md', locator: 'a.md', ts: 3, text: 'Memory note a.md:\nWork is queued first.' },
+    ]);
     const agent = guideAgent({
       onCall: (c) => {
         if (c.kind === 'parts' && c.titles.includes(PARTS[0].title)) throw UNEXPLAINED();
@@ -100,13 +105,18 @@ describe('the room for the code of the guide', () => {
     expect(out.reason).toBe('error');
     expect(out.message).toContain(ERROR_TEXT['request refused'].replace(/\.$/, ''));
     const refused = agent.of('parts').filter((c) => c.titles.includes(PARTS[0].title));
-    expect(refused).toHaveLength(2);
-    expect(agent.of('parts')).toHaveLength(3);
+    // The call it was in, then the part by itself: each request twice and no more.
+    expect(refused.map((c) => c.titles.length)).toEqual([refused[0].titles.length, refused[0].titles.length, 1, 1]);
+    const times = new Map<string, number>();
+    for (const c of agent.of('parts')) times.set(c.message, (times.get(c.message) ?? 0) + 1);
+    expect(Math.max(...times.values())).toBe(2);
     expect(agent.of('chapters')).toHaveLength(1);
-    const written = agent.of('parts').find((c) => !c.titles.includes(PARTS[0].title))!.titles;
     const tree = new NoteTree(store);
-    for (const t of written) expect(tree.node(t.toLowerCase())).toBeDefined();
+    for (const p of PARTS.slice(1)) expect(tree.node(p.title.toLowerCase())).toBeDefined();
+    expect(tree.node(PARTS[0].title.toLowerCase())).toBeFalsy();
     expect(tree.node('settings')).toBeDefined();
+    // The pass over the history that follows the guide ran before the run ended.
+    expect(out.stages.map((s) => s.name)).toContain('history');
 
     const again = guideAgent();
     expect((await buildNotes(buildDeps(store, { run: again.run }))).reason).toBe('finished');
@@ -115,8 +125,25 @@ describe('the room for the code of the guide', () => {
         .of('parts')
         .flatMap((c) => c.titles)
         .sort(),
-    ).toEqual([...refused[0].titles].sort());
+    ).toEqual([PARTS[0].title]);
     expect(again.of('chapters')).toHaveLength(0);
+  });
+
+  it('asks the closing chapters of a refused call one by one, and writes those it takes', async () => {
+    store.close();
+    store = codeStore();
+    const [first] = CHAPTERS;
+    const agent = guideAgent({
+      onCall: (c) => {
+        if (c.kind === 'chapters' && (c.titles.length === 0 || c.titles[0] === first)) throw UNEXPLAINED();
+      },
+    });
+    const out = await buildNotes(buildDeps(store, { run: agent.run }));
+    expect(out.message).toContain(ERROR_TEXT['request refused'].replace(/\.$/, ''));
+    expect(agent.of('chapters').map((c) => c.titles.join())).toEqual(['', '', first, first, ...CHAPTERS.slice(1)]);
+    const text = new NoteTree(store).node('settings')!.text;
+    for (const c of CHAPTERS.slice(1)) expect(text).toContain(`## ${c}`);
+    expect(text).not.toContain(`## ${first}`);
   });
 
   it.each<[string, () => Error, number]>([
