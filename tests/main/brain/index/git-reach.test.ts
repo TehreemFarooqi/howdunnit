@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { gitCommits, gitWorktrees, runGit } from '../../../../src/main/brain/index/git';
+import { listRepoFiles } from '../../../../src/main/brain/index/repo';
 import { REAL_GIT_LIMIT } from '../../../helpers/real-git-limit';
 import { tempDir } from '../../../helpers/temp';
 
@@ -226,6 +227,14 @@ onWindows('a repository that names another computer', { timeout: REAL_GIT_LIMIT 
     expect(await gitCommits(root)).toEqual([]);
     expect(await gitWorktrees(root)).toEqual([]);
     expect(started.calls).toBe(0);
+  });
+
+  it.each<[string, Record<string, string>, string]>([
+    ['another computer', { '.git/config': `[include]\n\tpath = ${AWAY}/config\n` }, 'remote'],
+    ['a settings file git cannot read', { '.git/config': '[broken\n' }, 'other'],
+    ['a work tree elsewhere on this computer', { '.git/config': '[core]\n\tworktree = ../hidden\n' }, 'other'],
+  ])('says so as the reason the code was not listed: %s', async (_what, files, reason) => {
+    expect((await listRepoFiles(holding(files))).problemReason).toBe(reason);
   });
 
   it.each<[string, Record<string, string>]>([

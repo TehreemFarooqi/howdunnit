@@ -48,9 +48,13 @@ const LOCAL_ONLY = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' };
 export const runGit: GitRunner = async (file, args, { maxBuffer, input, env, signal, timeout }) => {
   // Such a folder is one without a git repository: git is not started in it.
   const root = args.indexOf('-C') + 1;
-  if (process.platform === 'win32' && root > 0 && (await reachesAway(args[root], args.includes('--others')))) {
-    const why = 'the repository names a folder on another computer';
-    throw Object.assign(new Error(why), { stderr: why, code: 128, reachesAway: true });
+  if (process.platform === 'win32' && root > 0) {
+    const refusal = await reachesAway(args[root], args.includes('--others'));
+    if (refusal) {
+      const why =
+        refusal === 'away' ? 'the repository names a folder on another computer' : 'the repository is not followed';
+      throw Object.assign(new Error(why), { stderr: why, code: 128, reachesAway: true, here: refusal === 'here' });
+    }
   }
   const call = execFileAsync(file, args, {
     maxBuffer,

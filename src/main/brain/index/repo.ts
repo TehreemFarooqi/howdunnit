@@ -85,9 +85,9 @@ export function globToRegExp(glob: string): RegExp {
 }
 
 /** Why git failed. Its words are read for this code only. */
-function problemReasonOf(err: { code?: unknown; stderr?: string; reachesAway?: true }): RepoProblem {
+function problemReasonOf(err: { code?: unknown; stderr?: string; reachesAway?: true; here?: boolean }): RepoProblem {
   if (err.code === 'ENOENT') return 'no-git';
-  if (err.reachesAway) return 'remote';
+  if (err.reachesAway) return err.here ? 'other' : 'remote';
   return err.stderr?.includes('dubious ownership') ? 'not-trusted' : 'other';
 }
 

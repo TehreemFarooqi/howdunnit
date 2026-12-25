@@ -25,12 +25,18 @@ const ELSEWHERE = /^(?:%\(|~(?![\\/]))/;
 /** The most read of one file, of git's answer about one, and of files followed; past any counts as away. */
 const [MAX_BYTES, MAX_ANSWER, MAX_FILES, MAX_WORKTREES, HELD_MS] = [1 << 20, 16 << 20, 100, 1000, 60_000];
 
-class Away extends Error {}
+/** A refusal; `here` marks one that is not about another computer. */
+class Away extends Error {
+  constructor(readonly here = false) {
+    super();
+  }
+}
 
 /** `path` as git takes it from a file in `base`; a throw when it is on another computer. */
 function near(base: string, path: string): string {
   // A drive letter with no slash is taken from the folder git runs in, not from the file that names it.
-  if (AWAY.test(path) || /^.:(?![\\/])/s.test(path)) throw new Away();
+  if (AWAY.test(path)) throw new Away();
+  if (/^.:(?![\\/])/s.test(path)) throw new Away(true);
   return path.startsWith('~/') ? join(homedir(), path.slice(2)) : resolve(base, path);
 }
 
@@ -38,7 +44,7 @@ const statOf = (file: string) => stat(file).catch(() => undefined);
 
 /** The text of a file, or undefined where there is none to read. */
 async function read(file: string): Promise<string | undefined> {
-  if (((await statOf(file))?.size ?? 0) > MAX_BYTES) throw new Away();
+  if (((await statOf(file))?.size ?? 0) > MAX_BYTES) throw new Away(true);
   return readFile(file, 'utf8').catch(() => undefined);
 }
 
@@ -61,7 +67,7 @@ async function follow(first: string[], next: (file: string) => Promise<string[]>
   const files = new Set(first);
   for (const file of files) {
     for (const found of await next(file)) files.add(found);
-    if (files.size > MAX_FILES) throw new Away();
+    if (files.size > MAX_FILES) throw new Away(true);
   }
 }
 
@@ -74,7 +80,7 @@ async function included(file: string, folder?: string): Promise<string[]> {
   const options = { maxBuffer: MAX_ANSWER, timeout: HELD_MS, windowsHide: true, env };
   // A git that could not be started opens nothing; one that ends over a file would stop there too.
   const { stdout } = await execFileAsync('git', args, options).catch((e: NodeJS.ErrnoException) =>
-    e.syscall?.startsWith('spawn') ? { stdout: '' } : Promise.reject(new Away()),
+    e.syscall?.startsWith('spawn') ? { stdout: '' } : Promise.reject(new Away(true)),
   );
   const paths: string[] = [];
   for (const entry of stdout.split('\0')) {
@@ -85,10 +91,10 @@ async function included(file: string, folder?: string): Promise<string[]> {
     if (AWAY.test(opened)) throw new Away();
     // Git lists the folder a repository names here as the project; a junction or `subst` is the same folder.
     if (key === 'core.worktree' && folder && (await real(resolve(dirname(file), value))) !== (await real(folder)))
-      throw new Away();
+      throw new Away(true);
     if (!key.startsWith('include')) continue;
     const path = value.replace(/^:\(optional\)/, '');
-    if (ELSEWHERE.test(path)) throw new Away();
+    if (ELSEWHERE.test(path)) throw new Away(true);
     paths.push(near(dirname(file), path));
   }
   return paths;
@@ -106,13 +112,13 @@ async function check(gitDir: string, folder: string): Promise<void> {
       .filter((line) => line && !line.startsWith('#'))
       .map((line) => {
         // Git reads a line in quotes as C text, where any byte can be written as a number: it is not read here.
-        if (line.startsWith('"') && line.includes('\\')) throw new Away();
+        if (line.startsWith('"') && line.includes('\\')) throw new Away(true);
         return near(objects, line.replace(/^"|"$/g, ''));
       }),
   );
   // `git worktree list` opens what each of these names.
   const worktrees = await readdir(join(common, 'worktrees')).catch(() => []);
-  if (worktrees.length > MAX_WORKTREES) throw new Away();
+  if (worktrees.length > MAX_WORKTREES) throw new Away(true);
   for (const name of worktrees) near(common, oneLine((await read(join(common, 'worktrees', name, 'gitdir'))) ?? ''));
 }
 
@@ -142,25 +148,29 @@ async function below(root: string): Promise<void> {
   while (todo.length > 0) await Promise.all(todo.splice(-16).map(look));
 }
 
-const held = new Map<string, { until: number; away: Promise<boolean> }>();
+/** Why git is not to be run: it would be led to another computer, or what it would follow is not taken for another reason. */
+export type Refusal = 'away' | 'here';
+
+const held = new Map<string, { until: number; refusal: Promise<Refusal | false> }>();
 
 /** The outcome of one look, kept for a minute: a sync asks before each of thousands of calls. */
-function once(key: string, look: () => Promise<void>): Promise<boolean> {
+function once(key: string, look: () => Promise<void>): Promise<Refusal | false> {
   const hit = held.get(key);
-  if (hit && hit.until > Date.now()) return hit.away;
-  const away = look().then(
-    () => false,
-    (e: unknown) => e instanceof Away || Promise.reject(e),
+  if (hit && hit.until > Date.now()) return hit.refusal;
+  const refusal = look().then(
+    () => false as const,
+    (e: unknown) => (e instanceof Away ? (e.here ? 'here' : 'away') : Promise.reject(e)),
   );
-  held.set(key, { until: Date.now() + HELD_MS, away });
-  return away;
+  held.set(key, { until: Date.now() + HELD_MS, refusal });
+  return refusal;
 }
 
 /**
- * Whether git, run in `root`, would be led to another computer by what a repository says; `others` is for the command
- * that lists new files. Never for a project that itself lies on such a path: its history is read as before.
+ * Whether git, run in `root`, must not be run because of where what a repository says would lead it; `others` is for the
+ * command that lists new files. Never for a project that itself lies on a path of another computer: its history is read as
+ * before.
  */
-export async function reachesAway(root: string, others: boolean): Promise<boolean> {
+export async function reachesAway(root: string, others: boolean): Promise<Refusal | false> {
   if (ON_SHARE.test(root)) return false;
   const dir = resolve(root);
   return (await once(dir, () => above(dir))) || (others && (await once(`${dir}\0others`, () => below(dir))));
