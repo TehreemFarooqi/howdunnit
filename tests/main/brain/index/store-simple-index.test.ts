@@ -106,6 +106,42 @@ describe('what is written about a file', () => {
     }));
 });
 
+describe('files left out', () => {
+  const content = (s: Store, path: string, hash: string): void =>
+    s.files.putRepoFile({ path, kind: 'repo', size: 1, mtimeMs: 1, present: true, info: '{}' }, 'a.ts', hash);
+  const leftOut = (s: Store): void => {
+    s.fileTable.replaceFileIndex(file('a.ts', [piece(0, 'one')]));
+    content(s, '/p/a.ts', 'h1');
+    s.entries.put([{ rel: 'a.ts', hash: 'h1' }], []);
+    s.entries.leaveOut([{ rel: 'a.ts', hash: 'h1' }]);
+  };
+
+  it('are counted while their content is as it was, and count as gone through', () =>
+    withStore((s) => {
+      leftOut(s);
+      expect(s.entries.leftOutCount()).toBe(1);
+      expect(s.entries.someUnread()).toBe(false);
+      content(s, '/p/a.ts', 'h2');
+      expect(s.entries.leftOutCount()).toBe(0);
+      expect(s.entries.unreadCount()).toBe(1);
+    }));
+
+  it('are off the record once read', () =>
+    withStore((s) => {
+      leftOut(s);
+      s.entries.put([{ rel: 'a.ts', hash: 'h1' }], []);
+      expect(s.entries.leftOutCount()).toBe(0);
+    }));
+
+  it('are off the record with the file', () =>
+    withStore((s) => {
+      leftOut(s);
+      s.fileTable.deleteFileIndex('/p/a.ts');
+      s.fileTable.replaceFileIndex(file('a.ts', [piece(0, 'one')]));
+      expect(s.entries.leftOutCount()).toBe(0);
+    }));
+});
+
 describe('sentences', () => {
   it('of a file are replaced together, and what a program found is kept apart', () =>
     withStore((s) => {
