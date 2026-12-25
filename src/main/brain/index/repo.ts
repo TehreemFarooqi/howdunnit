@@ -92,10 +92,7 @@ function problemReasonOf(err: { code?: unknown; stderr?: string; reachesAway?: t
 }
 
 /** The files git lists for the folder, or why it could not list them. */
-async function gitList(
-  root: string,
-  git: GitRunner,
-): Promise<{ rels: string[] } | { error: string; reason: RepoProblem }> {
+async function gitList(root: string, git: GitRunner): Promise<{ rels: string[] } | { reason: RepoProblem }> {
   try {
     const { stdout } = await git(
       'git',
@@ -108,9 +105,8 @@ async function gitList(
     );
     return { rels: [...new Set(stdout.split('\0').filter(Boolean))] };
   } catch (err) {
-    const e = err as { stderr?: string; code?: string; message?: string };
-    const error = e.stderr?.trim().split(/\r?\n/)[0] || e.code || e.message || 'unknown error';
-    return { error, reason: problemReasonOf(e) };
+    // Git's message can name folders and files: it is read for the code and goes no further.
+    return { reason: problemReasonOf(err as Parameters<typeof problemReasonOf>[0]) };
   }
 }
 
@@ -191,7 +187,7 @@ export async function listRepoFiles(
       skippedExamples: {},
       tooLarge: [],
       policy: '',
-      problem: `git could not read this repo (${listed.error})`,
+      problem: `git could not read this repo (${listed.reason})`,
       problemReason: listed.reason,
     };
   } else rels = await walk(root); // not a git repo

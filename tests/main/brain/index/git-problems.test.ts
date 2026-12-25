@@ -37,6 +37,17 @@ describe('a folder git cannot read', () => {
     expect((await listRepoFiles(repo(), [], failing(error))).problemReason).toBe(reason);
   });
 
+  it('keeps nothing of what git wrote, in the listing or in the index', async () => {
+    const root = repo();
+    const git = failing(FAILURES[3][1]);
+    expect((await listRepoFiles(root, [], git)).problem).not.toMatch(/secret-client|bad config/);
+    const dbPath = join(tempDir('git-problem-db-'), 'index.db');
+    await syncProject({ projectDir: root, dbPath, claudeDir: root + '-c', cursorDir: root + '-u', git });
+    const store = new Store(dbPath);
+    expect(store.meta.get('coverage')).not.toMatch(/secret-client|bad config/);
+    store.close();
+  });
+
   it('is asked for messages in one language', async () => {
     let env: Record<string, string> | undefined;
     await listRepoFiles(repo(), [], async (_f, _a, o) => ((env = o.env), { stdout: '' }));
