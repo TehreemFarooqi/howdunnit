@@ -42,21 +42,44 @@ export class TextVectorRepo {
 
   /**
    * Deletes the vectors whose text nothing holds any more: no piece, no sentence or question, and none of the guide
-   * passages given (they are cut from the notes and not stored). Returns how many went.
+   * passages given (they are cut from the notes and not stored). Returns how many went. It pauses every few hundred
+   * rows, so that a large project's can be swept in slices; whether a piece holds a text is asked as its vector goes, so
+   * one that a reading of the files brought in during a pause keeps it.
    */
-  sweep(passageHashes: readonly string[]): number {
+  *sweeping(passageHashes: readonly string[]): Generator<void, number> {
+    const held = new Set(passageHashes);
+    const said = this.core.st('SELECT id, says, asks FROM entries WHERE id > ? ORDER BY id LIMIT 500');
+    for (let after = 0; ;) {
+      const rows = said.all(after) as Array<{ id: number; says: string; asks: string }>;
+      if (rows.length === 0) break;
+      for (const r of rows) for (const text of [r.says, ...(JSON.parse(r.asks) as string[])]) held.add(textHash(text));
+      after = Number(rows[rows.length - 1].id);
+      yield;
+    }
+    const page = this.core.st('SELECT DISTINCT hash FROM text_vectors WHERE hash > ? ORDER BY hash LIMIT 500');
+    const inPieces = this.core.st('SELECT 1 AS x FROM pieces WHERE hash = ? LIMIT 1');
+    const del = this.core.st('DELETE FROM text_vectors WHERE hash = ?');
     let gone = 0;
-    this.core.tx(() => {
-      const held = new Set(passageHashes);
-      for (const r of this.core.st('SELECT DISTINCT hash FROM pieces').all() as Array<{ hash: string }>)
-        held.add(r.hash);
-      for (const r of this.core.st('SELECT says, asks FROM entries').all() as Array<{ says: string; asks: string }>)
-        for (const text of [r.says, ...(JSON.parse(r.asks) as string[])]) held.add(textHash(text));
-      const del = this.core.st('DELETE FROM text_vectors WHERE hash = ?');
-      for (const r of this.core.st('SELECT DISTINCT hash FROM text_vectors').all() as Array<{ hash: string }>)
-        if (!held.has(r.hash)) gone += Number(del.run(r.hash).changes);
-      if (gone > 0) touchLookup(this.core);
-    });
-    return gone;
+    for (let after = ''; ;) {
+      const rows = page.all(after) as Array<{ hash: string }>;
+      if (rows.length === 0) return gone;
+      this.core.tx(() => {
+        let went = 0;
+        for (const { hash } of rows)
+          if (!held.has(hash) && inPieces.get(hash) === undefined) went += Number(del.run(hash).changes);
+        if (went > 0) touchLookup(this.core);
+        gone += went;
+      });
+      after = rows[rows.length - 1].hash;
+      yield;
+    }
+  }
+
+  /** `sweeping`, all at once. */
+  sweep(passageHashes: readonly string[]): number {
+    const steps = this.sweeping(passageHashes);
+    let step = steps.next();
+    while (!step.done) step = steps.next();
+    return step.value;
   }
 }

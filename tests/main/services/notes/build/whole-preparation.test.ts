@@ -100,6 +100,15 @@ describe('a whole preparation', () => {
     expect(again.out.reason).toBe('nothing-to-do');
   });
 
+  it('lets go of the vectors of texts that are no longer there, and of no other', async () => {
+    const store = made();
+    store.textVectors.put('fake-model', [{ hash: 'of-a-text-that-went', vec: new Float32Array([1]) }]);
+    const { out } = await prepare(store);
+    expect(out.reason).toBe('finished');
+    expect(store.textVectors.missing('fake-model', ['of-a-text-that-went'])).toHaveLength(1);
+    expect(lacking(store)).toBe(0);
+  });
+
   it('goes through the files from the start, beside the opening', async () => {
     const store = made();
     const files = gate();

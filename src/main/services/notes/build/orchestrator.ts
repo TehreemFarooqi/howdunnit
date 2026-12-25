@@ -3,6 +3,8 @@ import { changedPaths, loadStaleReasons } from '../../../brain/understand/refres
 import { rebuildWhySections } from '../../../brain/understand/page-why';
 import { countedParts } from '../../../brain/understand/guide/kept';
 import { updateLineHistory } from '../../../brain/index/line-history';
+import { textHash } from '../../../brain/index/store';
+import { guidePassageTexts } from '../../../brain/lookup/load';
 import { errorTag } from '../../../brain/model/errors';
 import { lookups } from '../../lookup/lookups';
 import { MEETING_RUNNING } from '../../project/consent-text';
@@ -14,7 +16,7 @@ import { clampConcurrency, type PageJob } from './page-pool';
 import { fitQueue } from './plan-fit';
 import { readHistory } from './stage-history';
 import { CHAPTERS, runGuideStage, writesOpening, type GuideResult } from './stage-guide';
-import { readFiles } from './stage-files';
+import { breathe, readFiles } from './stage-files';
 import type { BuildContext, BuildResult, StopReason, NotesBuildDeps } from './types';
 
 export { PAGE_CONCURRENCY } from './page-pool';
@@ -318,6 +320,9 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
         return run.ended('error');
       }
     }
+    // What was said of a file that changed or went is gone by now, and so is the text its vectors were made from.
+    const sweep = store.textVectors.sweeping(guidePassageTexts(store).map(textHash));
+    while (!sweep.next().done) await breathe();
     // The row of the history ends here, so that the card does not go on saying that it is read.
     run.leave('history');
     if (refused) return endRefused();
