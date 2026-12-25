@@ -9,6 +9,8 @@ describe('an address typed in Settings or setup, before it is saved', () => {
     'ftp://host/v1',
     'http//host',
     'https://u:p@host',
+    'http:// localhost:1234/v1',
+    'http://localhost:1234/a path',
   ])('%s is refused in the field, with a sentence that says how an address starts', (typed) => {
     for (const key of ['ollama', 'openaiCompatible']) {
       const problem = addressProblem(key, typed);

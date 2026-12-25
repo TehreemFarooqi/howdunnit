@@ -11,6 +11,8 @@ import type { DeepPartial, ProjectEntry, Settings } from './types';
 // redirect a key held in main.
 
 function isPlainHttpUrl(value: string): boolean {
+  // White space inside an address: the page's URL parser and main's do not agree about it.
+  if (/\s/.test(value.trim())) return false;
   try {
     const u = new URL(value);
     const http = u.protocol === 'http:' || u.protocol === 'https:';
