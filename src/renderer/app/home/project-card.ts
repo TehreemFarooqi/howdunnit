@@ -88,7 +88,8 @@ function dateText(ms: number, now: Date): string {
 export function factsLine(p: ProjectInfo, n: NotesStatus | null, now: Date = new Date()): string | null {
   // Pages without an agreement on record (none, off, a record that cannot be read, or one that does not cover the history) are not project notes that answers can use: say only what was read.
   if (n && n.notes.length > 0 && n.consent?.on === true) {
-    const topics = n.notes.filter((x) => TOPIC_KINDS.includes(x.kind)).length;
+    // The settings page is kept as a page of its own; it is not a feature.
+    const topics = n.notes.filter((x) => TOPIC_KINDS.includes(x.kind) && x.id !== 'settings').length;
     const newest = Math.max(...n.notes.map((x) => x.updatedAt));
     const from = p.summary ? ` from ${plural(p.summary.codeFiles, 'file')}` : '';
     return `${plural(topics, 'feature')}${from}. Project notes written ${dateText(newest, now)}.`;

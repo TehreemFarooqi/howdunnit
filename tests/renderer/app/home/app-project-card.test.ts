@@ -645,6 +645,8 @@ describe('factsLine', () => {
       note({ id: 'a', kind: 'feature', updatedAt: at(2026, 11, 2) }),
       note({ id: 'b', kind: 'feature', updatedAt: at(2026, 11, 13) }),
       note({ id: 'd', kind: 'system', updatedAt: at(2026, 11, 1) }),
+      // The settings page is stored as a page of its own, and is not a feature of the project.
+      note({ id: 'settings', kind: 'feature', updatedAt: at(2026, 11, 1) }),
     ];
     const line = factsLine(project(), status({ notes }), now)!;
     expect(line).toMatch(/^2 .*\b412\b/);
