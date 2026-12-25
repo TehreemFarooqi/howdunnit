@@ -247,8 +247,8 @@ function dropPart(ctx: BuildContext, page: Page): void {
     clearStaleReasons(store, id);
     noLongerDue(ctx, { parts: [id], chapters: [] });
     // The opening may be written about a part that left, so a refusal to write it again no longer stands.
-    const { system: _, ...others } = unrewritten(store);
-    store.meta.set(GUIDE_UNREWRITTEN_KEY, JSON.stringify(others));
+    const others = Object.entries(unrewritten(store)).filter(([note]) => note !== 'system');
+    store.meta.set(GUIDE_UNREWRITTEN_KEY, JSON.stringify(Object.fromEntries(others)));
     const system = tree.node('system');
     if (!system) return;
     const text = withoutEntry(system.text, title);
