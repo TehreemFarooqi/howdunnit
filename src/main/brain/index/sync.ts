@@ -445,6 +445,10 @@ async function syncRepo(
     addSkipExample(skippedExamples, why, rel);
   };
   const seen = new Set<string>();
+  // A full re-read that cannot open a file leaves its old reading in place. No size matches -1, so the next reading takes it.
+  const readAgainLater = (row: ReturnType<Store['files']['get']>): void => {
+    if (rebuild && row) store.files.putFile({ ...row, size: -1 });
+  };
   const total = files.length;
   let indexed = 0;
   let changed = false; // a file was read again or removed: the call edges are resolved again
@@ -471,7 +475,7 @@ async function syncRepo(
       if (gone) {
         await stat(root);
         seen.delete(f.abs);
-      }
+      } else readAgainLater(row);
       count(gone && listing.fromGit ? MISSING_ON_DISK : 'unreadable', f.rel);
       continue;
     }
@@ -487,7 +491,11 @@ async function syncRepo(
   const unread = listing.unread.map((rel) => join(root, rel));
   const kept = (path: string): boolean => unread.some((u) => (u.endsWith(sep) ? path.startsWith(u) : path === u));
   for (const row of store.files.all('repo')) {
-    if (seen.has(row.path) || kept(row.path)) continue;
+    if (seen.has(row.path)) continue;
+    if (kept(row.path)) {
+      readAgainLater(row);
+      continue;
+    }
     changed = true;
     store.docs.deleteSource(row.path);
     store.files.removeRepoFile(row.path);

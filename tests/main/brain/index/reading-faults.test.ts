@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import type { open, readdir, stat } from 'node:fs/promises';
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../../../../src/main/brain/index/store';
@@ -64,7 +64,7 @@ function project(files: string[], withGit: boolean) {
       store.close();
     }
   };
-  return { root, write, sync, held };
+  return { root, write, sync, held, dbPath };
 }
 
 const FILES = ['src/a.ts', 'src/held.ts', 'sub/c.ts'];
@@ -84,6 +84,30 @@ describe('one file that cannot be opened', { timeout: REAL_GIT_LIMIT }, () => {
       expect(p.held()).toEqual(FILES);
     },
   );
+
+  // Its size and time still match what is stored, so only the reading itself can say that its text is of the old kind.
+  it.each(['open', 'stat'])('is read once it is free, when everything was being read again: %s', async (at) => {
+    const p = project(FILES, true);
+    const file = join(p.root, 'src/held.ts');
+    const time = new Date(2026, 0, 1);
+    const text = (value: string) => {
+      p.write('src/held.ts', `export const v = '${value}';\n`);
+      utimesSync(file, time, time);
+    };
+    text('old');
+    await p.sync();
+    text('new');
+    fault.of = (path, call) => (call === at && path.endsWith('held.ts') ? 'EBUSY' : undefined);
+    await p.sync({ excludeGlobs: ['nothing/**'] });
+    fault.of = undefined;
+    await p.sync({ excludeGlobs: ['nothing/**'] });
+    const store = new Store(p.dbPath);
+    try {
+      expect(store.pieces.ofFile('src/held.ts')[0].text).toContain("'new'");
+    } finally {
+      store.close();
+    }
+  });
 
   it('is counted as missing when it goes during the reading', async () => {
     const p = project(FILES, true);
