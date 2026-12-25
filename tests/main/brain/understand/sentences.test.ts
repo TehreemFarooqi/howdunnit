@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeBatches, type BatchFile } from '../../../../src/main/brain/understand/sentences/batches';
+import { makeBatches, splitBatch, type BatchFile } from '../../../../src/main/brain/understand/sentences/batches';
 import { isReadable, readReply } from '../../../../src/main/brain/understand/sentences/read-reply';
 import { REGEX_BACKTRACK_CEILING_MS } from '../../../helpers/regex-ceiling';
 
@@ -27,6 +27,16 @@ function sent(batches: Array<{ files: string[]; text: string }>): Map<string, nu
 }
 
 describe('the batches of a reading', () => {
+  it('can be split into one batch per file, each file as it stood and numbered 1', () => {
+    const files = [file('a.py', 40), file('b.py', 40), file('c.py', 40)];
+    const [batch] = makeBatches(files).batches;
+    const parts = splitBatch(batch!);
+    expect(parts.map((p) => p.files)).toEqual([['a.py'], ['b.py'], ['c.py']]);
+    expect(parts.map((p) => p.shown)).toEqual(batch!.shown.map((s) => [s]));
+    // The same as a batch of that file alone.
+    expect(parts).toEqual(files.map((f) => makeBatches([f]).batches[0]));
+  });
+
   it('hold every line of every file once, splitting a long file at lines', () => {
     const files = [file('a.py', 40), file('b.py', 4000), file('c.py', 40), file('examples/d.py', 3)];
     const { batches, passed } = makeBatches(files, 10_000);

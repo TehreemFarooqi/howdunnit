@@ -39,6 +39,20 @@ const CLOSING = /^\s*[)}\]]+[,;]?$/;
 export const LINE_ENDS = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
 export const breaksLine = (rel: string): boolean => rel.search(LINE_ENDS) >= 0;
 
+/** What stands before the lines of a file; the number is its place in the batch, from 1. */
+const heading = (n: number, rel: string): string => `\n=== file ${n}: ${rel}\n`;
+
+/** One batch per file of a batch: the text of each as it stood, under the number 1. */
+export function splitBatch(batch: Batch): Batch[] {
+  // A numbered line of a file begins with its number, so only a heading begins like this.
+  const parts = batch.text.split(/(?=\n=== file \d+: )/);
+  return batch.files.map((rel, i) => ({
+    files: [rel],
+    text: heading(1, rel) + parts[i].slice(heading(i + 1, rel).length),
+    shown: [batch.shown[i]],
+  }));
+}
+
 const nameOf = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1);
 
 /** The lines that say something, each behind the number it has in its file. */
@@ -101,7 +115,7 @@ export function makeBatches(files: readonly BatchFile[], size = BATCH_CHARS): { 
     for (let at = 0; at < lines.length;) {
       if (used > size * 0.92) flush();
       names.push(f.rel);
-      add(`\n=== file ${names.length}: ${f.rel}\n`);
+      add(heading(names.length, f.rel));
       const room = Math.max(4000, size - used);
       const from = at;
       let chars = 0;
