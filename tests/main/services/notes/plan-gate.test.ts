@@ -6,6 +6,7 @@ import { BUILD_RUNNING, type NotesService } from '../../../../src/main/services/
 import { CatchUp, notesCatchUpDeps } from '../../../../src/main/services/notes/catch-up';
 import { Store } from '../../../../src/main/brain/index/store';
 import { rawSql } from '../../../helpers/raw-sql';
+import { writtenBefore } from '../../../helpers/changed';
 import { dbPath, FN, fixtureRun, settled, setup, storeRecord } from '../../../helpers/notes-service';
 
 const room = (newPages: number, pageUpdates: number, projects = 2): PlanCheck => ({
@@ -53,22 +54,47 @@ describe('the plan gate', () => {
     t.close();
   });
 
-  it('no room for the work the project has is refused with the matching code sentence', async () => {
-    const t = setup({ plan: async () => room(0, 0, 5) });
-    expect(await t.svc.planGate('p1', { connecting: false })).toBe(ACCOUNT_SENTENCES.new_pages_used);
+  it('too little room for a first guide is refused, saying how many pages are left and how many are needed', async () => {
+    const t = setup({ plan: async () => room(3, 0, 5) });
+    const said = await t.svc.planGate('p1', { connecting: true });
+    expect(said).toMatch(/\b8\b.*\b3\b/);
+    t.close();
+  });
+
+  it('a run that would start after a code change sends nothing without room, and says why', async () => {
+    storeRecord({ on: true, history: true });
+    const log: string[] = [];
+    let check: PlanCheck = { kind: 'none' };
+    const t = setup({ run: fixtureRun(log), plan: async () => check });
+    await t.svc.build('p1');
+    await settled(t.svc);
+    log.length = 0;
+    const s = new Store(dbPath);
+    s.meta.delete('changes-baseline');
+    rawSql(s, 'INSERT OR REPLACE INTO file_changes (rel, change, at) VALUES (?, ?, 1)').run(FN, 'deleted');
+    writtenBefore(s, FN);
+    s.close();
+    check = { kind: 'refused', reason: 'account_stopped' };
+    t.svc.onIndexed('p1', { autoStart: true });
+    await settled(t.svc);
+    expect(log).toEqual([]);
+    expect(t.svc.status('p1').last).toMatchObject({
+      reason: 'not-started',
+      message: ACCOUNT_SENTENCES.account_stopped,
+    });
     t.close();
   });
 
   it.each([
     ['has counted lets it start with no room left', { counted: true }, null],
-    ['may never have seen needs room like a new one', {}, ACCOUNT_SENTENCES.new_pages_used],
+    ['may never have seen needs room like a new one', {}, expect.stringContaining('project-note pages')],
   ])('a part whose page the account %s', async (_, seen, said) => {
     const t = setup({ plan: async () => room(0, 0, 5) });
     storeRecord({ on: true, history: true });
     const s = new Store(dbPath);
     s.meta.set('guide-keys', JSON.stringify({ sorting: { key: `new:${'a'.repeat(32)}`, ...seen } }));
     s.close();
-    expect(await t.svc.planGate('p1', { connecting: false })).toBe(said);
+    expect(await t.svc.planGate('p1', { connecting: false })).toEqual(said);
     t.close();
   });
 

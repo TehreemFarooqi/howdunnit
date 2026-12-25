@@ -1,6 +1,6 @@
 import type { NotesConsent, NotesNeeds, NotesStatus } from '../../../shared/types';
 import { ACCOUNT_SENTENCES } from '../../../shared/account-reasons';
-import { pageGateOf, type PlanCheck } from '../../../shared/plan-room';
+import { newPagesFor, newPagesShort, pageGateOf, type PlanCheck } from '../../../shared/plan-room';
 import { PLAN_NEEDED_SENTENCE } from '../../../shared/payments';
 import { isAccountProviderId } from '../../../shared/providers';
 import type { Store } from '../../brain/index/store';
@@ -268,7 +268,9 @@ export class NotesService {
     // A part whose page the account has counted is work that needs no room.
     if (this.withStore(id, (s) => countedParts(s).size > 0)) return null;
     const work = this.withStore(id, (s) => pageWorkOf(s, newImportantFiles(s, buildMapDigest(s)).length > 0));
-    const gate = pageGateOf(check.room, work ?? { updates: 0, created: 0, mapMayAdd: true });
+    const needed = work ?? { updates: 0, created: 0, mapMayAdd: true, noGuide: true };
+    const gate = pageGateOf(check.room, needed);
+    if (gate === 'new_pages_used') return newPagesShort(check.room.newPages, newPagesFor(needed));
     return gate === null ? null : ACCOUNT_SENTENCES[gate];
   }
 
@@ -447,7 +449,6 @@ export class NotesService {
       return null;
     }
     let store: Store | null = null;
-    let started = false;
     try {
       const project = this.deps.project(id);
       store = this.deps.openStore(id);
@@ -486,14 +487,17 @@ export class NotesService {
       if (tree.catalogue().length === 0) return found; // no notes yet: the first build is the user's to start
       const stale = tree.catalogue().some((c) => c.status === 'stale');
       if (!stale && pagesMissing(store, tree) === 0 && newFiles.length === 0) return found;
-      this.launch(id, project.name, store);
-      started = true;
+      // Through `build`, so the plan is asked before anything is sent, as for a build the user starts.
+      void this.build(id).catch((err: unknown) => {
+        if (err instanceof PlanRefusedError) this.reportProblem(id, err.message);
+        else console.error(`[notes] the build after indexing could not start: ${errorTag(err)}`);
+      });
       return found;
     } catch (err) {
       console.error(`[notes] refresh after indexing failed: ${errorTag(err)}`);
       return null;
     } finally {
-      if (store && !started) {
+      if (store) {
         try {
           store.close();
         } catch {

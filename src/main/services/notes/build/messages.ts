@@ -38,7 +38,7 @@ export function stopMessage(reason: StoppedReason, providerId: string): string {
 
 /** The `plan-pages` stop: pages the plan had no room for this month wait for Continue preparing. */
 export const planPagesMessage = (waiting: number): string =>
-  `${waiting} ${waiting === 1 ? 'page is' : 'pages are'} waiting because your plan has no room for ${waiting === 1 ? 'it' : 'them'} this month. Continue preparing writes ${waiting === 1 ? 'it' : 'them'} when there is room.`;
+  `${waiting} ${waiting === 1 ? 'page is' : 'pages are'} waiting because your plan has too little room for ${waiting === 1 ? 'it' : 'them'} this month. Continue preparing writes ${waiting === 1 ? 'it' : 'them'} when there is room.`;
 
 export const ERROR_TEXT: Record<string, string> = {
   auth: 'The AI provider refused the key. Check it in Settings and, in your account with the provider, what it may do.',

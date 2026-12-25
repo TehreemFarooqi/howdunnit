@@ -475,7 +475,7 @@ describe('the two passes of a build', () => {
     );
     expect(res.reason).toBe('history-busy');
     expect(res.message).toContain(HISTORY_BUSY);
-    expect(res.message).toContain(planPagesMessage(2)); // five pages, room for three
+    expect(res.message).toContain(planPagesMessage(5)); // five pages missing, and room for three is under that
   });
 
   it('a first pass the provider was too busy for ends the build with the same reason and does not start the second pass', async () => {

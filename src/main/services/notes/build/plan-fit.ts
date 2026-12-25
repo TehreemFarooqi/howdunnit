@@ -1,4 +1,4 @@
-import { fitJobs, type PageWork, type PlanRoom } from '../../../../shared/plan-room';
+import { fitJobs, newPagesNeeded, type PageWork, type PlanRoom } from '../../../../shared/plan-room';
 import type { Store } from '../../../brain/index/store';
 import { NoteTree } from '../../../brain/understand/tree';
 import type { PageJob } from './page-pool';
@@ -8,9 +8,14 @@ import { hasLivePage } from './page-key';
 export const jobKind = (tree: NoteTree, j: PageJob): 'new' | 'update' | 'free' =>
   j.topic === null ? 'free' : hasLivePage(tree, j.topic.id) ? 'update' : 'new';
 
-/** Cut the queue to the plan's room. Cut topics keep their status, so Continue preparing finds them again. */
+/**
+ * Cut the queue to the plan's room; no new page is written when the room for them is short of what starting needs. Cut
+ * topics keep their status, so Continue preparing finds them again.
+ */
 export function fitQueue(tree: NoteTree, queue: PageJob[], room: PlanRoom): { kept: PageJob[]; cut: PageJob[] } {
-  return fitJobs(queue, (j) => jobKind(tree, j), room);
+  const missing = queue.filter((j) => jobKind(tree, j) === 'new').length;
+  const enough = room.newPages >= newPagesNeeded(missing);
+  return fitJobs(queue, (j) => jobKind(tree, j), enough ? room : { ...room, newPages: 0 });
 }
 
 /** The page work a project has now, from the stored topics, before any build. An estimate: the fit in the build is the one that cuts. */
@@ -29,5 +34,5 @@ export function pageWorkOf(store: Store, mapMayAdd: boolean): PageWork {
     }
   }
   const none = store.topics.all().filter((t) => t.status !== 'dropped').length === 0;
-  return { updates, created, mapMayAdd: mapMayAdd || none };
+  return { updates, created, mapMayAdd: mapMayAdd || none, noGuide: none };
 }

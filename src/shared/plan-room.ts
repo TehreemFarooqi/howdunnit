@@ -43,16 +43,32 @@ export interface PageWork {
   updates: number;
   created: number;
   mapMayAdd: boolean;
+  /** No guide is begun: what the project needs is not known yet. */
+  noGuide: boolean;
 }
+
+/** A first guide has 8 to 16 pages as a rule, so fewer than these are not started unless fewer are missing. */
+const NEW_PAGES_AT_LEAST = 8;
+
+/** The room for new pages that writing `missing` of them needs. */
+export const newPagesNeeded = (missing: number): number => Math.min(NEW_PAGES_AT_LEAST, missing);
+
+/** The room for new pages a project's work needs before any of it is sent. */
+export const newPagesFor = (work: PageWork): number =>
+  work.noGuide ? NEW_PAGES_AT_LEAST : Math.max(1, newPagesNeeded(work.created));
+
+/** What a project is refused with when the plan has less room for new pages than it needs. */
+export const newPagesShort = (left: number, needed: number): string =>
+  `Preparing this project needs room for ${needed} new project-note ${needed === 1 ? 'page' : 'pages'}, and your Howdunnit account has ${left} left this month. Nothing was started. New pages start again next month.`;
 
 export type PageGate = 'new_pages_used' | 'page_updates_used' | null;
 
-/** Refuse only when the project has page work and the plan has room for none of its kinds. */
+/** Refuse only when the project has page work and the plan has room for neither its updates nor its new pages. */
 export function pageGateOf(room: PlanRoom, work: PageWork): PageGate {
   const newWork = work.created > 0 || work.mapMayAdd;
   if (work.updates === 0 && !newWork) return null;
   const canUpdate = work.updates > 0 && room.pageUpdates > 0;
-  const canCreate = newWork && room.newPages > 0;
+  const canCreate = newWork && room.newPages >= newPagesFor(work);
   if (canUpdate || canCreate) return null;
   return newWork ? 'new_pages_used' : 'page_updates_used';
 }

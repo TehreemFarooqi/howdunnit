@@ -357,14 +357,14 @@ describe('a whole preparation', () => {
     expect(store.notes.get('system')).toBeUndefined();
   });
 
-  it('writes the parts the plan has room for, the closing chapters too, and says how many wait', async () => {
+  it('writes no part when the room is short of what is missing, the closing chapters still, and says how many wait', async () => {
     const store = made();
     const { out, agent, rows } = await prepare(store, {}, { pageRoom: async () => ({ newPages: 2, pageUpdates: 0 }) });
-    expect(agent.of('parts').flatMap((c) => c.titles)).toEqual(TITLES.slice(0, 2));
+    expect(agent.of('parts')).toEqual([]);
     expect(agent.of('chapters')).toHaveLength(1);
     expect(out.reason).toBe('plan-pages');
-    expect(out.message).toContain('3 pages');
-    expect(rows.find((r) => r.name === 'pages')).toMatchObject({ done: 3, total: 3 });
+    expect(out.message).toContain(`${TITLES.length} pages`);
+    expect(rows.find((r) => r.name === 'pages')).toMatchObject({ done: 1, total: 1 });
   });
 
   it('keeps saying which pages it is updating while the history is read', async () => {
