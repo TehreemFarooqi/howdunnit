@@ -15,6 +15,11 @@ const reply = (status: number, error: Record<string, unknown>, message = 'refuse
   });
 const code = (status: number, value: string | null) => reply(status, { code: value, type: 'invalid_request_error' });
 const said = (status: number, message: string) => reply(status, { type: 'invalid_request_error', message }, message);
+/** A reply whose body is not the usual error object. */
+const flat = (status: number, body: unknown, message = 'refused') =>
+  Object.assign(new Error(message), { statusCode: status, responseBody: JSON.stringify(body) });
+/** Project code that a server may send back with its refusal. */
+const ECHO = "if err.code == 'content_filter': raise  # insufficient_quota PerDay prompt is too long";
 
 const CASES: Array<[string, unknown, string]> = [
   ['a Google key that is not valid', reply(400, { details: [{ reason: 'API_KEY_INVALID' }] }), 'auth'],
@@ -55,6 +60,80 @@ const CASES: Array<[string, unknown, string]> = [
   ['a rate limit', code(429, 'rate_limit_exceeded'), 'rate limit'],
   ['an internal error', code(500, null), 'overloaded'],
   ['nothing known', new Error('something'), 'provider error'],
+  ['OpenAI, a model the project may not use', code(403, 'model_not_found'), 'model'],
+  [
+    'Claude spending limit of a workspace',
+    said(400, 'You have reached your specified workspace API usage limits. You will regain access on 2030-01-01.'),
+    'spend limit',
+  ],
+  ['Claude blocked output', said(400, 'Output blocked by content filtering policy'), 'declined'],
+  [
+    'Claude, input and reply over the context',
+    said(400, 'input length and `max_tokens` exceed context limit: 180000 + 48000 > 200000'),
+    'too large',
+  ],
+  [
+    'Gemini token count',
+    said(400, 'The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).'),
+    'too large',
+  ],
+  [
+    'vLLM context length, a body without an error object',
+    flat(400, { object: 'error', message: "This model's maximum context length is 32768 tokens.", code: 400 }),
+    'too large',
+  ],
+  ['llama.cpp context', reply(400, { code: 400, type: 'exceed_context_size_error' }), 'too large'],
+  [
+    'a Google quota for the day, a body in a list',
+    flat(429, [{ error: { details: [{ violations: [{ quotaId: 'RequestsPerDayPerProject' }] }] } }]),
+    'no credit',
+  ],
+  ['a day word outside a quota id', said(429, 'PerDay'), 'rate limit'],
+  [
+    'a filter named by the server a gateway calls',
+    reply(400, { message: 'Provider returned error', metadata: { raw: '{"error":{"code":"content_filter"}}' } }),
+    'declined',
+  ],
+  [
+    'a quota only quoted inside a gateway message',
+    said(429, "RateLimitError - {'code': 'insufficient_quota'}"),
+    'rate limit',
+  ],
+  [
+    'a 422 that sends the request back',
+    flat(422, { detail: [{ msg: 'Extra inputs are not permitted', input: ECHO }] }),
+    'request refused',
+  ],
+  ['a message that quotes the request', said(400, `extra_forbidden: ${ECHO}`), 'request refused'],
+  [
+    'a rate limit beside filter results',
+    flat(429, { error: { message: 'busy', code: '429' }, prompt_filter_results: [{ content_filter_results: {} }] }),
+    'rate limit',
+  ],
+  ['a word about a network in a refusal', said(400, 'unknown field network_mode'), 'request refused'],
+  [
+    'an unreadable reply that names filter results',
+    flat(200, { choices: 'x', prompt_filter_results: [{ content_filter_results: {} }] }),
+    'provider error',
+  ],
+  [
+    'a failed response in a stream',
+    { type: 'response.failed', response: { error: { code: 'invalid_prompt', message: 'flagged' } } },
+    'declined',
+  ],
+  [
+    'Claude overloaded inside a stream',
+    Object.assign(new Error('{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'), {
+      error: { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } },
+    }),
+    'overloaded',
+  ],
+  ['Claude internal error inside a stream', Object.assign(new Error('stream'), { type: 'api_error' }), 'overloaded'],
+  [
+    'a status before the body in the message',
+    new Error('400 {"error":{"message":"Your credit balance is too low to access the API."}}'),
+    'no credit',
+  ],
 ];
 
 describe('what a provider reply is taken to be', () => {
