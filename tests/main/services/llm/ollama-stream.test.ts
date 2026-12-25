@@ -243,3 +243,46 @@ describe('the context size Ollama is asked for', () => {
     expect(body!.options.num_ctx).toBeGreaterThanOrEqual(20_480);
   });
 });
+
+describe('a reply longer than the room in the context', () => {
+  interface Sent {
+    shift?: unknown;
+    options: { num_ctx: number; num_predict: number };
+  }
+  async function ask(model: string, maxTokens: number, done: Record<string, unknown> = {}): Promise<Sent> {
+    let body: Sent | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        body = JSON.parse(init.body as string) as Sent;
+        return new Response(`${JSON.stringify({ done: true, ...done })}\n`);
+      }),
+    );
+    // 30,000 characters in all, about 10,000 tokens.
+    const request = { ...req, model, maxTokens, system: [{ text: 'x'.repeat(29_999) }] };
+    for await (const _ of ollamaProvider.stream(request, ctx)) void _;
+    return body!;
+  }
+
+  it('is never written over the beginning of the request', async () => {
+    const sent = await ask('capped', 48_000);
+    expect(sent.shift).toBe(false); // Ollama's own switch, beside `options`
+    // Versions without the switch: the reply may not be longer than what the context has left.
+    expect(sent.options).toEqual({ num_ctx: 20_480, num_predict: 10_480 });
+    expect((await ask('small-limit', 1_500)).options.num_predict).toBe(1_500);
+  });
+
+  it('gets twice the context at the next ask when it stopped for the room, up to what the limit needs', async () => {
+    const cut = { done_reason: 'length', eval_count: 10_480 };
+    expect((await ask('grown', 48_000, cut)).options.num_ctx).toBe(20_480);
+    expect((await ask('grown', 48_000, cut)).options.num_ctx).toBe(40_960);
+    // 10,000 of request and 48,000 of reply are fifteen steps.
+    expect((await ask('grown', 48_000, cut)).options.num_ctx).toBe(61_440);
+    expect((await ask('grown', 48_000, cut)).options.num_ctx).toBe(61_440);
+  });
+
+  it('keeps its size when the reply stopped at the limit the caller set', async () => {
+    await ask('at-limit', 1_500, { done_reason: 'length', eval_count: 1_500 });
+    expect((await ask('at-limit', 1_500)).options.num_ctx).toBe(12_288);
+  });
+});

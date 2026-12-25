@@ -34,16 +34,21 @@ const CONTEXT_STEP = 4096;
  */
 const askedSizes = new Map<string, number>();
 
+const stepUp = (tokens: number): number => Math.max(1, Math.ceil(tokens / CONTEXT_STEP)) * CONTEXT_STEP;
+
+/** The tokens of a request, counted generously at three characters a token. */
+const tokensOf = (chars: number): number => Math.ceil(chars / 3);
+
 /**
- * The context Ollama is to load: the request, counted generously at three characters a token, and room for the answer. Without it Ollama
+ * The context Ollama is to load: the request and room for the answer. Without it Ollama
  * keeps its own size and silently cuts off the beginning of a longer request. The room is as long as the request, at least one step and
  * never above the limit: the limit itself would load a large context for every small call.
  */
 function contextSize(chars: number, maxTokens: number): number {
-  const input = chars / 3;
+  const input = tokensOf(chars);
   const room = Math.max(CONTEXT_STEP, input);
   const answer = maxTokens < 0 ? room : Math.min(room, maxTokens);
-  return Math.max(1, Math.ceil((input + answer) / CONTEXT_STEP)) * CONTEXT_STEP;
+  return stepUp(input + answer);
 }
 
 // Local Ollama server — no API key, fully offline. Streams NDJSON from /api/chat.
@@ -108,6 +113,9 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
     const model = `${url}\n${req.model}\n${req.purpose === 'preparation'}`;
     const numCtx = Math.max(askedSizes.get(model) ?? 0, contextSize(chars, req.maxTokens));
     askedSizes.set(model, numCtx);
+    // Never more than the context has left: past its end Ollama drops the oldest half, instructions and all, and writes on.
+    const left = numCtx - tokensOf(chars);
+    const numPredict = req.maxTokens < 0 ? left : Math.min(req.maxTokens, left);
     /** An error with what Ollama said, for errors.ts to read its `error` field. A size there was no memory for is not asked for again. */
     const failure = (message: string, said: unknown, more: { status?: number } = {}): Error => {
       const error = Object.assign(new Error(message), more, { data: said });
@@ -122,9 +130,11 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
         model: req.model,
         stream: true,
         messages,
+        // The same, said to Ollama itself; a version that does not know the field ignores it.
+        shift: false,
         options: {
           num_ctx: numCtx,
-          num_predict: req.maxTokens,
+          num_predict: numPredict,
         },
       }),
     });
@@ -198,6 +208,11 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
     yield* read(buffer);
     // The answer is complete only when Ollama sent its final record; a connection that closed early is a failure, not a short answer.
     if (!finished) throw new ConnectionClosedError(STREAM_ENDED_EARLY);
+    // Stopped for the room and not for the caller's limit: the next ask of this kind gets twice the context, at most what the limit needs.
+    if (doneReason === 'length' && (req.maxTokens < 0 || outputTokens < req.maxTokens)) {
+      const whole = req.maxTokens < 0 ? Infinity : stepUp(tokensOf(chars) + req.maxTokens);
+      askedSizes.set(model, Math.max(numCtx, Math.min(numCtx * 2, whole)));
+    }
     yield { type: 'usage', inputTokens, outputTokens };
     yield { type: 'done', end: ollamaEnd(doneReason) };
   },
