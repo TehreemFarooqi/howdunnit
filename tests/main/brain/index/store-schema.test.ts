@@ -64,7 +64,7 @@ describe('the index layout version', () => {
     }
   });
 
-  it.each([1, 3, 99])('refuses an index stamped %i, which is not this layout, and leaves it as it was', (stamp) => {
+  it.each([1, 2, 99])('refuses an index stamped %i, which is not this layout, and leaves it as it was', (stamp) => {
     const f = join(scratch(), 'index.db');
     const s = new Store(f);
     s.meta.set('kept', '1');

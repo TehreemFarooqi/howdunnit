@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 /** The layout version `PRAGMA user_version` holds once the tables below are in place. An index stamped with another version is not opened. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** Per-connection settings, run at every open (journal_mode must run outside a transaction). */
 export const CONNECTION = `PRAGMA journal_mode = WAL;
@@ -9,7 +9,7 @@ PRAGMA synchronous = NORMAL;
 PRAGMA busy_timeout = 2000;`;
 
 /**
- * Version 2's tables. A change an index cannot work with (a changed column, a table the code now needs) raises SCHEMA_VERSION.
+ * Version 3's tables. A change an index cannot work with (a changed column, a table the code now needs) raises SCHEMA_VERSION.
  * Nothing rebuilds an index of another version on its own, because its notes cost money to write: it is refused, and the
  * project has to be read again. A table the code no longer uses is dropped here without a raise: an index keeps it, unused.
  */

@@ -18,6 +18,10 @@ export function unreadableChatLine(n: number): string {
   return `Skipped ${n} ${n === 1 ? 'chat' : 'chats'} that could not be read.`;
 }
 
+/** The window sentence for an index this version does not open: what is wrong and what to do. */
+export const OTHER_VERSION =
+  'This project’s index was made by another version of Howdunnit. Remove the project with Remove project in its menu, then add its folder again with Connect new project.';
+
 /** Window sentences for code that could not be read: what is wrong and what to do. */
 const CODE_UNREAD: Record<RepoProblem, string> = {
   'no-git':

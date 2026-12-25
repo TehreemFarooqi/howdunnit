@@ -1068,3 +1068,19 @@ describe('cardView: code that could not be read', () => {
     expect(catchUpLine(result, status({ notes }), '13 Nov')).toBeNull();
   });
 });
+
+describe('cardView: an index another version made', () => {
+  const p = homeProject({ indexed: false, summary: null, indexProblem: 'WHY' });
+  it.each([
+    ['with a status', notesStatus()],
+    ['before the status is in', null],
+  ])('says why and offers no button that cannot help, %s', (_name, status) => {
+    expect(cardView(p, status, null)).toMatchObject({
+      reason: 'WHY',
+      fix: null,
+      start: 'none',
+      ask: false,
+      menu: { remove: true },
+    });
+  });
+});

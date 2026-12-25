@@ -5,6 +5,8 @@ import type { PathLike, Stats, StatSyncOptions } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
+import { OTHER_VERSION } from '../../../../src/main/brain/index/coverage';
+import { SCHEMA_VERSION } from '../../../../src/main/brain/index/store/schema';
 import { IndexSchemaError, Store } from '../../../../src/main/brain/index/store';
 import { syncProject } from '../../../../src/main/brain/sync-project';
 import { fakeGit } from '../../../helpers/fake-git';
@@ -488,6 +490,35 @@ describe('a project whose code git could not read', () => {
     store.meta.set('coverage', JSON.stringify(unreadCoverage));
     store.close();
     expect(listProjects()[0]).toMatchObject({ indexed: false, hasIndexFile: true });
+  });
+});
+
+describe('a project with no current index of its code', () => {
+  it('is not listed as read, though a summary of an earlier read is stored', async () => {
+    const { addProject, listProjects, indexPathFor } = await load();
+    const fx = createFixtureProject(base);
+    const { id } = addProject(fx.project);
+    await syncProject({ git: fakeGit(), projectDir: fx.project, dbPath: indexPathFor(id), claudeDir: fx.claudeDir });
+    const store = new Store(indexPathFor(id));
+    // What a full re-read that did not end leaves behind.
+    store.meta.set('repo-schema', '0');
+    store.close();
+    expect(listProjects()[0]).toMatchObject({ indexed: false, hasIndexFile: true });
+    expect(listProjects()[0].summary).not.toBeNull();
+  });
+
+  it('says why when the index is of another version, also when read from disk again', async () => {
+    const { addProject, listProjects, indexPathFor } = await load();
+    const folder = join(base, 'older');
+    mkdirSync(folder);
+    const { id } = addProject(folder);
+    mkdirSync(join(indexPathFor(id), '..'), { recursive: true });
+    const old = new DatabaseSync(indexPathFor(id));
+    old.exec('CREATE TABLE t (x); PRAGMA user_version = 2');
+    old.close();
+    for (let i = 0; i < 2; i++)
+      expect(listProjects()[0]).toMatchObject({ indexed: false, hasIndexFile: true, indexProblem: OTHER_VERSION });
+    expect(SCHEMA_VERSION).toBe(3);
   });
 });
 

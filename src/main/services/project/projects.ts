@@ -2,8 +2,8 @@ import { app, dialog, type BrowserWindow } from 'electron';
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import type { ProjectEntry, ProjectInfo } from '../../../shared/types';
-import { storedCoverageSummary } from '../../brain/index/coverage';
-import { Store } from '../../brain/index/store';
+import { OTHER_VERSION, storedCoverageSummary } from '../../brain/index/coverage';
+import { IndexSchemaError, Store } from '../../brain/index/store';
 import { projectId, rulesFor } from '../../brain/index/paths';
 import { projectEntry } from '../../../shared/settings-schema';
 import { isIndexing } from './indexer';
@@ -28,21 +28,15 @@ export function getProject(id: string): ProjectEntry | undefined {
     .projects.find((p) => p.id === id);
 }
 
-/**
- * The project if it is on the list and its folder has been read (it has a current index): the same test the build uses for "Prepare the project
- * first." Null for an unknown project, one with no index file, and one whose reading did not finish.
- */
-export function readProject(id: string): ProjectEntry | null {
-  const project = getProject(id);
-  if (!project || !ID.test(id)) return null;
-  const db = indexPathFor(id);
+/** What an index file holds: a current index of the code, a layout this version does not open, or neither. */
+function indexIn(db: string): 'current' | 'other-version' | null {
   if (!existsSync(db)) return null;
   let store: Store | undefined;
   try {
     store = new Store(db);
-    return store.fileTable.hasCurrentFileIndex() ? project : null;
-  } catch {
-    return null;
+    return store.fileTable.hasCurrentFileIndex() ? 'current' : null;
+  } catch (err) {
+    return err instanceof IndexSchemaError ? 'other-version' : null;
   } finally {
     try {
       store?.close();
@@ -50,6 +44,16 @@ export function readProject(id: string): ProjectEntry | null {
       // Nothing useful to do with a failed close.
     }
   }
+}
+
+/**
+ * The project if it is on the list and its folder has been read (it has a current index): the same test the build uses for "Prepare the project
+ * first." Null for an unknown project, one with no index file, and one whose reading did not finish.
+ */
+export function readProject(id: string): ProjectEntry | null {
+  const project = getProject(id);
+  if (!project || !ID.test(id)) return null;
+  return indexIn(indexPathFor(id)) === 'current' ? project : null;
 }
 
 const isFolder = (path: string): boolean => {
@@ -65,10 +69,12 @@ export function listProjects(): ProjectInfo[] {
   return s.projects.map((p) => {
     const db = indexPathFor(p.id);
     const summary = storedCoverageSummary(db);
+    const index = indexIn(db);
     return {
       ...p,
-      // A read that could not list the code stores a summary too, and may have left no index of the code.
-      indexed: summary !== null && (summary.codeProblem === undefined || readProject(p.id) !== null),
+      // A summary alone is not enough: a read that could not list the code, or a full re-read that did not end, leaves one.
+      indexed: summary !== null && index === 'current',
+      ...(index === 'other-version' ? { indexProblem: OTHER_VERSION } : {}),
       hasIndexFile: existsSync(db),
       summary,
       active: p.id === s.activeProjectId,

@@ -10,7 +10,7 @@ import type * as ProjectIpc from '../../../src/main/ipc/project';
 import { INVOKE_ARGS, IPC } from '../../../src/shared/ipc-contract';
 import { NOT_FROM_THIS_WINDOW } from '../../../src/main/ipc/handle';
 import { CURSOR_NOTICE_KEY, storedCoverageSummary } from '../../../src/main/brain/index/coverage';
-import { Store } from '../../../src/main/brain/index/store';
+import { REPO_SCHEMA, Store } from '../../../src/main/brain/index/store';
 import type { Coverage } from '../../../src/main/brain/types';
 
 const h = vi.hoisted(() => ({
@@ -97,6 +97,8 @@ describe('project:list handler and pending notice delivery', () => {
     const store = new Store(dbPath);
     try {
       store.meta.set('coverage', JSON.stringify(pendingCoverage(folder, 2)));
+      // The mark of a finished file index, without which a project is not listed as read.
+      store.meta.set('repo-schema', String(REPO_SCHEMA));
       store.meta.set(CURSOR_NOTICE_KEY, 'pending');
     } finally {
       store.close();

@@ -1,5 +1,5 @@
 import type { CoverageSummary, SyncProgress } from '../../shared/types';
-import { coverageSummary } from './index/coverage';
+import { coverageSummary, OTHER_VERSION } from './index/coverage';
 import type { GitRunner } from './index/git';
 import { IndexSchemaError } from './index/store';
 import { errorCode } from './model/errors';
@@ -23,8 +23,6 @@ export type IndexJobMessage =
 
 const THROTTLE_MS = 100;
 
-const OTHER_VERSION =
-  'This project’s index was made by another version of Howdunnit. Remove the project with Remove project in its menu, then add its folder again with Connect new project.';
 const DISK_FULL = 'What was read could not be saved, because the disk is full. Free some space, then try again.';
 /** SQLite's result code for a full disk; the extended codes keep it in their low byte. */
 const SQLITE_FULL = 13;

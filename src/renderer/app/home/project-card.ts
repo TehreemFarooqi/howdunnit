@@ -365,6 +365,17 @@ function cardViewBase(
       menu: NO_MENU,
     };
   }
+  // Nothing in an index of another version can be used or read again: the sentence says what helps.
+  if (p.indexProblem) {
+    return {
+      ...base,
+      status: 'unavailable',
+      statusText: 'Not available',
+      reason: p.indexProblem,
+      start: 'none',
+      menu: NO_MENU,
+    };
+  }
   if (n === null && statusFailed) {
     return {
       ...base,

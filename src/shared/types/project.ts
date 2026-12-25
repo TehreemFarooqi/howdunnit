@@ -70,6 +70,8 @@ export interface ProjectInfo {
   indexed: boolean;
   /** The index file exists, finished or not (a cancelled or corrupt one can still be deleted). */
   hasIndexFile: boolean;
+  /** Set when the index is of a kind this version does not open: the sentence that says so and what to do. */
+  indexProblem?: string;
   summary: CoverageSummary | null;
   active: boolean;
   folderExists: boolean;
