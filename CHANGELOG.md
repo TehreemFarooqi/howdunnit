@@ -21,6 +21,7 @@ Howdunnit now reads exact facts out of your code before any question is asked, a
 
 ### Fixed
 
+- **A locked settings file no longer costs the project list.** When another program held `settings.json` as the app started, the next save wrote over it with defaults. Nothing is saved until the file can be read.
 - **A question at the end of a long turn is heard.** When someone talked for a while and asked at the end, the step that writes the question out in full got only the first 400 characters of what they said, so the question could be missing. It now gets the end of the turn, the same part the check for a question reads.
 - **A clear question is not skipped as easily.** When the check had already found that a turn asks something, the same step was still told that it could reply that nothing was asked, and then no automatic answer came. It may now do that only for social talk.
 - **History left unread is read again.** When the app closed while a preparation was reading the project's history, or a preparation stopped at its limit of history for one build, the card said Ready and the rest of the history was never read. The card now says **Ready, history left** with how many pieces are left, and **Continue preparing** or **Catch up on changes** reads them.

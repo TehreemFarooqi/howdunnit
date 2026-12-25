@@ -8,10 +8,18 @@ import { storedModel } from '../../../shared/models';
 import { isAbsoluteProjectPath, type PathRuleName } from '../../../shared/path-rules';
 import { availableProviderIds, buildDefaultProvider, isProviderId } from '../../../shared/providers';
 import { sanitizeStoredSettings } from '../../../shared/settings-schema';
+import { UserFacingError } from '../../ipc/user-facing-error';
 import { rulesFor } from '../../brain/index/path-rules';
 
 /** The schema allows at most this many stored projects. Usable entries are kept ahead of the other system's. */
 const MAX_STORED_PROJECTS = 50;
+
+/** A file that is there and that another program may be holding for a moment. */
+const HELD_CODES: ReadonlySet<string> = new Set(['EBUSY', 'EPERM', 'EACCES']);
+/** How often, and how far apart, a held file is read at start: about a second in all. */
+const START_READS = 10;
+const START_WAIT_MS = 100;
+const SETTINGS_HELD = 'The saved settings file could not be read. Close other programs using it and try again.';
 
 /** Entries the given rules refuse. They stay in the file and out of the list this system shows. */
 function projectsFromAnotherSystem(projects: DeepPartial<Settings>['projects'], rules: PathRuleName): ProjectEntry[] {
@@ -64,28 +72,44 @@ class SettingsStore {
   private foreign: ProjectEntry[] = [];
   /** The file is damaged: what it holds is kept under another name before the first save writes over it. */
   private damaged = false;
+  /** The file is there and could not be read: the cache is the defaults, and nothing is saved over the file. */
+  private held = false;
 
-  constructor(rules: PathRuleName = rulesFor(process.platform).name) {
+  constructor(private readonly rules: PathRuleName = rulesFor(process.platform).name) {
+    this.cache = this.read();
+    for (let reads = 1; this.held && reads < START_READS; reads++) {
+      // Nothing can start without the settings, so the wait holds the thread.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, START_WAIT_MS);
+      this.cache = this.read();
+    }
+  }
+
+  /** The settings the file holds, over the defaults. */
+  private read(): Settings {
     let stored: DeepPartial<Settings> = {};
+    const wasHeld = this.held;
+    this.held = false;
     try {
-      if (existsSync(this.path)) {
-        const sanitized = sanitizeStoredSettings(JSON.parse(readFileSync(this.path, 'utf8')));
-        this.foreign = projectsFromAnotherSystem(sanitized.projects, rules);
-        stored = keepProjectsForPlatform(sanitized, rules);
-        if (this.foreign.length > 0) {
-          console.warn(
-            `[settings] kept ${this.foreign.length} projects from another system in settings.json, not shown here`,
-          );
-        }
+      const sanitized = sanitizeStoredSettings(JSON.parse(readFileSync(this.path, 'utf8')));
+      this.foreign = projectsFromAnotherSystem(sanitized.projects, this.rules);
+      stored = keepProjectsForPlatform(sanitized, this.rules);
+      if (this.foreign.length > 0) {
+        console.warn(
+          `[settings] kept ${this.foreign.length} projects from another system in settings.json, not shown here`,
+        );
       }
     } catch (err) {
-      // Only what was read and is no settings file: a file that could not be opened has nothing to copy.
-      this.damaged = err instanceof SyntaxError;
-      console.error('[settings] corrupt settings.json, using defaults:', err);
+      const code = (err as NodeJS.ErrnoException).code ?? '';
+      if (code !== 'ENOENT') {
+        this.held = HELD_CODES.has(code);
+        // Only what was read and is no settings file: a file that could not be opened has nothing to copy.
+        this.damaged = err instanceof SyntaxError;
+        if (!wasHeld) console.error('[settings] settings.json could not be read, using defaults:', err);
+      }
     }
     // Merging the sanitized file over the defaults fills the keys the file lacks;
     // unknown or invalid keys were dropped by the sanitizer.
-    this.cache = withStoredModel(withoutUnavailableProvider(deepMerge(DEFAULT_SETTINGS, stored)));
+    return withStoredModel(withoutUnavailableProvider(deepMerge(DEFAULT_SETTINGS, stored)));
   }
 
   subscribe(fn: (s: Settings) => void): void {
@@ -93,6 +117,8 @@ class SettingsStore {
   }
 
   get(): Settings {
+    // Read again as soon as it can be, so that what is shown and built on is what the file holds.
+    if (this.held) this.cache = this.read();
     return this.cache;
   }
 
@@ -102,7 +128,9 @@ class SettingsStore {
   }
 
   set(patch: DeepPartial<Settings>): Settings {
-    const next = withStoredModel(withoutUnavailableProvider(deepMerge(this.cache, patch)));
+    const current = this.get();
+    if (this.held) throw new UserFacingError(SETTINGS_HELD);
+    const next = withStoredModel(withoutUnavailableProvider(deepMerge(current, patch)));
     const room = Math.max(0, MAX_STORED_PROJECTS - next.projects.length);
     const saved = { ...next, projects: [...next.projects, ...this.foreign.slice(0, room)] };
     mkdirSync(dirname(this.path), { recursive: true });

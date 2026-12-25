@@ -2,16 +2,24 @@ import { tempDir } from '../../../helpers/temp';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { rmSync as RmSync } from 'fs';
+import type { readFileSync as ReadFileSync, rmSync as RmSync } from 'fs';
 import { keepProjectsForPlatform, openSettings } from '../../../../src/main/services/config/settings';
 
-const h = vi.hoisted(() => ({ dir: '', rmFails: false }));
+const h = vi.hoisted(() => ({ dir: '', rmFails: false, held: 0 }));
 vi.mock('electron', () => ({ app: { getPath: () => h.dir } }));
 // A locked temp file (antivirus, an indexer) makes the cleanup itself throw.
 vi.mock('fs', async (importOriginal) => {
-  const real = await importOriginal<{ rmSync: typeof RmSync }>();
+  const real = await importOriginal<{ readFileSync: typeof ReadFileSync; rmSync: typeof RmSync }>();
   return {
     ...real,
+    // Another program holds settings.json for this many reads.
+    readFileSync: (...args: Parameters<typeof real.readFileSync>) => {
+      if (h.held > 0 && String(args[0]).endsWith('settings.json')) {
+        h.held--;
+        throw Object.assign(new Error('EBUSY: the file is locked'), { code: 'EBUSY' });
+      }
+      return real.readFileSync(...args);
+    },
     rmSync: (...args: Parameters<typeof real.rmSync>) => {
       if (h.rmFails) throw Object.assign(new Error('EBUSY: temp file is locked'), { code: 'EBUSY' });
       return real.rmSync(...args);
@@ -22,6 +30,7 @@ vi.mock('fs', async (importOriginal) => {
 beforeEach(() => {
   h.dir = tempDir('howdunnit-settings-');
   h.rmFails = false;
+  h.held = 0;
   vi.resetModules();
 });
 
@@ -276,6 +285,44 @@ describe('settings store', () => {
     const again = (await import('../../../../src/main/services/config/settings')).settings().get();
     expect(again.projects).toEqual([{ id: 'abc123', name: 'example', path }]);
     expect(again.activeProjectId).toBe('abc123');
+  });
+
+  describe('a file another program holds at start', () => {
+    const projects = [{ id: 'abc123', name: 'example', path: process.platform === 'win32' ? 'C:\\w' : '/w' }];
+    const saved = JSON.stringify({ projects, setupDone: true });
+    const onDisk = () => readFileSync(join(h.dir, 'settings.json'), 'utf8');
+    const start = async (held: number) => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      writeFileSync(join(h.dir, 'settings.json'), saved);
+      h.held = held;
+      const store = (await import('../../../../src/main/services/config/settings')).settings();
+      return store;
+    };
+
+    it('is read when it is let go within a moment', async () => {
+      expect((await start(3)).get().projects).toEqual(projects);
+    });
+
+    it('is read again before the first save, which goes on from what it holds', async () => {
+      const store = await start(Infinity);
+      h.held = 0;
+      store.set({ overlay: { fontSize: 18 } });
+      expect(JSON.parse(onDisk())).toMatchObject({ projects, setupDone: true, overlay: { fontSize: 18 } });
+    });
+
+    it('is not saved over while it is still held, and the person is told', async () => {
+      const store = await start(Infinity);
+      let thrown: unknown;
+      try {
+        store.set({ overlay: { fontSize: 18 } });
+      } catch (err) {
+        thrown = err;
+      }
+      h.held = 0;
+      expect((thrown as Error).name).toBe('UserFacingError');
+      expect(onDisk()).toBe(saved);
+      expect(store.get().projects).toEqual(projects);
+    });
   });
 
   it('starts with no projects', async () => {
