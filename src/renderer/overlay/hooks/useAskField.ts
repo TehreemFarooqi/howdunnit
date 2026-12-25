@@ -26,11 +26,7 @@ export function useAskField(o: {
 
   const fieldRef = useRef<AskField | null>(null);
   if (fieldRef.current === null) {
-    fieldRef.current = createAskField(
-      askFieldApi,
-      setTyping,
-      () => live.current.listening,
-    );
+    fieldRef.current = createAskField(askFieldApi, setTyping, () => live.current.listening);
   }
   const field = fieldRef.current;
   // The field takes the cursor once it is drawn: an effect runs after that, a timer can run before it.
