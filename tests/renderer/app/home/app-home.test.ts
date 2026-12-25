@@ -738,6 +738,16 @@ describe('the project card', () => {
     expect(card(project(), status())).not.toContain('notes-stale-note');
   });
 
+  it('leaves out the line about old pages where the card does not offer the catch-up it names', () => {
+    // The line is main's and names Catch up on changes. A stopped card offers Continue preparing and says why it stopped.
+    const stopped = card(
+      project(),
+      status({ staleNote: 'STALE-LINE', last: { reason: 'error', message: 'It stopped.', written: 0, spentUsd: 0 } }),
+    );
+    expect(stopped).toContain('Continue preparing');
+    expect(stopped).not.toContain('STALE-LINE');
+  });
+
   it('has a menu button that reports closed by default, and a list only when open', () => {
     const closed = card(project(), status());
     expect(closed).toMatch(/aria-expanded="false"/);

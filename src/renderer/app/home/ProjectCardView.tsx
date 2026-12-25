@@ -233,7 +233,8 @@ export function ProjectCardView({ project: p, notes, view, ui, on, refs }: Proje
           {view.blocked}
         </p>
       )}
-      {notes?.staleNote && (
+      {/* The line names the catch-up. A stopped card that offers Continue preparing instead says why it stopped, and leaves the line out. */}
+      {notes?.staleNote && !(view.status === 'stopped' && view.fix?.kind === 'continue') && (
         <p className="body-s hd-muted" data-testid="notes-stale-note">
           {notes.staleNote}
         </p>
