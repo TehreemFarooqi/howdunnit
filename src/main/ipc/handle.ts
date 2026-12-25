@@ -125,10 +125,14 @@ export function registeredSchema(channel: string): z.ZodType | undefined {
   return registry.get(channel);
 }
 
+export const VALUE_REFUSED = 'That value was not accepted.';
+
 export function handle<A extends z.ZodType<unknown[]>, R>(
   channel: string,
   argsSchema: A,
   fn: (event: IpcMainInvokeEvent, ...args: z.output<A>) => R | Promise<R>,
+  /** For a channel whose refusal a person can see (a setting or a key being saved): the sentence in place of the channel's name. */
+  refusal = `IPC ${channel}: invalid arguments`,
 ): void {
   if (registry.has(channel) || sendRegistry.has(channel)) throw new Error(`IPC channel registered twice: ${channel}`);
   const audience = audienceOf(channel);
@@ -140,7 +144,7 @@ export function handle<A extends z.ZodType<unknown[]>, R>(
     if (!mayCall(audience, event)) throw new Error(NOT_FROM_THIS_WINDOW);
     const parsed = argsSchema.safeParse(raw);
     // Never put the rejected value in the message: it may be a key being typed.
-    if (!parsed.success) throw new Error(`IPC ${channel}: invalid arguments`);
+    if (!parsed.success) throw new Error(refusal);
     try {
       return await (fn as (e: IpcMainInvokeEvent, ...a: unknown[]) => R | Promise<R>)(event, ...parsed.data);
     } catch (err) {

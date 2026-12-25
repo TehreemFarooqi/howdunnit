@@ -11,6 +11,7 @@ import { modelsRequest, resetModels } from './models-request';
 import { Success } from '../../common/Success';
 import type { SettingsProps } from '../useSettings';
 import { SettingsGroup } from '../settings/controls';
+import { addressProblem } from './address-check';
 import { CommitInput } from './CommitInput';
 import { KeyField } from './KeyField';
 import { modelHint, ProviderNotice, providerNoticeShown, providerSelectHandler } from './provider-change';
@@ -176,7 +177,9 @@ export function LlmSection({
                 {spec.field.label}
               </label>
               <CommitInput
+                key={llmId}
                 id={addressId}
+                check={(v) => addressProblem(spec.settingsKey, v)}
                 className="hd-field"
                 placeholder={spec.field.placeholder}
                 value={endpointOf(settings, llmId) ?? ''}
@@ -237,6 +240,7 @@ export function LlmSection({
               className="hd-field"
               data-testid="llm-model"
               list="model-options"
+              maxLength={128}
               value={settings.llm.model}
               onCommit={(v) => {
                 settingsChanged();

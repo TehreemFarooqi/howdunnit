@@ -291,6 +291,34 @@ test.describe('built app', () => {
     }
   });
 
+  test('an address typed wrong stays in the field with a sentence, and nothing is saved', async () => {
+    const userData = tempDir('howdunnit-e2e-address-');
+    const app = await launchApp(userData);
+    try {
+      const main = await mainPage(app);
+      await main.evaluate(() =>
+        window.howdunnit.settingsSet({ setupDone: true, llm: { provider: 'openai-compatible' } }),
+      );
+      await main.getByTestId('open-settings').click();
+      const address = main.getByRole('textbox', { name: 'Base URL' });
+      await address.fill('localhost:1234/v1');
+      await address.press('Enter');
+      await expect(main.getByRole('alert')).toContainText('http://');
+      await expect(address).toHaveValue('localhost:1234/v1');
+      await expect(address).toHaveAttribute('aria-invalid', 'true');
+      const stored = () => main.evaluate(async () => (await window.howdunnit.settingsGet()).llm.endpoints);
+      expect((await stored()).openaiCompatible.baseURL).toBe('');
+      // Corrected: the sentence goes and the address is saved.
+      await address.fill('http://localhost:1234/v1');
+      await address.press('Enter');
+      await expect(main.getByRole('alert')).toHaveCount(0);
+      await expect.poll(async () => (await stored()).openaiCompatible.baseURL).toBe('http://localhost:1234/v1');
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
   test('a key typed for one provider is not carried to another, and not back again', async () => {
     const userData = tempDir('howdunnit-e2e-keyswitch-');
     const app = await launchApp(userData);
