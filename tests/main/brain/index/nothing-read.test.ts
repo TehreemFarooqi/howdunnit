@@ -26,6 +26,13 @@ describe('a folder with nothing the guide can be written from', () => {
     expect((await read(files)).codeProblem).toBeDefined();
   });
 
+  // The sentence is shown for a folder of documents too, so it cannot say the folder holds nothing readable.
+  it('names documents as not enough', async () => {
+    const said = (await read({ 'README.md': '# A project\n' })).codeProblem;
+    expect(said).toMatch(/code or settings/i);
+    expect(said).toMatch(/documents alone are not enough/i);
+  });
+
   it.each<[string, Record<string, string>]>([
     ['code', { 'a.ts': 'export const a = 1;\n' }],
     ['settings', { 'package.json': '{ "name": "a", "version": "1.0.0" }\n' }],

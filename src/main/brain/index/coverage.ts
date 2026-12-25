@@ -35,7 +35,7 @@ const CODE_UNREAD: Record<RepoProblem, string> = {
   other:
     'The code was not read, because Git could not read this folder. Run git status in the folder to see what Git says, then try again.',
   'nothing-read':
-    'Nothing was found in this folder that Howdunnit can read. Check that it is the right folder and that .gitignore does not leave its files out, then try again.',
+    'No code or settings that Howdunnit can read were found in this folder, and documents alone are not enough. Check that it is the right folder and that .gitignore does not leave its code out, then try again.',
 };
 
 /** Window sentences for a history source that could not be read. Chosen by source id. */
