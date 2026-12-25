@@ -422,6 +422,51 @@ describe('pieces of history that keep failing', () => {
     }
   });
 
+  it.each<[string, Record<string, unknown>]>([
+    ['auth', { status: 401 }],
+    ['no credit', { status: 402 }],
+    ['spend limit', { status: 429, code: 'project_spend_limit_exceeded' }],
+    ['model', { status: 404 }],
+  ])('ends at once, with that reason, when no later piece can fare better: %s', async (category, fields) => {
+    const store = fresh();
+    commits(
+      store,
+      [1, 2, 3].map((n) => ({ n })),
+    );
+    let calls = 0;
+    const r = await mineDecisions(
+      deps(store, async () => {
+        calls++;
+        throw Object.assign(new Error('x'), fields);
+      }),
+    );
+    expect(r.refused).toBe(category);
+    expect(calls).toBe(1);
+    expect(store.decisions.failedEpisodes().size).toBe(0);
+    expect(r.remaining).toBe(3);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['declined', { status: 400, code: 'content_policy_violation' }],
+    ['too large', { status: 413 }],
+    ['request refused', { status: 400 }],
+  ])('counts a failed try of the piece alone, and reads on: %s', async (_category, fields) => {
+    const store = fresh();
+    commits(
+      store,
+      [1, 2].map((n) => ({ n })),
+    );
+    const r = await mineDecisions(
+      deps(store, async (_i, message) => {
+        if (asked(message) === 2) throw Object.assign(new Error('x'), fields);
+        return { text: EMPTY, costUsd: 0.001 };
+      }),
+    );
+    expect(r.refused).toBeUndefined();
+    expect(r.episodes).toBe(2);
+    expect(store.decisions.failedEpisodes().size).toBe(1);
+  });
+
   it('leaves no piece out after repeated failures about the key or the connection, over several builds', async () => {
     const store = fresh();
     commits(

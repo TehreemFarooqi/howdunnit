@@ -18,7 +18,7 @@ import {
 import { REASON_TARGET, STATEMENT_TARGET, TITLE_TARGET } from '../../brain/model/decision';
 import { episodePlan, MAX_EPISODE_FAILED_TRIES, staleCodeEpisodeIds } from '../../brain/understand/episodes';
 import type { Episode } from '../../brain/model/episode';
-import { classifyAgentError, retryAfterMs, type AccountCategory } from '../llm/errors';
+import { classifyAgentError, retryAfterMs, type AgentErrorCategory } from '../llm/errors';
 import { mayWait, realClock, TemporaryTrouble, type Clock } from '../temporary';
 
 // The mining pass: reads pieces of history (commits, discussions, memory notes) and the rationale comments of important files, up to MINING_CONCURRENCY at a time and
@@ -31,6 +31,10 @@ export const DEFAULT_MAX_EPISODES = 150;
 export const MINING_CONCURRENCY = 8;
 /** Failed calls in a row after which the pass gives up. */
 const MAX_FAILURES_IN_ROW = 3;
+/** What no other piece can fare better under, as the account's refusals: the pass ends at once, and the build says why. */
+const ENDS_THE_PASS = new Set<string>(['auth', 'no credit', 'spend limit', 'model']);
+/** What the piece itself may be the cause of: a failed try of it. */
+const PIECE_FAILS = new Set<string>(['declined', 'too large', 'request refused', 'provider error']);
 /** The most one mining call may write: a list of short records. */
 export const MINING_MAX_OUTPUT_TOKENS = 4000;
 
@@ -138,8 +142,8 @@ export interface MiningResult {
   /** Quotes repaired by rule, reasons left empty, and replacements established or not (numbers only). */
   quality: QualityCounts;
   /** Set when the pass gave up because the provider stayed overloaded or rate limiting for TEMPORARY_GIVE_UP_MS without answering a call. */
-  /** Set when the account server refused a call for a reason waiting does not cure (allowance used, account stopped, not signed in): the pass ended at once. */
-  refused?: AccountCategory;
+  /** Set when a call failed for a reason that neither waiting nor another piece cures (the key, money, the model, the account): the pass ended at once. */
+  refused?: AgentErrorCategory;
   gaveUp?: 'rate limit' | 'account:rate_limited' | 'overloaded' | 'network' | 'timeout';
   /** Pieces still unmined after this pass: the next build reads them. Pieces left out because they keep failing are not counted. */
   remaining: number;
@@ -314,9 +318,9 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
       progress();
       return;
     }
-    if (!ok && category !== null && category.startsWith('account:')) {
-      // The account server's refusal that waiting does not cure: no new call starts, calls in flight finish, and the piece is no failure of its own.
-      refused ??= category as AccountCategory;
+    if (!ok && category !== null && (category.startsWith('account:') || ENDS_THE_PASS.has(category))) {
+      // No new call starts, calls in flight finish, and the piece is no failure of its own.
+      refused ??= category as AgentErrorCategory;
       givenUp = true;
       progress();
       return;
@@ -338,9 +342,9 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
       malformed += 1;
       failures += 1;
       // A failed try is kept so the piece does not head the order again at the next build. Only a malformed reply (no category: the
-      // call returned) or a call that failed as a provider error is one. A failure about the key, the connection or the build
-      // (auth, network, timeout, rate limit, aborted, no-tools) says nothing about this piece of history and is never recorded.
-      if (category === null || category === 'provider error') {
+      // call returned), or a call the piece may be the cause of, is one. A failure about the connection or the build (network,
+      // timeout, rate limit, aborted, no-tools) says nothing about this piece of history and is never recorded.
+      if (category === null || PIECE_FAILS.has(category)) {
         try {
           if (store.decisions.recordEpisodeFailure(e.id, e.hash, DECISION_RULES_VERSION) >= MAX_EPISODE_FAILED_TRIES)
             newlyLeftOut.add(e.id);
