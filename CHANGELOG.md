@@ -17,6 +17,7 @@ Howdunnit now reads exact facts out of your code before any question is asked, a
 - **What is left out of a project.** Files with names such as `passwords.yml`, `credentials.json` or `api_keys.txt` are never read. Passwords and keys written into code or settings are redacted in more of the ways they are written, such as the default of a setting, a command-line flag or a container's environment. Redaction can still miss one.
 - **Spoken questions are worked on sooner.** In a meeting the work starts at the question mark in what is being said, not only when the speech service signals that the turn is ending. The answer is still shown only when the turn ends with the same words.
 - **Deepgram does not keep meeting audio for training.** Every meeting audio stream opts out of Deepgram's Model Improvement Program, so Deepgram keeps the audio only as long as it takes to transcribe it.
+- **One refused piece does not stop a preparation.** A batch of files the provider declines, refuses or finds too large is asked again file by file, and a file that still fails is left out. A part of the notes the provider declines to write says so in its place. The card counts both.
 
 ### Fixed
 
@@ -24,12 +25,14 @@ Howdunnit now reads exact facts out of your code before any question is asked, a
 - **A clear question is not skipped as easily.** When the check had already found that a turn asks something, the same step was still told that it could reply that nothing was asked, and then no automatic answer came. It may now do that only for social talk.
 - **History left unread is read again.** When the app closed while a preparation was reading the project's history, or a preparation stopped at its limit of history for one build, the card said Ready and the rest of the history was never read. The card now says **Ready, history left** with how many pieces are left, and **Continue preparing** or **Catch up on changes** reads them.
 - **The app no longer lists cameras.** Listing the microphones listed the cameras as well, although the app never uses one.
+- **The card says why a preparation stopped and what to do.** A spending limit, a model the key may not use, a request that is too large and a declined request each have their own sentence. A reply the provider's safety rules broke off, or one that did not end normally, is no longer stored as if it were whole.
+- **A folder Git cannot read says which problem it is.** Git missing, a folder Git does not trust, settings that point to another computer and other failures each say what to do, and what was read before stays usable. An index made by another version and a full disk say what to do as well.
 
 ### Known limitations
 
 - Text documents such as a README or a runbook are not read, so information found only there can be missed.
 - A repository is read as it is on the disk. History or files that a partial clone lacks are not fetched, so they are not in the index.
-- On Windows, a project whose repository uses a folder on another computer is not indexed, and the app says that git could not read the repository. A project that itself lies on a share is read as before.
+- On Windows, the code of a project whose repository uses a folder on another computer is not read, and the app says so. A project that itself lies on a share is read as before.
 - The packages are built on your computer and are unsigned.
 
 ## [0.4.0] - 2026-12-19 · Linux and macOS

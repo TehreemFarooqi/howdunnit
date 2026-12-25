@@ -85,6 +85,11 @@ On Windows, **Hide the meeting bar from screen shares** asks Windows to leave th
 | The account panel says the account is stopped | The panel offers **Sign out**. The app has no control that changes the account's state. |
 | An answer says the allowance for this month is used up, or that requests are paused | The Howdunnit account refused the request. The allowance starts again next month; for a pause, try again later. |
 | The provider reports no credit | Top up the provider's balance or quota, then choose **Continue preparing**. |
+| The card says the spending limit set with the AI provider is reached | Raise the limit with the provider or wait for it to reset, then choose **Continue preparing**. |
+| The card says files were left out, or that the provider declined to write parts or pages | The project can be asked. A left-out file is asked about again when it changes; its code is used in answers meanwhile. Choose **Catch up on changes** after you change files. |
+| The card says the code was not read because of Git | Do what the card says: install Git, make the folder trusted by Git, or remove settings that point to another computer. Then choose **Prepare project** or **Catch up on changes**. |
+| The card says the index was made by another version | Choose **Remove project** in the card's menu, then add the folder again with **Connect new project**. |
+| The card says the disk is full | Free some space, then try again. |
 | Ollama cannot be reached | Start Ollama and check the endpoint in **Settings → Answers**. |
 | The audio check hears nothing | Play sound on the computer. If the microphone is missing, allow desktop apps to use it in Windows' microphone privacy settings. On a Mac, if you refused the permission macOS asked for, turn it back on in **System Settings → Privacy & Security**, where Microphone is a list of apps. On Linux, PC audio follows the default output in the sound settings. |
 | After an update on a Mac, a prompt asks about "howdunnit Safe Storage" in your keychain | Enter your login keychain password and choose **Always Allow**. Your saved keys stay, and the prompt does not return until the next update. The app opens its window after you answer. A fresh install does not show it. |

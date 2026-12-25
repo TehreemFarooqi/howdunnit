@@ -15,6 +15,10 @@ Each answer goes to the one provider chosen in Settings. If it fails, the answer
 
 An answer cut short by the model's output limit keeps its text, with a notice under it. When the provider declines or filters an answer, Howdunnit says so and keeps none of its text. A connection that drops before the provider finishes is a network error, and the partial text is not kept.
 
+## While a project is prepared
+
+A reply is used as whole only when the provider says it ended normally, and the text of a declined reply is thrown away. A key the provider refuses, no credit or quota, a reached spending limit and a model the key may not use end the preparation at once, and the card says which. A rate limit, an overloaded provider and a dropped connection are waited for, for up to ten minutes without an answer. A request the provider finds too large, or refuses without a reason, is asked again in smaller pieces. The card counts the files left out and the parts or pages the provider declined to write. [How a preparation goes on](architecture.md#how-an-answer-is-made)
+
 ## Default models
 
 | Role | Anthropic | OpenAI | Gemini |

@@ -20,6 +20,8 @@ Howdunnit reads the code and the settings in the folder, the local Git commit me
 
 A project is always prepared in full, with no limit on what the build spends. It runs until it is done or you press **Stop**. The app shows no dollar amount: the sheet says who bills you and gives a typical time, and your provider's bill is the real figure. [Provider costs](providers.md#costs)
 
+When the provider declines or refuses a request, or finds it too large, the same redacted material may be sent to it again in smaller requests.
+
 Howdunnit checks the provider, the model that writes the notes and the endpoint when you press **Prepare project**, and again after reading the folder. If any of them changed in between, nothing is sent; press **Prepare project** again to see the new destination.
 
 Once recorded, the agreement belongs to the project, not to one provider. If you later change the provider, model or endpoint in Settings, the new one is used for builds, catch-ups and answers without asking again. **Settings → Answers** says so in one line when you change the provider or its address, or start replacing its key. Check that you are allowed to send the project's data to the new destination.
