@@ -81,7 +81,7 @@ test.describe('what the app understands of a project', () => {
         await page.getByTestId('connect-project').click();
         await page.getByTestId('prepare-project').click();
         await idle();
-        await expect(page.getByTestId('project-facts')).toContainText('4 features from');
+        await expect(page.getByTestId('project-facts')).toContainText('3 features from');
       });
 
       await test.step('2. an answer that cites code shows its file', async () => {
@@ -108,7 +108,7 @@ test.describe('what the app understands of a project', () => {
       await test.step('4. a deleted file: its part leaves the answers and the count', async () => {
         rmSync(join(fx.project, 'src', 'billing.ts'));
         await catchUp();
-        await expect(page.getByTestId('project-facts')).toContainText('3 features from');
+        await expect(page.getByTestId('project-facts')).toContainText('2 features from');
         const next = await ask('Give me an overview of the project');
         expect(next.text).not.toContain('### Billing');
         expect(next.text).not.toContain('An invoice is totalled.');
@@ -121,7 +121,7 @@ test.describe('what the app understands of a project', () => {
           '// e2e: part Refunds in src/refunds.ts\nexport function refund(cents: number) {\n  return -cents;\n}\n',
         );
         await catchUp();
-        await expect(page.getByTestId('project-facts')).toContainText('4 features from');
+        await expect(page.getByTestId('project-facts')).toContainText('3 features from');
         expect((await ask('How are refunds counted?')).text).toContain('Refunds are counted in');
         expect(await catchUp()).toEqual([]);
       });

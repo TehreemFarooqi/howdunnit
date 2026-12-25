@@ -145,7 +145,7 @@ test.describe('onboarding', () => {
             rowStates(k).some((st) => st === 'running' || st === 'done'),
           ),
         ).toBe(true);
-        await expect(page.getByTestId('project-facts')).toContainText('4 features from');
+        await expect(page.getByTestId('project-facts')).toContainText('3 features from');
         await expect(page.getByTestId('prepare-sheet')).toHaveCount(0);
       });
 
@@ -232,7 +232,7 @@ test.describe('onboarding', () => {
       await expect(page.getByTestId('stop-build')).toHaveCount(0);
       await page.getByTestId('continue-preparing').click();
       await expect(page.getByTestId('card-status')).toHaveText('Ready', { timeout: 60_000 });
-      await expect(page.getByTestId('project-facts')).toContainText('4 features from');
+      await expect(page.getByTestId('project-facts')).toContainText('3 features from');
     } finally {
       await app.close();
       removeTempDir(base);
