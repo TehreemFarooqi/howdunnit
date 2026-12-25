@@ -109,6 +109,41 @@ describe('a whole preparation', () => {
     expect(lacking(store)).toBe(0);
   });
 
+  it.each(['opening', 'parts', 'files', 'refresh'])(
+    'stops after three tries of a call whose reply breaks off after it began: %s',
+    async (kind) => {
+      const sent = new Map<string, number>();
+      const store = made();
+      // Only a guide that is there has paragraphs to write again.
+      if (kind === 'refresh') {
+        await prepare(store);
+        outOfDate(store, 'queue');
+        giveCode(store, 'src/queue.ts', 1);
+      }
+      const { out } = await prepare(store, {
+        reply: (c) => {
+          if (c.kind !== kind) return undefined;
+          sent.set(c.message, (sent.get(c.message) ?? 0) + 1);
+          c.opts.onReply?.();
+          throw Object.assign(new Error('terminated'), { code: 'UND_ERR_SOCKET' });
+        },
+      });
+      expect(out).toMatchObject({ reason: 'error', message: expect.stringContaining('could not be reached') });
+      expect(Math.max(...sent.values())).toBe(3);
+    },
+  );
+
+  it('goes on waiting for a provider whose reply never began', async () => {
+    let tries = 0;
+    const { out } = await prepare(made(), {
+      reply: (c) => {
+        if (c.kind !== 'parts' || ++tries > 8) return undefined;
+        throw Object.assign(new Error('refused'), { code: 'ECONNREFUSED' });
+      },
+    });
+    expect(out.reason).toBe('finished');
+  });
+
   it('goes through the files from the start, beside the opening', async () => {
     const store = made();
     const files = gate();

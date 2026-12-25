@@ -83,6 +83,8 @@ export interface BuildContext {
   errorCategory?: string;
   /** How long the provider asked to wait, in milliseconds, when the failure that set `errorCategory` was temporary and said so. */
   errorRetryAfterMs?: number;
+  /** True when the reply of the call that failed had begun. */
+  errorReplyBegan?: boolean;
   /** Time, waiting and jitter for the wait after a provider's temporary trouble. */
   clock: Clock;
   /** The random key of each topic page written in this build, for the account server's page count. */
@@ -121,6 +123,8 @@ export interface PageOutcome {
   category?: string;
   /** What the provider asked to wait, when the failure was temporary and said so. */
   retryAfterMs?: number;
+  /** True when the reply of the call that failed had begun. */
+  replyBegan?: boolean;
 }
 
 export interface BuildResult {

@@ -38,7 +38,7 @@ import type { NoteNode } from '../../../brain/model/note';
 import type { Topic } from '../../../brain/model/topic';
 import { classifyAgentError } from '../../llm/errors';
 import { getLlmProvider } from '../../llm/registry';
-import { endOfRun, failRun, runStage, SYSTEM_FINAL_KEY } from './context';
+import { endOfRun, failRun, replyBegan, runStage, SYSTEM_FINAL_KEY } from './context';
 import type { PageCall } from './stage-guide';
 import { forgetImportant, newImportantFiles, seeImportant } from './stage-map';
 import { breathe } from './stage-files';
@@ -1207,7 +1207,7 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
             let retryAfter: number | undefined;
             failRun(ctx, err, '[guide] refresh', (c, after) => ([category, retryAfter] = [c, after]));
             if (category === 'request refused') return onePageEach((unit) => o.refused.add(unit.noteId ?? ''));
-            return { result: 'error', category, retryAfterMs: retryAfter };
+            return { result: 'error', category, retryAfterMs: retryAfter, replyBegan: replyBegan(err) };
           }
         }
         if (r.stop) return { result: r.stop };

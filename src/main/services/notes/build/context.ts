@@ -148,6 +148,7 @@ export async function runStage(
   };
 
   ctx.stages.push(stage);
+  let began = false;
   const t0 = Date.now();
   try {
     const done = await ctx.run({
@@ -165,7 +166,10 @@ export async function runStage(
       ...(o.stream ? { stream: true } : {}),
       ...(o.cache !== undefined ? { cache: o.cache } : {}),
       ...(o.headers ? { headers: o.headers } : {}),
-      ...(o.onReply ? { onReply: o.onReply } : {}),
+      onReply: () => {
+        began = true;
+        o.onReply?.();
+      },
       signal: ctx.signal,
       onStep,
     });
@@ -179,11 +183,18 @@ export async function runStage(
   } catch (err) {
     const s = ctx.checkStop();
     if (s) return { stop: s };
+    if (began && typeof err === 'object' && err !== null) brokenOff.add(err);
     throw err;
   } finally {
     stage.ms = Date.now() - t0;
   }
 }
+
+/** The errors of calls whose reply had begun. */
+const brokenOff = new WeakSet<object>();
+
+/** Whether the reply of the call that threw `err` had begun. */
+export const replyBegan = (err: unknown): boolean => typeof err === 'object' && err !== null && brokenOff.has(err);
 
 /**
  * A single-run stage (the map, a page written alone, the system page) that ends with a rate limit, an overload or a dropped connection is tried again after
@@ -195,8 +206,9 @@ export async function retryTemporary<T extends string>(ctx: BuildContext, run: (
   for (;;) {
     ctx.errorCategory = undefined;
     ctx.errorRetryAfterMs = undefined;
+    ctx.errorReplyBegan = undefined;
     const r = await run();
-    if (r !== 'error' || !mayWait(ctx.errorCategory, 'run', tries)) return r;
+    if (r !== 'error' || !mayWait(ctx.errorCategory, 'run', tries, ctx.errorReplyBegan)) return r;
     const wait = trouble.failed(ctx.errorRetryAfterMs);
     if (wait === null) return r;
     await ctx.clock.sleep(wait.waitMs, ctx.signal);
@@ -230,6 +242,7 @@ export function failRun(
   else {
     ctx.errorCategory = category;
     ctx.errorRetryAfterMs = retryAfterMs(err);
+    ctx.errorReplyBegan = replyBegan(err);
   }
   console.error(`${label} failed: ${category}`);
   return 'error';

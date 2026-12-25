@@ -38,7 +38,10 @@ export const MIN_WAIT_MS = 1_000;
 /** The longest a provider's own retry-after is believed. */
 const RETRY_AFTER_CAP_MS = 5 * 60_000;
 
-/** A call that timed out is tried again this many times, per piece of work, and then ends as a timeout: a slow call may be a large one, and each try is billed. */
+/**
+ * A call that timed out, or whose reply broke off after it began, is tried again this many times, per piece of work, and
+ * then ends with that reason: such a call may be a large one, and each try is billed.
+ */
 export const MAX_TIMEOUT_RETRIES = 2;
 
 /** The error categories that mean "try again later": the work is fine, the provider is busy or limiting, or the connection dropped. */
@@ -55,13 +58,20 @@ export function isTemporary(
 }
 
 /**
- * Whether a call that failed with `category` is waited for and tried again: always for a temporary category, and for a timeout only
- * until `key` (the piece of work) has had MAX_TIMEOUT_RETRIES retries. `tries` counts the timeouts per key.
+ * Whether a call that failed with `category` is waited for and tried again: always for a temporary category, and for a timeout
+ * or a connection that dropped once the reply had begun (`began`) only until `key` (the piece of work) has had
+ * MAX_TIMEOUT_RETRIES retries. `tries` counts those per key.
  */
-export function mayWait(category: string | null | undefined, key: string, tries: Map<string, number>): boolean {
+export function mayWait(
+  category: string | null | undefined,
+  key: string,
+  tries: Map<string, number>,
+  began = false,
+): boolean {
   if (category === undefined || category === null) return false;
-  if (isTemporary(category)) return true;
-  if (category !== 'timeout') return false;
+  const counted = category === 'timeout' || (category === 'network' && began);
+  if (isTemporary(category) && !counted) return true;
+  if (!counted) return false;
   const n = (tries.get(key) ?? 0) + 1;
   tries.set(key, n);
   return n <= MAX_TIMEOUT_RETRIES;

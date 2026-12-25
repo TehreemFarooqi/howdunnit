@@ -66,7 +66,7 @@ export async function runPool<J extends PoolJob>(
     if (r === 'written' || r === 'failed') {
       trouble.progress();
       o.ended(job, r);
-    } else if (!stop && r === 'error' && mayWait(outcome.category, job.id, tries)) {
+    } else if (!stop && r === 'error' && mayWait(outcome.category, job.id, tries, outcome.replyBegan)) {
       const wait = trouble.failed(outcome.retryAfterMs);
       if (wait === null) haltWith(r, outcome.category);
       else {

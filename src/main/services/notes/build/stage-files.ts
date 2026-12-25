@@ -16,7 +16,7 @@ import {
 import { SENTENCES_INSTRUCTIONS } from '../../../brain/understand/sentences/prompt';
 import { isReadable, readReply, type Place } from '../../../brain/understand/sentences/read-reply';
 import { extractModelFor } from '../../../../shared/models';
-import { endOfRun, failRun, runStage } from './context';
+import { endOfRun, failRun, replyBegan, runStage } from './context';
 import { runPool, type PoolJob } from './pool';
 import type { BuildContext, PageOutcome, StopReason } from './types';
 
@@ -182,7 +182,7 @@ async function readBatch(ctx: BuildContext, model: string, job: FileJob, seen: S
     failRun(ctx, err, '[notes] reading files', (category, retryAfterMs) => {
       failed = { category, retryAfterMs };
     });
-    if (!OF_THE_BATCH.has(failed.category)) return { result: 'error', ...failed };
+    if (!OF_THE_BATCH.has(failed.category)) return { result: 'error', ...failed, replyBegan: replyBegan(err) };
     job.fault = failed.category;
     return { result: 'failed' };
   }

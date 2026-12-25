@@ -41,7 +41,7 @@ import type { Fact } from '../../../brain/model/fact';
 import type { GuidePart } from '../../../brain/model/guide';
 import type { Topic } from '../../../brain/model/topic';
 import { accountReasonInChain, classifyAgentError } from '../../llm/errors';
-import { endOfRun, failRun, retryTemporary, runStage, SYSTEM_FINAL_KEY } from './context';
+import { endOfRun, failRun, replyBegan, retryTemporary, runStage, SYSTEM_FINAL_KEY } from './context';
 import { PAGE_HEADER, hasLivePage } from './page-key';
 import { runPool, type PoolJob } from './pool';
 import { allFacts, breathe } from './stage-files';
@@ -635,7 +635,7 @@ function job(
             refused();
             return { result: 'failed' };
           }
-          return { result: 'error', category, retryAfterMs: retryAfter };
+          return { result: 'error', category, retryAfterMs: retryAfter, replyBegan: replyBegan(err) };
         }
       }
       if (r.stop) return { result: r.stop };
