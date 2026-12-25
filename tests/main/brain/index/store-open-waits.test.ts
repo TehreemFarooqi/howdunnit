@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { describe, expect, it } from 'vitest';
+import { describe, it } from 'vitest';
 import { Store } from '../../../../src/main/brain/index/store';
 import { tempDir } from '../../../helpers/temp';
 
