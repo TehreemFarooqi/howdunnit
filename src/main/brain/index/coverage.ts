@@ -189,6 +189,7 @@ export function coverageSummary(c: Coverage): CoverageSummary {
     ...(c.cursorNotice ? { notices: [cursorNoticeLine(c.cursorNotice, process.platform)] } : {}),
     problems,
     ...(codeProblem ? { codeProblem } : {}),
+    ...(reason === 'nothing-read' ? { nothingRead: true as const } : {}),
     tookMs: c.tookMs,
   };
 }

@@ -23,7 +23,7 @@ describe('a folder with nothing the guide can be written from', () => {
     ['only what is never read', { 'node_modules/x/index.js': 'module.exports = 1;\n' }],
     ['only documents, which the guide is not given', { 'README.md': '# A project\n\nIt does things.\n' }],
   ])('is said to hold nothing to read: %s', async (_name, files) => {
-    expect((await read(files)).codeProblem).toBeDefined();
+    expect(await read(files)).toMatchObject({ codeProblem: expect.any(String), nothingRead: true });
   });
 
   // The sentence is shown for a folder of documents too, so it cannot say the folder holds nothing readable.

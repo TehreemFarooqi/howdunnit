@@ -180,9 +180,13 @@ function withCodeProblem(v: CardView, p: ProjectInfo, n: NotesStatus | null): Ca
   const problem = p.summary?.codeProblem;
   // While a read or a build runs, the summary is of the read before it; a missing folder has its own line.
   if (!problem || n === null || ['reading', 'preparing', 'folder-missing'].includes(v.status)) return v;
-  // Continue preparing does not read the folder again; Catch up does, under the same agreement.
-  const continues = ['stopped', 'not-finished', 'history-left'].includes(v.status) && v.fix?.kind === 'continue';
-  const read = continues ? { ...v, fix: { ...v.fix!, kind: 'catch-up' as const, label: 'Catch up on changes' } } : v;
+  // Continue preparing goes on from the code an earlier read stored. With none there, only reading again (Catch up, under
+  // the same agreement) can help, and the line that names Continue preparing goes.
+  const empty = p.summary?.nothingRead && v.fix?.kind === 'continue';
+  const read =
+    empty && ['stopped', 'not-finished', 'history-left'].includes(v.status)
+      ? { ...v, stoppedLine: null, fix: { ...v.fix!, kind: 'catch-up' as const, label: 'Catch up on changes' } }
+      : v;
   if (v.reason !== null || n.last?.reason === 'not-started') return read;
   return { ...read, reason: problem };
 }

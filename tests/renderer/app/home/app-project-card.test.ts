@@ -1112,13 +1112,22 @@ describe('cardView: code that could not be read, on a prepared project', () => {
   const notes = [note({ id: 'f', kind: 'feature', status: 'fresh' })];
   const stopped = { last: { reason: 'error', message: 'E', spentUsd: 0, written: 0 } };
 
-  it.each<[string, Partial<NotesStatus>]>([
+  const rows: Array<[string, Partial<NotesStatus>]> = [
     ['stopped', stopped],
     ['not finished', { missing: 2 }],
     ['history left', { pendingHistory: 3 }],
-  ])('offers Catch up, which reads the folder again, where it would only continue: %s', (_name, over) => {
-    expect(cardView(p, status({ notes, ...over }), null).fix).toMatchObject({ kind: 'catch-up' });
-    expect(cardView(project(), status({ notes, ...over }), null).fix).toMatchObject({ kind: 'continue' });
+  ];
+
+  it.each(rows)('goes on from the code read before, with the button its line names: %s', (_name, over) => {
+    const v = cardView(p, status({ notes, ...over }), null);
+    expect(v).toMatchObject({ fix: { kind: 'continue', label: 'Continue preparing' }, reason: 'WHY' });
+    expect(v.fix).toEqual(cardView(project(), status({ notes, ...over }), null).fix);
+  });
+
+  it.each(rows)('offers to read again, and names no other button, when there is no code: %s', (_name, over) => {
+    const empty = project({ summary: { ...p.summary!, nothingRead: true } });
+    const v = cardView(empty, status({ notes, ...over }), null);
+    expect(v).toMatchObject({ fix: { kind: 'catch-up' }, reason: 'WHY', stoppedLine: null });
   });
 
   it('leaves the way in to a project with no agreement as it was', () => {

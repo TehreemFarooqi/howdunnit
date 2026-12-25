@@ -58,6 +58,8 @@ export interface CoverageSummary {
   problems: string[];
   /** Why the code was not read at the last read: one of the sentences in `problems`. Absent when it was. */
   codeProblem?: string;
+  /** The problem is that the folder holds nothing to read: no code of an earlier read is there to go on from. */
+  nothingRead?: true;
   tookMs: number;
 }
 
