@@ -9,9 +9,9 @@ export const MAX_TURN_CHARS = 2_000;
 export const MAX_QUERY_CHARS = 600;
 const SHORT_TURN_CHARS = 25;
 
-/** One line, bounded, and well-formed UTF-16 (a cut through a surrogate pair becomes U+FFFD, never a lone surrogate). */
+/** One line, bounded (a long turn keeps its end, where the question stands), and well-formed UTF-16 (a cut through a surrogate pair becomes U+FFFD, never a lone surrogate). */
 function clean(raw: string): string {
-  return raw.replace(/\s+/g, ' ').trim().slice(0, MAX_TURN_CHARS).toWellFormed();
+  return raw.replace(/\s+/g, ' ').trim().slice(-MAX_TURN_CHARS).toWellFormed();
 }
 
 function lastIndexOf<T>(items: readonly T[], match: (x: T) => boolean): number {

@@ -159,10 +159,10 @@ describe('TranscriptTail edge cases', () => {
 
   it('a surrogate pair cut at the stored-turn limit leaves no lone surrogate', () => {
     const tail = new TranscriptTail();
-    tail.apply(t('end', 0, 'x'.repeat(MAX_TURN_CHARS - 1) + '\u{1F600}'), 'others', 0);
+    tail.apply(t('end', 0, '\u{1F600}' + 'x'.repeat(MAX_TURN_CHARS - 1)), 'others', 0);
     const stored = tail.turns()[0].text;
     expect(stored.isWellFormed()).toBe(true);
-    expect(stored.endsWith('�')).toBe(true);
+    expect(stored.startsWith('�')).toBe(true);
   });
 
   it('a surrogate pair cut at the heard-turn budget leaves no lone surrogate', () => {
@@ -248,4 +248,11 @@ describe('TranscriptTail with two speakers', () => {
       'You: Let me check the repo for that.',
     ]);
   });
+});
+
+it('keeps the end of a very long turn, where the question stands', () => {
+  const tail = new TranscriptTail();
+  const text = 'so here is the background. '.repeat(200) + 'Where does the invoice get written?';
+  tail.apply({ kind: 'end', turnIndex: 0, text }, 'others', 0);
+  expect(tail.turns()[0].text.endsWith('Where does the invoice get written?')).toBe(true);
 });

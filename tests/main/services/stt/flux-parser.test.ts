@@ -121,3 +121,9 @@ describe('parseFluxMessage', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 });
+
+it('keeps the end of an over-long transcript', () => {
+  const transcript = 'a'.repeat(MAX_TURN_CHARS) + ' and why is that?';
+  const m = parseFluxMessage(JSON.stringify({ type: 'TurnInfo', event: 'EndOfTurn', turn_index: 0, transcript }));
+  expect(m.kind === 'turn' && m.text.endsWith('and why is that?')).toBe(true);
+});
