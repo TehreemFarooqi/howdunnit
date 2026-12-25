@@ -15,6 +15,8 @@ import {
   type Resting,
 } from '../../../brain/understand/guide/anchors';
 import {
+  declinedIds,
+  GUIDE_DECLINED_KEY,
   GUIDE_DUE_KEY,
   GUIDE_GONE_KEY,
   GUIDE_KEYS_KEY,
@@ -260,6 +262,9 @@ export function noLongerDue(ctx: BuildContext, stored: Due): void {
   const keys = keptKeys(ctx.store);
   for (const id of stored.parts) delete keys[id];
   ctx.store.meta.set(GUIDE_KEYS_KEY, JSON.stringify(keys));
+  // A text that was stored is not the one that stood in for a declined one.
+  const written = new Set([...stored.parts, ...stored.chapters]);
+  ctx.store.meta.set(GUIDE_DECLINED_KEY, JSON.stringify(declinedIds(ctx.store).filter((id) => !written.has(id))));
   const due = readDue(ctx.store);
   ctx.store.meta.set(
     GUIDE_DUE_KEY,
@@ -357,6 +362,15 @@ export async function settle(ctx: BuildContext): Promise<void> {
   for (const page of pagesOf(store, ctx)) {
     if (!outOfDate(page)) continue;
     const { id } = page.node;
+    // A text that stands in for a declined one is not mended paragraph by paragraph: its part is written again, whole.
+    if (declinedIds(store).includes(id) && page.rests.some((r) => isStale(r, hash))) {
+      store.atomically(() => {
+        const now = readDue(store);
+        store.meta.set(GUIDE_DUE_KEY, JSON.stringify({ parts: [...now.parts, id], chapters: now.chapters }));
+        store.meta.set(GUIDE_DECLINED_KEY, JSON.stringify(declinedIds(store).filter((other) => other !== id)));
+      });
+      continue;
+    }
     if (due.parts.includes(id) || (id === 'settings' && due.chapters.length > 0)) continue;
     if (id === 'system' && readGone(store).length > 0) continue;
     if (page.rests.some((r) => isStale(r, hash))) {

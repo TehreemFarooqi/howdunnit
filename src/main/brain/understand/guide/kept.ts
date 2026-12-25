@@ -9,6 +9,12 @@ export const GUIDE_HELD_KEY = 'guide-held';
 export const GUIDE_DUE_KEY = 'guide-due';
 /** A room for code that requests were refused at, halved: kept so that a later run asks within it at once. */
 export const GUIDE_ROOM_KEY = 'guide-room';
+/**
+ * The parts, by id, and the closing chapters, by title, that hold a fixed text because the provider declined to write them.
+ */
+export const GUIDE_DECLINED_KEY = 'guide-declined';
+export const declinedIds = (store: Store): string[] =>
+  JSON.parse(store.meta.get(GUIDE_DECLINED_KEY) ?? '[]') as string[];
 /** The account's page key of each part that is due: a preparation that goes on writes the same page, not another one. */
 export const GUIDE_KEYS_KEY = 'guide-keys';
 /**

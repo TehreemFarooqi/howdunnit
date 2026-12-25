@@ -3,6 +3,8 @@ import { FUNCTIONALITY_NOTE_KIND, attachDecisions, coverage } from '../../../bra
 import { decisionLinks, whyOfTopic, withWhy } from '../../../brain/understand/page-why';
 import { clearStaleReasons } from '../../../brain/understand/refresh';
 import {
+  declinedIds,
+  GUIDE_DECLINED_KEY,
   GUIDE_DUE_KEY,
   GUIDE_GONE_KEY,
   GUIDE_HELD_KEY,
@@ -103,6 +105,21 @@ const TITLE_CHARS = 120;
 const REPEATS = 3;
 /** The most of a topic's summary taken from the names its part goes by in the code. */
 const TOPIC_SUMMARY_CHARS = 300;
+/** How often the opening is asked for when the provider declines it. */
+const OPENING_ASKS = 2;
+
+// What stands where the provider declined to write. It is shown to readers and given to answers.
+const declinedPart = (part: GuidePart): string => {
+  const files = part.files.map((f) => `\`${f}\``).join(', ');
+  const where = files ? ` Its code is in ${files}.` : '';
+  return `## ${part.title}\n\nThe AI provider declined to write this part under its safety rules.${where}`;
+};
+const declinedChapters = (titles: readonly string[]): string =>
+  titles.map((t) => `## ${t}\n\nThe AI provider declined to write this section under its safety rules.`).join('\n\n');
+
+/** Puts these on record as holding the text of a declined one; called in the transaction that stores that text. */
+const recordDeclined = (ctx: BuildContext, ids: readonly string[]): void =>
+  ctx.store.meta.set(GUIDE_DECLINED_KEY, JSON.stringify([...new Set([...declinedIds(ctx.store), ...ids])]));
 
 /** The index's own spelling of a path, asked in any case. */
 function heldIn(ctx: BuildContext): (path: string) => string | undefined {
@@ -322,6 +339,7 @@ function storeOpening(
     const keptKeyed = opening.parts.filter((p) => keys[p.id] && keptName(p));
     store.meta.set(GUIDE_KEYS_KEY, JSON.stringify(Object.fromEntries(keptKeyed.map((p) => [p.id, keys[p.id]]))));
     store.meta.delete(GUIDE_GONE_KEY);
+    store.meta.delete(GUIDE_DECLINED_KEY);
     writeDue(ctx, { parts: [...ids], chapters: [...CHAPTERS] });
     store.meta.delete(SYSTEM_FINAL_KEY);
     store.meta.set('map-seen', JSON.stringify(digest.important));
@@ -339,6 +357,8 @@ async function storeParts(
   facts: readonly Fact[],
   given: ReadonlySet<string>,
   stored?: (noteId: string) => void,
+  /** The reply is not the provider's: it is the text that stands in for a declined one. */
+  declined = false,
 ): Promise<StopReason | null> {
   const byTitle = new Map(parts.map((p) => [p.title, p] as const));
   const found: Array<{ part: GuidePart; body: string }> = [];
@@ -397,6 +417,11 @@ async function storeParts(
       clearStaleReasons(store, part.id);
     }
     noLongerDue(ctx, { parts: read.map((r) => r.part.id), chapters: [] });
+    if (declined)
+      recordDeclined(
+        ctx,
+        read.map((r) => r.part.id),
+      );
     store.meta.set(SYSTEM_FINAL_KEY, '0');
   });
   if (first) stored?.('system');
@@ -439,6 +464,7 @@ async function storeChapters(
   asked: readonly string[],
   given: ReadonlySet<string>,
   stored?: (noteId: string) => void,
+  declined = false,
 ): Promise<StopReason | null> {
   // Only what was missing is taken: a chapter that is there stays word for word.
   const read = sectionsIn(reply, CHAPTERS, cutShort).filter((r) => asked.includes(r.title));
@@ -470,6 +496,11 @@ async function storeChapters(
     if (waiting) writeHeld(ctx, { ...waiting, chapters: { text, rest } });
     else putSettings(ctx, text, rest);
     noLongerDue(ctx, { parts: [], chapters: read.map((r) => r.title) });
+    if (declined)
+      recordDeclined(
+        ctx,
+        read.map((r) => r.title),
+      );
     return waiting !== undefined;
   });
   if (!held) stored?.('settings');
@@ -484,7 +515,7 @@ function holds(text: string, opening: Opening): boolean {
 
 /**
  * The opening, under the room rules: a request refused as too large, twice with no cause, or twice for its rate, is asked
- * again with half the room. A reply that was cut short is asked for once more.
+ * again with half the room. A reply that was cut short or declined is asked for once more.
  */
 async function writeOpening(
   ctx: BuildContext,
@@ -497,6 +528,7 @@ async function writeOpening(
   let refusals = 0;
   let cuts = 0;
   let again = false;
+  let declines = 0;
   const out = await retryTemporary(ctx, async (): Promise<'written' | 'failed' | StopReason> => {
     for (;;) {
       let r: Awaited<ReturnType<typeof runStage>>;
@@ -518,6 +550,7 @@ async function writeOpening(
           again = false;
           continue;
         }
+        if (classifyAgentError(err, llm.provider).category === 'declined' && ++declines < OPENING_ASKS) continue;
         return failRun(ctx, err, '[guide] opening');
       }
       if (r.stop) return r.stop;
@@ -548,7 +581,8 @@ async function writeOpening(
 
 /**
  * One call of the parts or of the closing chapters, as a job of the pool. A call refused as too large while the room can
- * still be halved ends with nothing and says so, for the next round to ask with less.
+ * still be halved ends with nothing and says so, for the next round to ask with less. A declined call is no failure of
+ * the stage: `declined` deals with what it asked for.
  */
 function job(
   g: Guide,
@@ -557,6 +591,7 @@ function job(
   store: (reply: string, cutShort: boolean) => Promise<StopReason | null>,
   room: Room,
   tooLarge: () => void,
+  declined: () => Promise<StopReason | null>,
   paged?: () => PageCall,
 ): PoolJob {
   const { ctx } = g;
@@ -573,6 +608,8 @@ function job(
           page?.failed(err);
           const end = endOfRun(ctx, err);
           if (end) return { result: end };
+          if (classifyAgentError(err, ctx.llm.provider).category === 'declined')
+            return { result: (await declined()) ?? 'failed' };
           const next = afterRefusal(ctx, err, room, again);
           if (next === 'again') continue;
           if (next === 'less') {
@@ -659,6 +696,8 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
   const due = (): GuidePart[] => missing().filter((p) => wanted.has(p.id));
 
   const concurrency = options.concurrency ?? { now: 3 };
+  /** The parts of a call that was declined, asked for one by one from then on. */
+  const alone = new Set<string>();
   const refreshed = await runRefresh(ctx, {
     wanted,
     newFiles: stale.newFiles,
@@ -691,8 +730,21 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
     const tooLarge = (): void => {
       refused = true;
     };
-    const firstHalf = Math.ceil(list.length / 2);
-    const jobs = [list.slice(0, firstHalf), list.slice(firstHalf)]
+    let split = false;
+    /** A part that was declined when asked for by itself gets the text that says so. */
+    const declinedGroup = (group: readonly GuidePart[]) => async (): Promise<StopReason | null> => {
+      if (group.length === 1) {
+        const given = new Set(group[0].files);
+        return storeParts(ctx, declinedPart(group[0]), false, group, facts, given, g.stored, true);
+      }
+      for (const p of group) alone.add(p.id);
+      split = true;
+      return null;
+    };
+    const together = list.filter((p) => !alone.has(p.id));
+    const firstHalf = Math.ceil(together.length / 2);
+    const single = list.filter((p) => alone.has(p.id)).map((p) => [p]);
+    const jobs = [together.slice(0, firstHalf), together.slice(firstHalf), ...single]
       .filter((group) => group.length)
       .map((group, i) =>
         job(
@@ -705,6 +757,7 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
           (reply, cutShort) => storeParts(ctx, reply, cutShort, group, facts, g.given, g.stored),
           room,
           tooLarge,
+          declinedGroup(group),
           keyed(group),
         ),
       );
@@ -717,6 +770,10 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
           (reply, cutShort) => storeChapters(ctx, reply, cutShort, facts, chaptersMissing(), g.given, g.stored),
           room,
           tooLarge,
+          () => {
+            const titles = chaptersMissing();
+            return storeChapters(ctx, declinedChapters(titles), false, facts, titles, new Set(), g.stored, true);
+          },
         ),
       );
     const pool = await runPool(jobs, {
@@ -728,12 +785,13 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
     if (pool.fatal !== undefined) throw pool.fatal;
     if (pool.stop) return pool.stop;
     if (refused) {
-      // Asked again with less; a refused round is no repeat. At most HALVINGS times.
+      // Asked again with less. At most HALVINGS times.
       halve(room, true);
       read = undefined;
       warm = false;
-      round--;
     }
+    // Neither a round refused for size nor one that was split is a repeat.
+    if (refused || split) round--;
   }
   // A part whose old page is still stored stays out of date; `failed` is for one with no page.
   for (const p of due()) ctx.store.topics.setTopicState(p.id, { status: ctx.tree.node(p.id) ? 'stale' : 'failed' });
