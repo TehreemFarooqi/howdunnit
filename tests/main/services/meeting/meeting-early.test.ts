@@ -74,7 +74,7 @@ describe('the early end of turn', () => {
     const s = await setup();
     s.say(0, 'Thanks a lot', 'eager');
     s.say(1, 'Yes', 'eager');
-    s.say(2, 'Hey Sam, how are you?', 'eager');
+    s.say(2, 'Hey, how are you?', 'eager');
     s.say(3, 'Okay then', 'eager');
     expect(s.calls).toHaveLength(0);
     const off = await setup({ autoAnswer: () => false });

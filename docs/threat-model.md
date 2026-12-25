@@ -244,7 +244,7 @@ Enforced in `src/main/windows/audio-test.ts`, `src/main/windows/audio-test-windo
 
 With automatic answers on, speech goes to the answers provider to decide whether a turn is a question. The provider sees turns that are not questions, and a speaker, or a sound the PC plays, can try to steer the call.
 
-What leaves, unredacted: the project's name, the last few turns of both sides, each cut and fenced as untrusted speech, and the questions already answered in this meeting. It goes to the answers provider's small model for each long-enough turn of the other side that the local rule check does not call small talk, while the destination is the agreed one, and at each press of Answer.
+What leaves, unredacted: the project's name, the last few turns of both sides, each cut and fenced as untrusted speech, and the questions already answered in this meeting. It goes to the answers provider's small model for each long-enough turn of the other side that is not made up of the exact small-talk phrases the local rule check holds, while the destination is the agreed one, and at each press of Answer.
 
 A call may start before the turn has ended, at a question mark in the words so far or at the speech service's early end-of-turn signal, so some cover pauses, and a long turn may be sent more than once as it grows; an answer started then is held in main and shown only if the turn ends with the same words. The question the call writes goes into the answer request fenced and labelled as untrusted, model-written text (`src/shared/evidence.ts`).
 

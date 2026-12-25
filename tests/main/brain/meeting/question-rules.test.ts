@@ -23,18 +23,23 @@ const asks = [
 const smallTalk = [
   'Thanks a lot',
   'Okay, cool',
+  'Can you hear me?',
+  "You're muted.",
+  'Yes',
+];
+
+/** Looks social, and is not one of the exact small-talk phrases: the question check decides, since a real ask can look like this. */
+const social = [
   'Hey Sam, how are you?',
   'Hi everyone, how are ya?',
   "Yeah, I'm doing fine. How about you?",
   'Are you in Brazil still?',
   'I think you were there in the last meeting, right?',
-  'Can you hear me?',
   'Can everyone see my screen?',
-  "You're muted.",
   'Cool. Anything else to discuss on that one?',
   'Any other topics that anybody wants to discuss today?',
   'Shall we start?',
-  'Yes',
+  'Are you still in the old exporter code path when the queue is full?',
 ];
 
 const unsure = [
@@ -48,6 +53,7 @@ describe('the question rules', () => {
   it.each(asks)('an ask: %s', (t) => expect(checkQuestion(t)).toBe('ask'));
   it.each(smallTalk)('small talk: %s', (t) => expect(checkQuestion(t)).toBe('smalltalk'));
   it.each(unsure)('neither: %s', (t) => expect(checkQuestion(t)).toBe('unsure'));
+  it.each(social)('social, left to the question check: %s', (t) => expect(checkQuestion(t)).toBe('unsure'));
 
   it('an empty turn is small talk', () => {
     expect(checkQuestion('')).toBe('smalltalk');

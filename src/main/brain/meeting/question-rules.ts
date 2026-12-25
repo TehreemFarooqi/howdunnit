@@ -108,7 +108,8 @@ function allSmallTalk(plainText: string): boolean {
   }
   return reach[w.length];
 }
-// A greeting or a social question inside a turn: asked to be polite, not to be answered with the project's knowledge.
+// A greeting or a social question inside a turn: asked to be polite, so its clause is no ask. A pattern cannot tell it from a real question
+// worded the same way, so it never drops a turn: the question call decides.
 const SOCIAL = [
   /\bhow(?:'s| is| are| were)\s+(?:you|ya|y'all|u|everyone|everybody|things|it going|your (?:day|week|weekend|morning))\b/i,
   /\bhow you (?:doing|been)\b/i,
@@ -225,9 +226,6 @@ export function ruleScore(turn: string): number {
   return m;
 }
 
-/** A turn that is all greeting or social question, short enough that nothing else is in it. */
-const SOCIAL_TURN_WORDS = 20;
-
 export function checkQuestion(text: string): RuleVerdict {
   const turn = judgedPart(text);
   const words = wordsOf(turn).length;
@@ -236,7 +234,5 @@ export function checkQuestion(text: string): RuleVerdict {
   if (ruleScore(turn) >= ASK_THRESHOLD && words >= 3) return 'ask';
   // a very short question ("Why not?") is still an ask
   if (words === 2 && /\?\s*$/.test(turn.trim()) && WH.test(lead(plain(turn)))) return 'ask';
-  if (words <= SOCIAL_TURN_WORDS && clausesOf(turn).some((c) => SOCIAL.some((p) => p.test(lead(plain(c.text))))))
-    return 'smalltalk';
   return 'unsure';
 }
