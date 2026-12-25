@@ -886,6 +886,31 @@ describe('a batch the provider will not take', () => {
     expect(single).toBeLessThan(24);
   });
 
+  /** Three files that every run fails on, after a first run in which the model\u2019s replies could be used. */
+  const changedAlone = async (bad: () => Promise<RunAgentResult>, used: NotesLlm = llm) => {
+    const p = await project(small(8));
+    const names = ['f01.py', 'f03.py', 'f06.py'];
+    const run = async (o: RunAgentOptions) => (filesIn(o).some((f) => names.includes(f)) ? bad() : answer(o));
+    await read(p.dbPath, { run });
+    for (const name of names) p.write(name, 'w = 1\n');
+    await p.sync();
+    return read(p.dbPath, { run, llm: used });
+  };
+
+  it.each([BAD[1], BAD[3]])(
+    'leaves out three changed files that are %s, when the model gave a usable reply before',
+    async (_name, bad) => {
+      expect(await changedAlone(bad)).toMatchObject({ stop: null, unread: 0, leftOut: 3 });
+    },
+  );
+
+  it.each<[string, () => Promise<RunAgentResult>, NotesLlm]>([
+    ['refused with no reason', BAD[2][1], llm],
+    ['unreadable by another model', BAD[3][1], { ...llm, provider: 'ollama', model: 'm', baseURL: 'http://127.0.0.1:1' }],
+  ])('leaves none of them out when %s', async (_name, bad, used) => {
+    expect(await changedAlone(bad, used)).toMatchObject({ stop: 'error', unread: 3, leftOut: 0 });
+  });
+
   it('leaves out every declined file, though nothing else was answered', async () => {
     const p = await project(small(6));
     const out = await read(p.dbPath, {

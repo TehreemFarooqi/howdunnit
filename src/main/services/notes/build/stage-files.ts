@@ -22,7 +22,8 @@ import type { BuildContext, PageOutcome, StopReason } from './types';
 
 // Going through every file: a small model writes, for each place that decides something, one sentence and the questions that
 // end there. A batch that cannot be had is asked again file by file, and a file that fails alone is left out and put on
-// record, unless no reply of the run could be used: the fault is then not the file's. A file is done when every part of it was read or left out; what is not done is asked again by the next
+// record, unless the fault may not be the file's: it was refused with no reason and no reply of the run could be used, or it
+// was too large or unreadable and the model has never given a usable reply for this project. A file is done when every part of it was read or left out; what is not done is asked again by the next
 // preparation or catch-up, and only files whose content changed since they were done are sent at all.
 
 const FACT_SLICE = 5_000;
@@ -50,6 +51,10 @@ const OUTPUT_TOKENS = 48_000;
 const ASKS = 2;
 /** The failures of a call that can be about what it held, not about the key, the model or the plan. */
 const OF_THE_BATCH: ReadonlySet<string> = new Set(['declined', 'too large', 'request refused']);
+/** The failures of a file alone that a usable reply of an earlier run shows to be the file's own. */
+const OF_THE_FILE: ReadonlySet<string> = new Set(['unreadable', 'too large']);
+/** The index keeps which model last gave a usable reply about the files of this project. */
+const USABLE_KEY = 'files-model-usable';
 /**
  * Different files that failed alone, with no reply of the run that could be used: the fault is then taken to be in every
  * request or in the model. A file the provider declined is not counted: it said that this is about the content.
@@ -67,6 +72,10 @@ interface FileJob extends PoolJob {
 interface Seen {
   /** Some reply was kept, so requests go through and the model's replies can be used. */
   usable: boolean;
+  /** The model, as the index keeps it once it has given a usable reply. */
+  model: string;
+  /** It gave one in an earlier run or in this one. */
+  proven: boolean;
   /** The files that failed alone for a fault that may not be theirs. */
   failed: Set<string>;
 }
@@ -155,7 +164,8 @@ async function readBatch(ctx: BuildContext, model: string, job: FileJob, seen: S
       const text = run.text ?? '';
       const reply = readReply(text, job.batch);
       if (!run.cutShort && isReadable(reply)) {
-        seen.usable = true;
+        seen.usable = seen.proven = true;
+        ctx.store.meta.set(USABLE_KEY, seen.model);
         job.places = await redacted(ctx, reply.places);
         return { result: ctx.checkStop() ?? 'written' };
       }
@@ -387,7 +397,13 @@ export async function readFiles(
     // What is passed over has been gone through, with nothing to say about it.
     keep(passed);
     const model = extractModelFor(llm.provider, llm.model) ?? llm.model;
-    const seen: Seen = { usable: false, failed: new Set() };
+    const used = `${llm.provider} ${model}`;
+    const seen: Seen = {
+      usable: false,
+      model: used,
+      proven: store.meta.get(USABLE_KEY) === used,
+      failed: new Set(),
+    };
     const concurrency = { now: FILE_CALLS };
     /** The files of the batches that could not be had, one to a batch. */
     const alone: Batch[] = [];
@@ -409,7 +425,7 @@ export async function readFiles(
         ended: (job, result) => {
           if (result === 'written') settle(job, false);
           else if (job.batch.files.length > 1) alone.push(...splitBatch(job.batch));
-          else if (job.fault === 'declined') settle(job, true);
+          else if (job.fault === 'declined' || (seen.proven && OF_THE_FILE.has(job.fault!))) settle(job, true);
           else {
             seen.failed.add(job.batch.files[0]);
             held.push(job);
