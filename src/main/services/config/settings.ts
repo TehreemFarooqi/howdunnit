@@ -1,6 +1,6 @@
 import { app } from 'electron';
 import { join, dirname } from 'path';
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, rmSync } from 'fs';
+import { readFileSync, writeFileSync, renameSync, copyFileSync, existsSync, mkdirSync, rmSync } from 'fs';
 import type { DeepPartial, ProjectEntry, Settings } from '../../../shared/types';
 import { DEFAULT_SETTINGS } from '../../../shared/constants';
 import { deepMerge } from '../../../shared/merge';
@@ -62,6 +62,8 @@ class SettingsStore {
   private listeners: ((s: Settings) => void)[] = [];
   /** Project entries this system does not show. They are written back so a save does not delete them. */
   private foreign: ProjectEntry[] = [];
+  /** The file is damaged: what it holds is kept under another name before the first save writes over it. */
+  private damaged = false;
 
   constructor(rules: PathRuleName = rulesFor(process.platform).name) {
     let stored: DeepPartial<Settings> = {};
@@ -77,6 +79,8 @@ class SettingsStore {
         }
       }
     } catch (err) {
+      // Only what was read and is no settings file: a file that could not be opened has nothing to copy.
+      this.damaged = err instanceof SyntaxError;
       console.error('[settings] corrupt settings.json, using defaults:', err);
     }
     // Merging the sanitized file over the defaults fills the keys the file lacks;
@@ -102,6 +106,11 @@ class SettingsStore {
     const room = Math.max(0, MAX_STORED_PROJECTS - next.projects.length);
     const saved = { ...next, projects: [...next.projects, ...this.foreign.slice(0, room)] };
     mkdirSync(dirname(this.path), { recursive: true });
+    // Before the save, so that a file that cannot be kept is not written over either.
+    if (this.damaged && existsSync(this.path)) {
+      copyFileSync(this.path, join(dirname(this.path), `settings.damaged-${Date.now()}.json`));
+      this.damaged = false;
+    }
     const tmp = this.path + '.tmp';
     try {
       writeFileSync(tmp, JSON.stringify(saved, null, 2));

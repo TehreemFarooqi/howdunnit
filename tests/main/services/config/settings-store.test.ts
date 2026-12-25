@@ -1,5 +1,5 @@
 import { tempDir } from '../../../helpers/temp';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { rmSync as RmSync } from 'fs';
@@ -179,6 +179,16 @@ describe('settings store', () => {
     for (const gone of ['dictation', 'activeProfile', 'dataDir']) expect(onDisk, gone).not.toHaveProperty(gone);
     expect(Object.keys(onDisk.stt)).toEqual(['provider']);
     expect(Object.keys(onDisk.transcript)).toEqual(['windowChars']);
+  });
+
+  it('keeps a damaged file beside the new one before anything is saved over it', async () => {
+    writeFileSync(join(h.dir, 'settings.json'), '{"projects": [cut off');
+    const { settings } = await import('../../../../src/main/services/config/settings');
+    settings().set({ setupDone: true });
+    settings().set({ setupDone: false });
+    const kept = readdirSync(h.dir).filter((f) => f !== 'settings.json');
+    expect(kept).toHaveLength(1);
+    expect(readFileSync(join(h.dir, kept[0]), 'utf8')).toBe('{"projects": [cut off');
   });
 
   it('starts from defaults on a corrupt file and writes only known keys on save', async () => {
