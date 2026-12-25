@@ -1,4 +1,4 @@
-// The Anthropic and OpenAI clients sleep through a rate limit's `retry-after` before they try again. A person is waiting for these calls,
+// The Anthropic and OpenAI clients sleep through a refusal's `retry-after` before they try again. A person is waiting for these calls,
 // and the answer's own time limit would end the sleep as "took too long". So a long wait is not slept: the refusal comes out at once.
 
 /** The longest wait a live call sits out. */
@@ -14,11 +14,14 @@ function askedWaitMs(headers: Headers): number {
   return (Number.isNaN(seconds) ? Date.parse(after) - Date.now() : seconds * 1000) || 0;
 }
 
-/** `send`, with a rate limit that asks for a long wait marked as not to be retried (the header both SDKs obey). */
+/** A rate limit, and a server that is busy: both may name a wait. */
+const WAITING = new Set([429, 503, 529]);
+
+/** `send`, with a refusal that asks for a long wait marked as not to be retried (the header both SDKs obey). */
 export function failOnLongWait(send: typeof fetch): typeof fetch {
   return async (input, init) => {
     const res = await send(input, init);
-    if (res.status !== 429 || askedWaitMs(res.headers) <= LONGEST_WAIT_MS) return res;
+    if (!WAITING.has(res.status) || askedWaitMs(res.headers) <= LONGEST_WAIT_MS) return res;
     const headers = new Headers(res.headers);
     headers.set('x-should-retry', 'false');
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
