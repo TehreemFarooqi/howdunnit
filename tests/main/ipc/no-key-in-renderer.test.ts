@@ -308,10 +308,35 @@ describe('no stored key is reachable through any IPC channel or preload method',
     }
   });
 
-  it('the main-side error for a failed verify names no key (stubbed network error contained it)', async () => {
-    const result = (await h.api!.providerVerify('llm', 'anthropic')) as { ok: boolean; message?: string };
-    expect(result.ok).toBe(false);
-    expect(result.message).toContain('[redacted]');
+  /** Fails on any eight characters in a row of the key, so a cut or partly masked echo is caught as well as the whole key. */
+  const holdsNoPartOf = (text: string, key: string): void => {
+    const parts = Array.from({ length: key.length - 7 }, (_, at) => key.slice(at, at + 8));
+    expect(parts.filter((part) => text.includes(part))).toEqual([]);
+  };
+
+  it('a failed verify shows no part of the key (the stubbed network error contains it)', async () => {
+    for (const [kind, id] of SAMPLE_ARGS.providerVerify! as [string, string][]) {
+      const result = (await h.api!.providerVerify(kind, id)) as { ok: boolean; message?: string };
+      expect(result.ok, id).toBe(false);
+      expect(result.message, id).toBeTruthy();
+      holdsNoPartOf(JSON.stringify(result), KEY);
+    }
+  });
+
+  it("a provider's own error text that holds the key is redacted before it reaches the page", async () => {
+    const { getLlmProvider } = await import('../../../src/main/services/llm/registry');
+    const { getSttProvider } = await import('../../../src/main/services/stt/registry');
+    const echo = { ok: false, message: `upstream says: ${KEY} is not allowed` };
+    vi.spyOn(getLlmProvider('anthropic'), 'verify').mockResolvedValueOnce(echo);
+    vi.spyOn(getSttProvider('deepgram'), 'verify').mockResolvedValueOnce(echo);
+    for (const [kind, id] of [
+      ['llm', 'anthropic'],
+      ['stt', 'deepgram'],
+    ]) {
+      const result = (await h.api!.providerVerify(kind, id)) as { message?: string };
+      expect(result.message, id).toContain('[redacted]');
+      holdsNoPartOf(JSON.stringify(result), KEY);
+    }
   });
 
   it('exposes the bridge as window.howdunnit', () => {
