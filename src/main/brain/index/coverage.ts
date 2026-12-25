@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   MISSING_ON_DISK,
   REINCLUDE_HINT,
@@ -9,6 +10,7 @@ import {
 import type { CoverageSummary } from '../../../shared/types';
 import type { Coverage, ExclusionReason, RepoProblem } from '../types';
 import { computerWord } from '../../../shared/platform';
+import { selfAndAncestors } from './paths';
 import { Store } from './store';
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
@@ -27,7 +29,7 @@ const CODE_UNREAD: Record<RepoProblem, string> = {
   'no-git':
     'The code was not read, because Git is not installed or cannot be found. Install Git, restart Howdunnit, then try again.',
   'not-trusted':
-    'The code was not read: Git does not trust this folder, because it belongs to another user. Make yourself its owner, or run git config --global --add safe.directory with the folder’s path in a terminal, then try again.',
+    'The code was not read: Git does not trust this folder, because it belongs to another user. Make yourself its owner, or add {folder} to Git’s safe.directory setting (git config --global --add safe.directory), then try again.',
   remote:
     'The code was not read, because the folder’s Git settings point to a folder on another computer. Change those settings, or use a copy of the project that is all on this computer, then try again.',
   other:
@@ -139,13 +141,21 @@ export function formatCoverage(c: Coverage): string {
   return lines.join('\n');
 }
 
+/** The sentence for code that could not be read, with the folder Git wants to be told to trust: the repository's top. */
+function codeUnreadLine(reason: RepoProblem, projectDir: string): string {
+  const line = CODE_UNREAD[reason];
+  if (reason !== 'not-trusted') return line;
+  const top = selfAndAncestors(projectDir).find((dir) => existsSync(join(dir, '.git')));
+  return line.replace('{folder}', () => top ?? projectDir);
+}
+
 const day = (iso: string | undefined): string | undefined => iso?.slice(0, 10);
 
 /** The numbers and dates of a sync result, with no paths, for a window to show. */
 export function coverageSummary(c: Coverage): CoverageSummary {
   // Fixed wording only: the upstream text (git stderr, folder paths) stays in the local CLI output.
   const missing = c.repo.problem ? 0 : (c.repo.skipped[MISSING_ON_DISK] ?? 0);
-  const codeProblem = c.repo.problem ? CODE_UNREAD[c.repo.problemReason ?? 'other'] : undefined;
+  const codeProblem = c.repo.problem ? codeUnreadLine(c.repo.problemReason ?? 'other', c.projectDir) : undefined;
   const problems = [
     codeProblem,
     missing > 0 && missingFilesSentence(missing),

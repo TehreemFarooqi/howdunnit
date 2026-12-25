@@ -1,12 +1,14 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { storedCoverageSummary } from '../../../../src/main/brain/index/coverage';
 import type { GitRunner } from '../../../../src/main/brain/index/git';
 import { listRepoFiles } from '../../../../src/main/brain/index/repo';
 import { Store } from '../../../../src/main/brain/index/store';
 import { syncProject } from '../../../../src/main/brain/sync-project';
 import { fakeGit, filesUnder } from '../../../helpers/fake-git';
+import { REAL_GIT_LIMIT } from '../../../helpers/real-git-limit';
 import { tempDir } from '../../../helpers/temp';
 
 /** A folder that is a git repository, as far as anything but git can tell. */
@@ -96,5 +98,31 @@ describe('a folder git cannot read', () => {
     const store = new Store(dbPath);
     expect(store.fileTable.hasCurrentFileIndex()).toBe(true);
     store.close();
+  });
+});
+
+describe('a folder another user owns', { timeout: REAL_GIT_LIMIT }, () => {
+  it('names the folder to mark as trusted, the top of the repository, and doing so is enough', async () => {
+    const top = tempDir('git-owner-');
+    const project = join(top, 'packages', 'a');
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, 'b.ts'), 'export const b = 1;\n');
+    const config = join(tempDir('git-owner-config-'), 'config');
+    writeFileSync(config, '');
+    vi.stubEnv('GIT_CONFIG_GLOBAL', config);
+    execFileSync('git', ['-C', top, 'init', '-q']);
+    vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1');
+    const dbPath = join(tempDir('git-owner-db-'), 'index.db');
+    const read = async () => {
+      await syncProject({ projectDir: project, dbPath, claudeDir: top + '-c', cursorDir: top + '-u' });
+      return storedCoverageSummary(dbPath)!;
+    };
+
+    expect((await read()).codeProblem).toContain(` ${top} `);
+    execFileSync('git', ['config', '--global', '--add', 'safe.directory', top]);
+    const after = await read();
+    expect(after.codeProblem).toBeUndefined();
+    expect(after.codeFiles).toBe(1);
+    vi.unstubAllEnvs();
   });
 });
