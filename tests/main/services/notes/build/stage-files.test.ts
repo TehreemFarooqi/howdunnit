@@ -906,7 +906,11 @@ describe('a batch the provider will not take', () => {
 
   it.each<[string, () => Promise<RunAgentResult>, NotesLlm]>([
     ['refused with no reason', BAD[2][1], llm],
-    ['unreadable by another model', BAD[3][1], { ...llm, provider: 'ollama', model: 'm', baseURL: 'http://127.0.0.1:1' }],
+    [
+      'unreadable by another model',
+      BAD[3][1],
+      { ...llm, provider: 'ollama', model: 'm', baseURL: 'http://127.0.0.1:1' },
+    ],
   ])('leaves none of them out when %s', async (_name, bad, used) => {
     expect(await changedAlone(bad, used)).toMatchObject({ stop: 'error', unread: 3, leftOut: 0 });
   });
