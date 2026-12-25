@@ -100,7 +100,7 @@ export async function runPool<J extends PoolJob>(
     }
     if (running.size === 0) break;
     // The reply that warms the cache is waited for only beside the runs: one that never comes holds nothing back.
-    await Promise.race(cold ? [...running, warmed] : running);
+    await Promise.race(cold && warmed ? [...running, warmed] : running);
   }
   return { stop, fatal };
 }
