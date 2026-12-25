@@ -1,3 +1,4 @@
+import { declinedIds } from '../understand/guide/kept';
 import { parseCommitHead } from '../index/commit-branch';
 import { isTestFile } from '../index/pieces/product';
 import type { Store } from '../index/store';
@@ -431,8 +432,12 @@ function chaptersOf(note: { id: string; title: string; text: string }): Array<{ 
 
 /** The guide cut into passages, in its order. */
 function* cutsOfGuide(store: Store) {
+  // A closing chapter the provider declined to write holds no fact: nothing of it is given to answers.
+  const declined = new Set(declinedIds(store));
   for (const note of guideNotes(store))
-    for (const { chapter, body } of chaptersOf(note))
+    for (const { chapter, body } of chaptersOf(note).filter(
+      (c) => note.id !== SETTINGS_NOTE || !declined.has(c.chapter),
+    ))
       for (const cut of cutChapter(chapter, body)) yield { noteId: note.id, chapter, head: cut.head, text: cut.text };
 }
 

@@ -91,7 +91,9 @@ function classify(opts: RunAgentOptions): GuideCall {
   const asked = /Now write these parts of the guide: (.+)\. The other parts/.exec(message)?.[1];
   if (asked) return { ...call, kind: 'parts', titles: [...asked.matchAll(/"([^"]+)"/g)].map((m) => m[1]) };
   if (message.includes('<<<RECORD')) return { ...call, kind: 'mining' };
-  return { ...call, kind: 'chapters' };
+  // The closing chapter a call names when it asks for one alone.
+  const only = /write only the chapter "## ([^"]+)"/.exec(message)?.[1];
+  return { ...call, kind: 'chapters', titles: only ? [only] : [] };
 }
 
 export function guideAgent(script: GuideScript = {}) {

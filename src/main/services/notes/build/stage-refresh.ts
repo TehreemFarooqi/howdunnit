@@ -16,6 +16,8 @@ import {
 } from '../../../brain/understand/guide/anchors';
 import {
   declinedIds,
+  GUIDE_UNREWRITTEN_KEY,
+  unrewritten,
   GUIDE_DECLINED_KEY,
   GUIDE_DUE_KEY,
   GUIDE_GONE_KEY,
@@ -213,7 +215,8 @@ export function mostlyStale(ctx: BuildContext): boolean {
   for (const page of pagesOf(store, ctx)) {
     if (isGone(store, page, held)) continue;
     all += page.blocks.length;
-    if (outOfDate(page)) stale += staleOf(page, hash, due).length;
+    // A page the provider will not write again is no reason to write the whole guide anew.
+    if (outOfDate(page) && !refusedAsItIs(store, page.node.id, hash)) stale += staleOf(page, hash, due).length;
   }
   return stale * 5 > all * 2;
 }
@@ -265,6 +268,10 @@ export function noLongerDue(ctx: BuildContext, stored: Due): void {
   // A text that was stored is not the one that stood in for a declined one.
   const written = new Set([...stored.parts, ...stored.chapters]);
   ctx.store.meta.set(GUIDE_DECLINED_KEY, JSON.stringify(declinedIds(ctx.store).filter((id) => !written.has(id))));
+  // Nor is a page that was written one the provider will not write again.
+  if (stored.chapters.length) written.add('settings');
+  const left = Object.entries(unrewritten(ctx.store)).filter(([id]) => !written.has(id));
+  ctx.store.meta.set(GUIDE_UNREWRITTEN_KEY, JSON.stringify(Object.fromEntries(left)));
   const due = readDue(ctx.store);
   ctx.store.meta.set(
     GUIDE_DUE_KEY,
@@ -273,6 +280,37 @@ export function noLongerDue(ctx: BuildContext, stored: Due): void {
       chapters: due.chapters.filter((c) => !stored.chapters.includes(c)),
     }),
   );
+}
+
+/** Whether the provider declined to write this page again, and nothing it rests on has changed since. */
+function refusedAsItIs(store: Store, id: string, hash: (rel: string, was: string) => string): boolean {
+  return unrewritten(store)[id]?.every(([rel, was]) => hash(rel, was) === was) ?? false;
+}
+
+/** How many pages are out of date because the provider declined to write them again. */
+export const declinedOutOfDate = (ctx: BuildContext): number =>
+  Object.keys(unrewritten(ctx.store)).filter((id) => ctx.tree.node(id)?.status === 'stale').length;
+
+/**
+ * Puts what a call about one page, or about the new files, was declined on record. The page keeps its text and stays out
+ * of date; the files count as looked at.
+ */
+function recordRefusal(ctx: BuildContext, unit: Unit, sent: ReadonlySet<string>): void {
+  const { store, tree } = ctx;
+  if (unit.noteId === undefined) {
+    seeImportant(
+      store,
+      unit.newFiles.filter((rel) => sent.has(rel)),
+    );
+    return;
+  }
+  const node = tree.node(unit.noteId);
+  if (!node) return;
+  const hash = guide.hashNow(store);
+  const rests = pageOf(store, node)
+    .rests.flat()
+    .map((r): [string, string] => [r.rel, hash(r.rel, r.hash)]);
+  store.meta.set(GUIDE_UNREWRITTEN_KEY, JSON.stringify({ ...unrewritten(store), [unit.noteId]: rests }));
 }
 
 /** Out of date or current, as its paragraphs say now; the opening also for a part it was not written again about. */
@@ -434,10 +472,11 @@ function unitsOf(ctx: BuildContext, wanted: ReadonlySet<string>, found: readonly
     const { id, title } = page.node;
     const topic = id !== 'system' && id !== 'settings';
     if (topic && !wanted.has(id)) continue;
+    const refused = refusedAsItIs(store, id, hash);
     let asked = outOfDate(page) ? staleOf(page, hash, due) : [];
     // The opening is looked at as a whole when a part left. A new one only adds its entry to the list of parts.
     if (id === 'system' && partLeft) asked = page.blocks.map((_, i) => i);
-    if (asked.length) {
+    if (asked.length && !refused) {
       units.push({
         noteId: id,
         title,
@@ -486,8 +525,8 @@ export function staleParts(ctx: BuildContext): Stale {
   let chapters = false;
   const pages = pagesOf(store, ctx);
   for (const page of pages) {
-    if (!outOfDate(page) || !staleOf(page, hash, due).length) continue;
     const { id, title } = page.node;
+    if (!outOfDate(page) || refusedAsItIs(store, id, hash) || !staleOf(page, hash, due).length) continue;
     if (id === 'settings') chapters = true;
     else if (id !== 'system') parts.push({ id, title, says: [], inCode: [], files: [] });
   }
@@ -914,6 +953,8 @@ async function apply(
   if (stopped) return stopped;
 
   const done: string[] = [];
+  /** Those of `done` that only gained a paragraph: their text is as it was, so what is on record of it stays. */
+  const addedTo = new Set<string>();
   store.atomically(() => {
     /** The files something that is stored now speaks of. */
     const about = new Set<string>();
@@ -1010,6 +1051,7 @@ async function apply(
           status: tree.node(id)!.status === 'stale' ? 'stale' : 'written',
           summary: guide.summaryOfPart(lines.map((l) => l.text).join('\n')),
         });
+      if (!asked) addedTo.add(id);
       if (!asked || asked.paragraphs.every((p) => map.has(p.para))) done.push(id);
     }
     // A new file is done with when something stored speaks of it, when the writer says there is nothing to tell, or when
@@ -1019,7 +1061,7 @@ async function apply(
       read.nothing ? newFiles : newFiles.filter((rel) => about.has(rel) || (answered.get(rel) ?? 0) >= ASKS),
     );
     if (parts.length) attachDecisions(store);
-    noLongerDue(ctx, { parts: done, chapters: [] });
+    noLongerDue(ctx, { parts: done.filter((id) => !addedTo.has(id)), chapters: [] });
     store.meta.set(SYSTEM_FINAL_KEY, '0');
   });
   for (const id of done) stored?.(id);
@@ -1039,30 +1081,35 @@ export interface RefreshOptions {
 }
 
 /**
- * Writes the paragraphs that rest on changed files again, in as few calls as hold them. A declined call is no stop:
- * its paragraphs keep their text, and 'declined' says that some are out of date for that reason.
+ * Writes the paragraphs that rest on changed files again, in as few calls as hold them. A declined call is no stop: what a
+ * call about several pages asked is asked page by page, and a page declined alone goes on record.
  */
-export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<StopReason | 'declined' | null> {
+export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<StopReason | null> {
   const { room } = o;
   let asks = 0;
   let more = false;
   let before = Infinity;
   const answered = new Map<string, number>();
-  /** The notes of the calls that were declined, '' for the new files: they are not asked about again in this run. */
-  const declined = new Set<string>();
-  const outOfDateStill = (): 'declined' | null =>
-    [...declined].some((id) => ctx.tree.node(id)?.status === 'stale') ? 'declined' : null;
+  /** The notes of the calls that were declined, '' for the new files: each is asked about in a call of its own. */
+  const alone = new Set<string>();
+  const isAlone = (u: Unit): boolean => alone.has(u.noteId ?? '');
   for (;;) {
-    const units = unitsOf(ctx, o.wanted, o.newFiles).filter((u) => !declined.has(u.noteId ?? ''));
-    if (!units.length) return outOfDateStill();
+    const units = unitsOf(ctx, o.wanted, o.newFiles);
+    if (!units.length) return null;
     // A run of calls that only went on with what did not fit, and got somewhere, is no asking again.
     const left = units.reduce((n, u) => n + u.paragraphs.reduce((s, p) => s + p.stale, u.newFiles.length), 0);
-    if (!(more && left < before) && ++asks > ASKS) return outOfDateStill();
+    if (!(more && left < before) && ++asks > ASKS) return null;
     before = left;
-    const grouping = await grouped(ctx, units, room.chars, o.facts);
-    const { groups } = grouping;
-    more = grouping.more;
+    const groups: Group[] = [];
+    more = false;
+    for (const set of [units.filter((u) => !isAlone(u)), ...units.filter(isAlone).map((u) => [u])]) {
+      if (!set.length) continue;
+      const grouping = await grouped(ctx, set, room.chars, o.facts);
+      groups.push(...grouping.groups);
+      more ||= grouping.more;
+    }
     let refused = false;
+    let split = false;
     const jobs: PoolJob[] = groups.map((group, i) => ({
       id: `refresh-${i}`,
       async run(): Promise<PageOutcome> {
@@ -1092,7 +1139,11 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
             const end = endOfRun(ctx, err);
             if (end) return { result: end };
             if (classifyAgentError(err, ctx.llm.provider).category === 'declined') {
-              for (const u of group.units) declined.add(u.noteId ?? '');
+              if (group.units.length === 1) recordRefusal(ctx, group.units[0], group.sent);
+              else {
+                for (const u of group.units) alone.add(u.noteId ?? '');
+                split = true;
+              }
               return { result: 'failed' };
             }
             const next = afterRefusal(ctx, err, room, again);
@@ -1130,5 +1181,7 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
       halve(room, true);
       asks--;
     }
+    // Asking page by page what a call asked together is no repeat either.
+    else if (split) asks--;
   }
 }

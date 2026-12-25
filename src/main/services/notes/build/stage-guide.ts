@@ -5,6 +5,7 @@ import { clearStaleReasons } from '../../../brain/understand/refresh';
 import {
   declinedIds,
   GUIDE_DECLINED_KEY,
+  GUIDE_UNREWRITTEN_KEY,
   GUIDE_DUE_KEY,
   GUIDE_GONE_KEY,
   GUIDE_HELD_KEY,
@@ -47,6 +48,7 @@ import { allFacts, breathe } from './stage-files';
 import {
   afterRefusal,
   asksOfOpening,
+  declinedOutOfDate,
   canHalve,
   halve,
   keepRoom,
@@ -92,8 +94,8 @@ export interface GuideOptions {
 export interface GuideMissing {
   parts: string[];
   chapters: string[];
-  /** Set when changed paragraphs stay out of date because the provider declined to write them. */
-  declined?: true;
+  /** How many pages stay out of date because the provider declined to write them again. */
+  outdated?: number;
 }
 
 /** 'failed': no opening could be made of the reply. */
@@ -342,6 +344,7 @@ function storeOpening(
     store.meta.set(GUIDE_KEYS_KEY, JSON.stringify(Object.fromEntries(keptKeyed.map((p) => [p.id, keys[p.id]]))));
     store.meta.delete(GUIDE_GONE_KEY);
     store.meta.delete(GUIDE_DECLINED_KEY);
+    store.meta.delete(GUIDE_UNREWRITTEN_KEY);
     writeDue(ctx, { parts: [...ids], chapters: [...CHAPTERS] });
     store.meta.delete(SYSTEM_FINAL_KEY);
     store.meta.set('map-seen', JSON.stringify(digest.important));
@@ -698,7 +701,7 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
   const due = (): GuidePart[] => missing().filter((p) => wanted.has(p.id));
 
   const concurrency = options.concurrency ?? { now: 3 };
-  /** The parts of a call that was declined, asked for one by one from then on. */
+  /** The parts, by id, and the chapters, by title, of a call that was declined: asked for one by one from then on. */
   const alone = new Set<string>();
   const refreshed = await runRefresh(ctx, {
     wanted,
@@ -711,7 +714,7 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
       options.stored?.(id);
     },
   });
-  if (refreshed && refreshed !== 'declined') return refreshed;
+  if (refreshed) return refreshed;
   // The code is in the provider's cache when the opening was just written with it; loaded anew, one call writes it first.
   let warm = read !== undefined;
   for (let round = 0; round <= REPEATS; round++) {
@@ -763,7 +766,8 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
           keyed(group),
         ),
       );
-    if (chapters)
+    const missingChapters = chaptersMissing();
+    if (missingChapters.some((c) => !alone.has(c)))
       jobs.push(
         job(
           g,
@@ -772,12 +776,26 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
           (reply, cutShort) => storeChapters(ctx, reply, cutShort, facts, chaptersMissing(), g.given, g.stored),
           room,
           tooLarge,
-          () => {
-            const titles = chaptersMissing();
-            return storeChapters(ctx, declinedChapters(titles), false, facts, titles, new Set(), g.stored, true);
+          async () => {
+            for (const c of chaptersMissing()) alone.add(c);
+            split = true;
+            return null;
           },
         ),
       );
+    else
+      for (const [i, c] of missingChapters.entries())
+        jobs.push(
+          job(
+            g,
+            `chapters-${i}`,
+            chaptersMessage(opening, c),
+            (reply, cutShort) => storeChapters(ctx, reply, cutShort, facts, [c], g.given, g.stored),
+            room,
+            tooLarge,
+            () => storeChapters(ctx, declinedChapters([c]), false, facts, [c], new Set(), g.stored, true),
+          ),
+        );
     const pool = await runPool(jobs, {
       ctx,
       concurrency,
@@ -797,9 +815,10 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
   }
   // A part whose old page is still stored stays out of date; `failed` is for one with no page.
   for (const p of due()) ctx.store.topics.setTopicState(p.id, { status: ctx.tree.node(p.id) ? 'stale' : 'failed' });
+  const outdated = declinedOutOfDate(ctx);
   return {
     parts: missing().map((p) => p.id),
     chapters: chaptersMissing(),
-    ...(refreshed === 'declined' ? { declined: true as const } : {}),
+    ...(outdated ? { outdated } : {}),
   };
 }

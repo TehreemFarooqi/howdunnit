@@ -281,6 +281,7 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
         settingsFailed: guide.chapters.length === CHAPTERS.length,
         settingsPartly: guide.chapters.length > 0 && guide.chapters.length < CHAPTERS.length,
         filesUnread: files.unread,
+        outdated: guide.outdated,
       });
     // With no part stored nothing can be asked: a failed build, which the card remembers and offers to continue.
     if (run.failed.size > 0 && run.counts().written === 0) return { ...run.result('error'), message: wrote() };
@@ -313,19 +314,16 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
     }
     // The row of the history ends here, so that the card does not go on saying that it is read.
     run.leave('history');
-    // Everything else is done; without this the card would say only that the notes are out of date.
-    if (guide.declined) {
-      bc.errorCategory = 'declined';
-      return run.ended('error');
-    }
     if (run.reading.busy)
       return run.result(
         'history-busy',
         run.pagesCut > 0 ? `${HISTORY_BUSY} ${planPagesMessage(run.pagesCut)}` : undefined,
       );
     if (run.pagesCut > 0) return run.result('plan-pages', planPagesMessage(run.pagesCut));
-    if (bc.stages.length === 0 && !files.entered && run.reading.decisions === null && run.reading.history === null)
-      return run.result('nothing-to-do');
+    const didNothing =
+      bc.stages.length === 0 && !files.entered && run.reading.decisions === null && run.reading.history === null;
+    // What stays out of date for a declined page is said even by a run that had nothing else to do.
+    if (didNothing && !guide.outdated) return run.result('nothing-to-do');
     return run.result('finished', wrote());
   } finally {
     guideStage.dispose();

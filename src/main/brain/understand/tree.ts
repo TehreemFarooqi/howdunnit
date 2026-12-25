@@ -6,6 +6,7 @@ import {
   GUIDE_HELD_KEY,
   GUIDE_KEYS_KEY,
   GUIDE_ROOM_KEY,
+  GUIDE_UNREWRITTEN_KEY,
 } from './guide/kept';
 import type { CatalogueEntry, NewNote, NoteNode } from '../model/note';
 
@@ -158,6 +159,7 @@ export class NoteTree {
       GUIDE_GONE_KEY,
       GUIDE_ROOM_KEY,
       GUIDE_DECLINED_KEY,
+      GUIDE_UNREWRITTEN_KEY,
     ]);
   }
 

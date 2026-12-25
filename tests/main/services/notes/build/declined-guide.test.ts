@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../../../../../src/main/brain/index/store';
 import { declinedIds } from '../../../../../src/main/brain/understand/guide/kept';
+import { guidePassageTexts } from '../../../../../src/main/brain/lookup/load';
 import { markStaleNotes } from '../../../../../src/main/brain/understand/refresh';
 import { NoteTree } from '../../../../../src/main/brain/understand/tree';
 import { AnswerRefusedError } from '../../../../../src/main/services/llm/provider';
 import { buildNotes, ERROR_TEXT } from '../../../../../src/main/services/notes/build/orchestrator';
 import { CHAPTERS } from '../../../../../src/main/services/notes/build/stage-guide';
 import { indexedProject } from '../../../../helpers/guide';
-import { guideAgent, type GuideCall } from '../../../../helpers/guide-agent';
+import { chaptersText, guideAgent, type GuideCall } from '../../../../helpers/guide-agent';
 import { buildDeps } from '../../../../helpers/staged-agent';
 
 // What a preparation does with what the provider's safety rules will not let it write.
@@ -141,53 +142,170 @@ describe('a part that is declined', () => {
 });
 
 describe('closing chapters that are declined', () => {
-  it('each get a text that says so, and are not asked for again', async () => {
-    const chapters = (c: GuideCall) => c.kind === 'chapters';
-    const r = await prepare(chapters, (s) => ({ text: s.notes.get('settings')!.text, declined: declinedIds(s) }));
+  const chapters = (c: GuideCall) => c.kind === 'chapters';
+  const settings = (s: Store) => ({ text: s.notes.get('settings')!.text, declined: declinedIds(s) });
+
+  it('are asked for one by one, and each gets a text that says so and is not asked for again', async () => {
+    const r = await prepare(chapters, settings);
     expect(r.out.reason).toBe('finished');
-    expect(r.agent.of('chapters')).toHaveLength(1);
+    expect(r.agent.of('chapters').map((c) => c.titles)).toEqual([[], ...CHAPTERS.map((c) => [c])]);
     for (const c of CHAPTERS) expect(r.seen.text).toContain(`## ${c}\n\n`);
     expect(r.seen.text.match(/declined/g)).toHaveLength(CHAPTERS.length);
-    expect(r.seen.declined).toEqual([...CHAPTERS]);
+    expect([...r.seen.declined].sort()).toEqual([...CHAPTERS].sort());
     expect((await prepare(chapters)).agent.of('chapters')).toEqual([]);
+  });
+
+  it('are written when only the call for all of them was declined', async () => {
+    const r = await prepare((c) => chapters(c) && c.titles.length === 0, settings);
+    expect(r.seen.text).not.toMatch(/declined/);
+    expect(r.seen.declined).toEqual([]);
+  });
+
+  it('get that text only where declined alone, and it is not given to answers', async () => {
+    const [refused] = CHAPTERS;
+    const r = await prepare(
+      (c) => chapters(c) && (c.titles.length === 0 || c.titles[0] === refused),
+      (s) => ({ ...settings(s), passages: guidePassageTexts(s) }),
+    );
+    expect(r.seen.declined).toEqual([refused]);
+    expect(r.seen.text.match(/declined/g)).toHaveLength(1);
+    expect(r.seen.passages.filter((p) => /declined/.test(p))).toEqual([]);
+    expect(r.seen.passages.some((p) => p.startsWith(CHAPTERS[1]))).toBe(true);
+  });
+
+  it('is asked for by itself when it was the one chapter still missing', async () => {
+    let n = 0;
+    const agent = guideAgent({
+      parts: PARTS,
+      reply: (c) => (c.kind === 'chapters' && ++n === 1 ? chaptersText(CHAPTERS.slice(0, -1)) : undefined),
+      onCall: (c) => {
+        if (c.kind === 'chapters' && n === 1 && c.titles.length === 0) throw new AnswerRefusedError('declined');
+      },
+    });
+    const store = new Store(project.dbPath);
+    try {
+      await buildNotes(buildDeps(store, { run: agent.run }));
+      expect(declinedIds(store)).toEqual([]);
+      expect(store.notes.get('settings')!.text).not.toMatch(/declined/);
+    } finally {
+      store.close();
+    }
+    expect(agent.of('chapters').at(-1)!.titles).toEqual([CHAPTERS.at(-1)]);
+  });
+});
+
+describe('a declined part that new files add to', () => {
+  it('is still on record as declined', async () => {
+    await prepare(billing);
+    project.write(
+      'src/newthing.py',
+      Array.from({ length: 80 }, (_, i) => `def work${i}(x):\n    return x\n`).join('\n'),
+    );
+    await project.sync();
+    read((s) => markStaleNotes(s));
+    const agent = guideAgent({
+      parts: PARTS,
+      reply: (c) => (c.kind === 'refresh' ? '=== add to: Billing\nNew things are in `src/newthing.py`.' : undefined),
+    });
+    const store = new Store(project.dbPath);
+    try {
+      await buildNotes(buildDeps(store, { run: agent.run }));
+      expect(store.notes.get('billing')!.text).toContain('New things');
+      expect(declinedIds(store)).toEqual(['billing']);
+    } finally {
+      store.close();
+    }
   });
 });
 
 describe('changed paragraphs that are declined', () => {
-  async function changed(rel = 'src/billing.py') {
+  async function changed(...rels: string[]) {
     await prepare();
-    project.write(rel, code(2));
+    for (const rel of rels) project.write(rel, code(2));
     await project.sync();
     read((s) => markStaleNotes(s));
   }
   const refresh = (c: GuideCall) => c.kind === 'refresh';
+  const billingRefresh = (c: GuideCall) => refresh(c) && c.titles.includes('Billing');
+  const status = (s: Store) => ({ billing: s.notes.get('billing')!.status, shipping: s.notes.get('shipping')!.status });
 
-  it('keep their old text and stay out of date, and the preparation ends by saying so once the rest is done', async () => {
-    await changed();
+  it('keep their old text and stay out of date, and the preparation finishes and says so', async () => {
+    await changed('src/billing.py');
     const before = read((s) => s.notes.get('billing')!.text);
-    const r = await prepare(refresh, (s) => ({
-      note: s.notes.get('billing')!,
-      unread: s.entries.unreadCount(),
-    }));
-    expect(r.out.reason).toBe('error');
-    expect(r.out.message).toContain(ERROR_TEXT.declined.replace(/\.$/, ''));
-    expect(r.seen.note.text).toBe(before);
-    expect(r.seen.note.status).toBe('stale');
-    // The files, which are gone through beside it, were all read.
-    expect(r.agent.of('files').length).toBeGreaterThan(0);
-    expect(r.seen.unread).toBe(0);
-    // A run asks for what was declined once.
+    const r = await prepare(refresh, (s) => s.notes.get('billing')!);
+    expect(r.out.reason).toBe('finished');
+    expect(r.out.message).toMatch(/declined to write 1 page again/);
+    expect(r.seen.text).toBe(before);
+    expect(r.seen.status).toBe('stale');
     expect(r.agent.of('refresh')).toHaveLength(1);
   });
 
+  it('are asked about page by page when a call held several, so the others are written', async () => {
+    await changed('src/billing.py', 'src/shipper.py');
+    const r = await prepare(billingRefresh, status);
+    const asked = r.agent.of('refresh').map((c) => [...c.titles].sort().join());
+    expect(asked[0]).toBe('Billing,Shipping');
+    expect(asked.slice(1).sort()).toEqual(['Billing', 'Shipping']);
+    expect(r.seen).toEqual({ billing: 'stale', shipping: 'ok' });
+    expect(r.out.message).toMatch(/declined to write 1 page again/);
+  });
+
+  it('are not asked about again until one of their files changes', async () => {
+    await changed('src/billing.py');
+    await prepare(refresh);
+    const next = await prepare(refresh);
+    expect(next.agent.calls).toEqual([]);
+    expect(next.out.reason).toBe('finished');
+    expect(next.out.message).toMatch(/declined to write 1 page again/);
+
+    project.write('src/billing.py', code(3));
+    await project.sync();
+    read((s) => markStaleNotes(s));
+    const after = await prepare(undefined, status);
+    expect(after.agent.of('refresh').map((c) => c.titles)).toEqual([['Billing']]);
+    expect(after.seen.billing).toBe('ok');
+    expect(after.out.message).not.toMatch(/declined/);
+  });
+
+  it('let a change elsewhere come in', async () => {
+    await changed('src/billing.py');
+    await prepare(refresh);
+    project.write('src/shipper.py', code(2));
+    await project.sync();
+    read((s) => markStaleNotes(s));
+    const next = await prepare(billingRefresh, status);
+    expect(next.agent.of('refresh').map((c) => c.titles)).toEqual([['Shipping']]);
+    expect(next.seen).toEqual({ billing: 'stale', shipping: 'ok' });
+  });
+
+  it('are off the record with deleted notes', async () => {
+    await changed('src/billing.py');
+    await prepare(refresh);
+    read((s) => new NoteTree(s).clear());
+    expect(read((s) => s.meta.get('guide-unrewritten'))).toBeFalsy();
+  });
+
+  it('count new files as looked at when the call for them alone was declined', async () => {
+    await prepare();
+    project.write(
+      'src/newthing.py',
+      Array.from({ length: 80 }, (_, i) => `def work${i}(x):\n    return x\n`).join('\n'),
+    );
+    await project.sync();
+    read((s) => markStaleNotes(s));
+    const first = await prepare(refresh);
+    expect(first.agent.of('refresh')).toHaveLength(1);
+    expect((await prepare(refresh)).agent.of('refresh')).toEqual([]);
+  });
+
   it('stop nothing else: a part that is missing is still written', async () => {
-    await changed();
+    await changed('src/billing.py');
     read((s) => {
       new NoteTree(s).remove('sorting');
       s.topics.setTopicState('sorting', { status: 'planned' });
     });
     const r = await prepare(refresh, (s) => s.notes.get('sorting'));
-    expect(r.out.reason).toBe('error');
+    expect(r.out.reason).toBe('finished');
     expect(r.seen).toBeDefined();
   });
 });

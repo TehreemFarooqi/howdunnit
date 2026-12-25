@@ -15,6 +15,13 @@ export const GUIDE_ROOM_KEY = 'guide-room';
 export const GUIDE_DECLINED_KEY = 'guide-declined';
 export const declinedIds = (store: Store): string[] =>
   JSON.parse(store.meta.get(GUIDE_DECLINED_KEY) ?? '[]') as string[];
+/**
+ * The pages the provider declined to write again when asked about each alone, by note id, with what each rests on as it was
+ * then: such a page stays out of date and is not asked about until one of those changes.
+ */
+export const GUIDE_UNREWRITTEN_KEY = 'guide-unrewritten';
+export const unrewritten = (store: Store): Record<string, Array<[rel: string, hash: string]>> =>
+  JSON.parse(store.meta.get(GUIDE_UNREWRITTEN_KEY) ?? '{}') as Record<string, Array<[string, string]>>;
 /** The account's page key of each part that is due: a preparation that goes on writes the same page, not another one. */
 export const GUIDE_KEYS_KEY = 'guide-keys';
 /**
