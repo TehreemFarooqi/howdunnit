@@ -1,4 +1,5 @@
 import { ACCOUNT_REASONS, ACCOUNT_SENTENCES } from '../../../../shared/account-reasons';
+import { NO_MEMORY_SENTENCE } from '../../llm/memory-sentence';
 import { PREPARE_FIRST } from '../../project/consent-text';
 import { TEMPORARY_GIVE_UP_TEXT } from '../../temporary';
 import { isAccountProviderId, specOf } from '../../../../shared/providers';
@@ -99,6 +100,8 @@ function noModelText(provider: string, model: string): string {
 /** The sentence of a build that a provider's error stopped, by the error's category. */
 export function errorText(category: string, provider: string, model: string): string {
   if (category === 'model') return noModelText(provider, model);
+  // From Ollama `too large` means this computer's memory (see answer-runner.ts).
+  if (category === 'too large' && provider === 'ollama') return `${NO_MEMORY_SENTENCE}, then press Continue preparing.`;
   const own = isAccountProviderId(provider)
     ? ACCOUNT_ERROR_TEXT[category]
     : specOf(provider)?.kind === 'address'

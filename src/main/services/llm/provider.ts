@@ -33,6 +33,8 @@ export interface ProviderContext {
   /** Eval tools set 0 so each guarded call bills at most once; unset keeps the SDK default. */
   maxRetries?: number;
   signal: AbortSignal;
+  /** Called when the reply begins. Only Ollama's client calls it: the other providers' preparation calls go through the AI SDK. */
+  onReply?: () => void;
 }
 
 /** What a provider can do. The answer pipeline adapts to these flags; no provider fakes a feature. */

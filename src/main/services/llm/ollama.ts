@@ -1,6 +1,7 @@
 import type { LlmEvent, LlmRequest, ModelInfo, StreamEnd, VerifyResult } from '../../../shared/types';
 import { ollamaUrls } from '../../../shared/provider-endpoints';
 import { ollamaSpec } from '../../../shared/provider-specs/ollama';
+import { isOutOfMemory } from './errors';
 import { logListFailure, logListStatus } from './verify-http';
 import {
   ConnectionClosedError,
@@ -100,6 +101,12 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
     const model = `${url}\n${req.model}`;
     const numCtx = Math.max(askedSizes.get(model) ?? 0, contextSize(chars, req.maxTokens));
     askedSizes.set(model, numCtx);
+    /** An error with what Ollama said, for errors.ts to read its `error` field. A size there was no memory for is not asked for again. */
+    const failure = (message: string, said: unknown, more: { status?: number } = {}): Error => {
+      const error = Object.assign(new Error(message), more, { data: said });
+      if (isOutOfMemory(error)) askedSizes.delete(model);
+      return error;
+    };
     const res = await fetch(`${url}/api/chat`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -116,7 +123,8 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
     });
     if (!res.ok || !res.body) {
       // The status says what kind of failure this is: 404 for a model that is not pulled.
-      throw Object.assign(new Error(`Ollama HTTP ${res.status} — is the model pulled? (ollama pull ${req.model})`), {
+      const said: unknown = await res.json().catch(() => null);
+      throw failure(`Ollama HTTP ${res.status} — is the model pulled? (ollama pull ${req.model})`, said, {
         status: res.status,
       });
     }
@@ -128,6 +136,7 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
     let outputTokens = 0;
     let finished = false;
     let doneReason: unknown;
+    let begun = false;
 
     const read = function* (line: string): Generator<LlmEvent> {
       if (!line.trim()) return;
@@ -147,7 +156,11 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
         throw new Error(OLLAMA_BAD_RECORD);
       }
       // Ollama streams an error record when a generation fails part-way; the text so far is not an answer.
-      if (j.error !== undefined) throw new Error(OLLAMA_ERROR_RECORD);
+      if (j.error !== undefined) throw failure(OLLAMA_ERROR_RECORD, j);
+      if (!begun) {
+        begun = true;
+        ctx.onReply?.();
+      }
       if (j.message?.content) yield { type: 'delta', text: j.message.content };
       if (j.done) {
         finished = true;

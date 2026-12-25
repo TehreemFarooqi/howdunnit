@@ -13,13 +13,14 @@ import type {
 } from 'ai';
 import type { z } from 'zod';
 import { AccountRefusal } from '../../../shared/account-reasons';
-import type { Usage } from '../../../shared/types';
+import type { StreamEnd, Usage } from '../../../shared/types';
 import { ollamaUrls } from '../../../shared/provider-endpoints';
 import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
 import { isAccountProviderId, type ProviderId } from '../../../shared/providers';
 import { GEMINI_REFUSED } from './gemini';
 import { PROVIDER_HOSTS } from './hosts';
 import { noRedirectFetch } from './no-redirect-fetch';
+import { ollamaProvider } from './ollama';
 import { NORMAL_ENDS } from './openai-like';
 import { AnswerRefusedError, ConnectionClosedError, STREAM_ENDED_EARLY, type ProviderCapabilities } from './provider';
 import { makeUsage } from './prices';
@@ -259,6 +260,9 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
   if (opts.stream && (opts.maxSteps !== 1 || Object.keys(opts.tools).length > 0))
     throw new RangeError('Only a single call without tools is streamed.');
   if (opts.signal?.aborted) throw new DOMException('The agent run was aborted.', 'AbortError');
+  // Ollama's OpenAI-style address takes no context size, and Ollama then cuts off the beginning of a long request without saying so.
+  // Preparing a project uses no tools, so its calls go through the app's own client. A run with tools still goes through the SDK.
+  if (opts.provider === 'ollama' && Object.keys(opts.tools).length === 0) return runOllama(opts);
 
   const baseModel = await MODEL_FACTORIES[opts.provider](opts);
   const ai = await import('ai');
@@ -364,6 +368,47 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
     ...(isWhole(result.finishReason, result.rawFinishReason) || result.finishReason === 'tool-calls'
       ? {}
       : { cutShort: true as const }),
+  };
+}
+
+/** One call without tools through ollama.ts, with the result `runAgent` gives. No retry of its own: the stages wait and try again. */
+async function runOllama(opts: RunAgentOptions): Promise<RunAgentResult> {
+  let text = '';
+  let end: StreamEnd = 'length';
+  let tokens = { inputTokens: 0, outputTokens: 0 };
+  const reply = ollamaProvider.stream(
+    {
+      system: [{ text: opts.instructions }],
+      messages: opts.messages,
+      model: opts.model,
+      maxTokens: opts.maxOutputTokens ?? -1, // Ollama's "no limit"
+    },
+    {
+      apiKey: opts.apiKey,
+      baseURL: needUrl(opts),
+      signal: opts.signal ?? new AbortController().signal,
+      onReply: opts.onReply,
+    },
+  );
+  try {
+    for await (const event of reply) {
+      if (event.type === 'delta') text += event.text;
+      else if (event.type === 'usage') tokens = event;
+      else if (event.type === 'done') end = event.end;
+    }
+  } catch (err) {
+    // The code the retry rules read as a dropped connection.
+    if (err instanceof ConnectionClosedError) throw Object.assign(err, { code: 'UND_ERR_SOCKET' });
+    throw err;
+  }
+  const usage = makeUsage(opts.provider, opts.model, tokens);
+  opts.onStep?.({ stepNumber: 0, text, toolCalls: [], usage });
+  return {
+    text,
+    toolCalls: [],
+    usage,
+    stoppedAtStepLimit: false,
+    ...(end === 'complete' ? {} : { cutShort: true as const }),
   };
 }
 

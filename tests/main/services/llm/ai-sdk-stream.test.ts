@@ -217,7 +217,7 @@ describe('a streamed call to a compatible server', () => {
       baseURL: 'http://127.0.0.1:1/v1',
     });
 
-  it.each(['ollama', 'openai-compatible'] as const)(
+  it.each(['openai-compatible'] as const)(
     '%s: asks for no usage, and a reply without any is still whole',
     async (provider) => {
       const bodies: Array<Record<string, unknown>> = [];
@@ -236,7 +236,7 @@ describe('a streamed call to a compatible server', () => {
     ['after some text', [chunk('half')]],
     ['before any', []],
   ])('reads a stream closed with no finish reason %s as a dropped connection', async (_name, chunks) => {
-    for (const provider of ['ollama', 'openai-compatible'] as const) {
+    for (const provider of ['openai-compatible'] as const) {
       stubFetch(() => served(chunks));
       expect(classifyAgentError(await caught(runAgent(local(provider))), provider).category).toBe('network');
     }

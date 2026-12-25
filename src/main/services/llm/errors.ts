@@ -63,6 +63,8 @@ const SPEND_LIMIT: Sign = {
 };
 /** A model this key may not use, or that is not there; the sentence is Claude's notice that a setting of the account is in the way. */
 const NO_MODEL: Sign = { code: /^model_not_found$/, message: /^In order to access this model.*data retention enabled/ };
+/** Ollama: the model, with a context of the size asked for, does not fit in this computer's memory. */
+const NO_MEMORY: Sign = { message: /^model requires more system memory/ };
 const TOO_LARGE: Sign = {
   code: /^(context_length_exceeded|exceed_context_size_error)$/,
   message:
@@ -225,6 +227,9 @@ export function retryAfterMs(err: unknown): number | undefined {
   return undefined;
 }
 
+/** Whether the server said this computer has too little memory for the request. */
+export const isOutOfMemory = (err: unknown): boolean => shows(saidBy(chain(err)), NO_MEMORY);
+
 /** `providerId` is the provider the failed call went to: an account refusal is read only from the account provider. */
 export function classifyAgentError(
   err: unknown,
@@ -240,6 +245,8 @@ export function classifyAgentError(
   if (reason) return withStatus(`account:${reason}`);
   // Before the 401/403 check too: one of the safety codes comes as a 403.
   if (links.some((e) => e.name === 'AnswerRefusedError') || shows(said, DECLINED)) return withStatus('declined');
+  // Before the status checks: Ollama answers 500 for it. A smaller request needs less, so it counts as too large.
+  if (shows(said, NO_MEMORY)) return withStatus('too large');
   // The account has no key, no credit of its own and no model the person chose: a refusal of its sign-in is a lost sign-in, and the
   // readings below that blame a key, money or a model are for the other providers only.
   const account = providerId === howdunnitSpec.id;
