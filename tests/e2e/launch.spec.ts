@@ -6,6 +6,8 @@
 //
 // Key checks need an OS key store (DPAPI on Windows). Where it is unavailable they are reported as
 // SKIPPED, never as a silent pass; HOWDUNNIT_REQUIRE_KEYSTORE=1 turns that case into a failure.
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -362,6 +364,44 @@ test.describe('built app', () => {
       await expect(main.getByTestId('key-input-anthropic')).toHaveValue('');
     } finally {
       await app.close();
+      removeTempDir(userData);
+    }
+  });
+
+  test('a refused address is not tested in the name of the old one, and the first press on Test counts', async () => {
+    const userData = tempDir('howdunnit-e2e-oldaddress-');
+    // The stored address works: any test of it would say Connected.
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ object: 'list', data: [{ id: 'stand-in', object: 'model' }] }));
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    const app = await launchApp(userData);
+    try {
+      const main = await mainPage(app);
+      await main.evaluate(
+        (baseURL) =>
+          window.howdunnit.settingsSet({
+            llm: { provider: 'openai-compatible', model: 'stand-in', endpoints: { openaiCompatible: { baseURL } } },
+          }),
+        `http://127.0.0.1:${port}/v1`,
+      );
+      await main.reload();
+      await main.getByTestId('llm-test').click();
+      await expect(main.getByTestId('setup-next')).toBeEnabled();
+      // The cursor stays in the field, and Test is pressed once.
+      await main.getByLabel('Base URL').fill(`127.0.0.1:${port}/v1`);
+      await main.getByTestId('llm-test').click();
+      await expect(main.getByTestId('verify-result')).toContainText('Correct the address first');
+      await expect(main.getByTestId('setup-next')).toBeDisabled();
+      // Corrected, it is saved and tested by the same one press.
+      await main.getByLabel('Base URL').fill(`http://127.0.0.1:${port}/other/v1`);
+      await main.getByTestId('llm-test').click();
+      await expect(main.getByTestId('setup-next')).toBeEnabled();
+    } finally {
+      await app.close();
+      server.close();
       removeTempDir(userData);
     }
   });

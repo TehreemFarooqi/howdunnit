@@ -11,12 +11,15 @@ export function CommitInput({
   value,
   onCommit,
   check,
+  onRefused,
   ...rest
 }: {
   value: string;
   onCommit: (value: string) => void;
   /** Why this value cannot be saved, or null. */
   check?: (value: string) => string | null;
+  /** Told at each commit whether the field now holds a value that was refused, and so is not the one in use. */
+  onRefused?: (refused: boolean) => void;
 } & Omit<
   React.InputHTMLAttributes<HTMLInputElement>,
   'value' | 'onChange' | 'onBlur' | 'onKeyDown'
@@ -30,10 +33,10 @@ export function CommitInput({
     setProblem(null);
   }, [value]);
   const commit = (): void => {
-    if (draft === value) return;
-    const refused = check?.(draft) ?? null;
+    const refused = draft === value ? null : (check?.(draft) ?? null);
     setProblem(refused);
-    if (refused === null) onCommit(draft);
+    onRefused?.(refused !== null);
+    if (refused === null && draft !== value) onCommit(draft);
   };
   return (
     <>
