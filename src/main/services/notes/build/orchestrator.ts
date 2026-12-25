@@ -313,6 +313,11 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
     }
     // The row of the history ends here, so that the card does not go on saying that it is read.
     run.leave('history');
+    // Everything else is done; without this the card would say only that the notes are out of date.
+    if (guide.declined) {
+      bc.errorCategory = 'declined';
+      return run.ended('error');
+    }
     if (run.reading.busy)
       return run.result(
         'history-busy',

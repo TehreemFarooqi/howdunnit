@@ -92,6 +92,8 @@ export interface GuideOptions {
 export interface GuideMissing {
   parts: string[];
   chapters: string[];
+  /** Set when changed paragraphs stay out of date because the provider declined to write them. */
+  declined?: true;
 }
 
 /** 'failed': no opening could be made of the reply. */
@@ -709,7 +711,7 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
       options.stored?.(id);
     },
   });
-  if (refreshed) return refreshed;
+  if (refreshed && refreshed !== 'declined') return refreshed;
   // The code is in the provider's cache when the opening was just written with it; loaded anew, one call writes it first.
   let warm = read !== undefined;
   for (let round = 0; round <= REPEATS; round++) {
@@ -795,5 +797,9 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
   }
   // A part whose old page is still stored stays out of date; `failed` is for one with no page.
   for (const p of due()) ctx.store.topics.setTopicState(p.id, { status: ctx.tree.node(p.id) ? 'stale' : 'failed' });
-  return { parts: missing().map((p) => p.id), chapters: chaptersMissing() };
+  return {
+    parts: missing().map((p) => p.id),
+    chapters: chaptersMissing(),
+    ...(refreshed === 'declined' ? { declined: true as const } : {}),
+  };
 }

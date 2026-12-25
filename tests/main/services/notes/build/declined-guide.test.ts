@@ -152,3 +152,42 @@ describe('closing chapters that are declined', () => {
     expect((await prepare(chapters)).agent.of('chapters')).toEqual([]);
   });
 });
+
+describe('changed paragraphs that are declined', () => {
+  async function changed(rel = 'src/billing.py') {
+    await prepare();
+    project.write(rel, code(2));
+    await project.sync();
+    read((s) => markStaleNotes(s));
+  }
+  const refresh = (c: GuideCall) => c.kind === 'refresh';
+
+  it('keep their old text and stay out of date, and the preparation ends by saying so once the rest is done', async () => {
+    await changed();
+    const before = read((s) => s.notes.get('billing')!.text);
+    const r = await prepare(refresh, (s) => ({
+      note: s.notes.get('billing')!,
+      unread: s.entries.unreadCount(),
+    }));
+    expect(r.out.reason).toBe('error');
+    expect(r.out.message).toContain(ERROR_TEXT.declined.replace(/\.$/, ''));
+    expect(r.seen.note.text).toBe(before);
+    expect(r.seen.note.status).toBe('stale');
+    // The files, which are gone through beside it, were all read.
+    expect(r.agent.of('files').length).toBeGreaterThan(0);
+    expect(r.seen.unread).toBe(0);
+    // A run asks for what was declined once.
+    expect(r.agent.of('refresh')).toHaveLength(1);
+  });
+
+  it('stop nothing else: a part that is missing is still written', async () => {
+    await changed();
+    read((s) => {
+      new NoteTree(s).remove('sorting');
+      s.topics.setTopicState('sorting', { status: 'planned' });
+    });
+    const r = await prepare(refresh, (s) => s.notes.get('sorting'));
+    expect(r.out.reason).toBe('error');
+    expect(r.seen).toBeDefined();
+  });
+});

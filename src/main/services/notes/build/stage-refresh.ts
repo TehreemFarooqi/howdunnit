@@ -1038,19 +1038,26 @@ export interface RefreshOptions {
   stored?(noteId: string): void;
 }
 
-/** Writes the paragraphs that rest on changed files again, in as few calls as hold them. */
-export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<StopReason | null> {
+/**
+ * Writes the paragraphs that rest on changed files again, in as few calls as hold them. A declined call is no stop:
+ * its paragraphs keep their text, and 'declined' says that some are out of date for that reason.
+ */
+export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<StopReason | 'declined' | null> {
   const { room } = o;
   let asks = 0;
   let more = false;
   let before = Infinity;
   const answered = new Map<string, number>();
+  /** The notes of the calls that were declined, '' for the new files: they are not asked about again in this run. */
+  const declined = new Set<string>();
+  const outOfDateStill = (): 'declined' | null =>
+    [...declined].some((id) => ctx.tree.node(id)?.status === 'stale') ? 'declined' : null;
   for (;;) {
-    const units = unitsOf(ctx, o.wanted, o.newFiles);
-    if (!units.length) return null;
+    const units = unitsOf(ctx, o.wanted, o.newFiles).filter((u) => !declined.has(u.noteId ?? ''));
+    if (!units.length) return outOfDateStill();
     // A run of calls that only went on with what did not fit, and got somewhere, is no asking again.
     const left = units.reduce((n, u) => n + u.paragraphs.reduce((s, p) => s + p.stale, u.newFiles.length), 0);
-    if (!(more && left < before) && ++asks > ASKS) return null;
+    if (!(more && left < before) && ++asks > ASKS) return outOfDateStill();
     before = left;
     const grouping = await grouped(ctx, units, room.chars, o.facts);
     const { groups } = grouping;
@@ -1084,6 +1091,10 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
             page.failed(err);
             const end = endOfRun(ctx, err);
             if (end) return { result: end };
+            if (classifyAgentError(err, ctx.llm.provider).category === 'declined') {
+              for (const u of group.units) declined.add(u.noteId ?? '');
+              return { result: 'failed' };
+            }
             const next = afterRefusal(ctx, err, room, again);
             if (next === 'again') continue;
             if (next === 'less') {
