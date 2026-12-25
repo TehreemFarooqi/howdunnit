@@ -1,5 +1,6 @@
 import React, { useId, useState } from 'react';
 import { computerWord } from '../../../shared/platform';
+import type { VerifyResult } from '../../../shared/types';
 import { Mark } from '../../common/design/Icon';
 import { rendererPlatform } from '../../common/host-platform';
 import { cleanIpcError } from '../../common/format';
@@ -7,6 +8,11 @@ import { SuccessNote, useFlash } from '../../common/Success';
 
 /** How long "Key saved" stays under the field. */
 export const KEY_SAVED_MS = 4000;
+
+/** What Test connection says while a typed key is not saved: a test reads the stored key, so it would answer for another one. */
+export function unsavedKeyResult(hasKey: boolean): VerifyResult {
+  return { ok: false, message: `Press ${hasKey ? 'Replace' : 'Save'} to save the key, then test the connection.` };
+}
 
 /** The Save button's look: the filled (primary) button only while the field has text, so a screen never shows two primary buttons at once. */
 export function keySaveClass(hasText: boolean): string {
@@ -91,6 +97,9 @@ export function KeyField({
             setValue(e.target.value);
             setError(null);
             saved.clear();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && value) void save();
           }}
         />
         <button

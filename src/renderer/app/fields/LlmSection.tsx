@@ -13,7 +13,7 @@ import type { SettingsProps } from '../useSettings';
 import { SettingsGroup } from '../settings/controls';
 import { addressProblem } from './address-check';
 import { CommitInput } from './CommitInput';
-import { KeyField } from './KeyField';
+import { KeyField, unsavedKeyResult } from './KeyField';
 import { modelHint, ProviderNotice, providerNoticeShown, providerSelectHandler } from './provider-change';
 
 /** Runs a connection test. A call that is rejected becomes a failed result with a readable sentence, so the screen always shows an outcome. */
@@ -143,6 +143,7 @@ export function LlmSection({
   });
   const testConnection = async (): Promise<void> => {
     const show = verifyGate.guard(setVerify);
+    if (typingKey) return show(unsavedKeyResult(!!keyStatus[llmId]));
     show(await verifyCall(() => window.howdunnit.providerVerify('llm', llmId)));
   };
 

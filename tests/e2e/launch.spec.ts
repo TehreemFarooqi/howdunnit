@@ -344,6 +344,28 @@ test.describe('built app', () => {
     }
   });
 
+  test('a pasted key is saved with Enter, and testing before that says to save it first', async () => {
+    const userData = tempDir('howdunnit-e2e-pastedkey-');
+    const app = await launchApp(userData);
+    try {
+      const main = await mainPage(app);
+      await main.evaluate(() => window.howdunnit.settingsSet({ setupDone: true, llm: { provider: 'anthropic' } }));
+      test.skip(!(await storeDummyKey(main)), 'OS key storage unavailable');
+      await main.getByTestId('open-settings').click();
+      await main.getByTestId('settings-nav-answers').click();
+      await main.getByTestId('key-input-anthropic').fill('pasted-and-not-saved');
+      await main.getByTestId('llm-test').click();
+      // The stored key is not what was pasted, so it is not tested in its place.
+      await expect(main.getByTestId('verify-result')).toContainText('save the key');
+      await main.getByTestId('key-input-anthropic').press('Enter');
+      await expect(main.getByTestId('key-saved')).toBeVisible();
+      await expect(main.getByTestId('key-input-anthropic')).toHaveValue('');
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
   test('the meetings switches flip and store their settings', async () => {
     const userData = tempDir('howdunnit-e2e-meetings-');
     const app = await launchApp(userData);
