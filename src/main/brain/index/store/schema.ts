@@ -3,10 +3,13 @@ import type { DatabaseSync } from 'node:sqlite';
 /** The layout version `PRAGMA user_version` holds once the tables below are in place. An index stamped with another version is not opened. */
 export const SCHEMA_VERSION = 3;
 
-/** Per-connection settings, run at every open (journal_mode must run outside a transaction). */
-export const CONNECTION = `PRAGMA journal_mode = WAL;
-PRAGMA synchronous = NORMAL;
-PRAGMA busy_timeout = 2000;`;
+/**
+ * Per-connection settings, run at every open (journal_mode must run outside a transaction). The waiting time comes first:
+ * the statement after it already needs the file, which a connection that is closing holds for a moment.
+ */
+export const CONNECTION = `PRAGMA busy_timeout = 2000;
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;`;
 
 /**
  * Version 3's tables. A change an index cannot work with (a changed column, a table the code now needs) raises SCHEMA_VERSION.
