@@ -217,7 +217,7 @@ const SENTENCES: Record<ErrorCategory, (name: string, ownAddress: boolean, after
       : `${name} could not be reached. Check your connection, then ask again.`,
   timeout: (name) => `${name} took too long to answer. Ask again.`,
   'empty answer': (name, _, after) =>
-    `${name}: the model returned no text, likely because its output went to reasoning. Pick a non-reasoning model or a longer answer length${after ? ` in Settings${after}` : ''}.`,
+    `${name}: the model returned no text, likely because its output went to reasoning. Choose a non-reasoning model in Settings${after}.`,
   'provider error': (name) => `${name} returned an error. Ask again.`,
 };
 

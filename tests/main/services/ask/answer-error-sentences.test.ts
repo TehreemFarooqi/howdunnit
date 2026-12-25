@@ -5,6 +5,7 @@ import type { LlmProvider } from '../../../../src/main/services/llm/provider';
 vi.mock('electron', () => ({ app: { getPath: () => '' }, safeStorage: {}, BrowserWindow: class {} }));
 
 import { classifyError, runAnswer } from '../../../../src/main/services/ask/answer-runner';
+import { EmptyAnswerError } from '../../../../src/main/services/llm/errors';
 
 // A typed or spoken question that fails is told in a sentence: who, what is wrong and what to do.
 
@@ -120,6 +121,13 @@ describe('the sentence of a failed question', () => {
   it('says what to do about a declined question', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect((await told('openai', reply(400, { code: 'content_policy_violation' }))).text).toMatch(/other words/);
+  });
+
+  it('for a reply with no text names only a setting that exists: the model', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { text } = await told('openai', new EmptyAnswerError('no text'));
+    expect(text).toMatch(/model in Settings/);
+    expect(text).not.toMatch(/answer length/);
   });
 
   it('for an own address names the model or address as what to check', async () => {
