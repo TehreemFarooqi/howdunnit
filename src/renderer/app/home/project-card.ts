@@ -129,7 +129,8 @@ export function catchUpLine(
   builtDate: string | null,
   click?: CatchUpClick,
 ): string | null {
-  if (r === null || r.cancelled === true) return null;
+  // Code that was not read has its reason on the card already (the project's summary).
+  if (r === null || r.cancelled === true || r.codeUnread === true) return null;
   const nothing = builtDate ? `Nothing changed since ${builtDate}.` : 'Nothing changed.';
   if (r.blocked !== null) return `Read ${changedFiles(r.changedFiles)}. ${r.blocked}`;
   if (r.off) return r.changedFiles === 0 ? nothing : `Read ${changedFiles(r.changedFiles)}. No pages were rewritten.`;
@@ -166,8 +167,20 @@ export function cardView(
   /** The account cannot be used now (signed out, stopped, paused, unreachable): the same greying as a missing key, with its own short line. */
   accountBlock: AccountBlock | null = null,
 ): CardView {
-  const base = cardViewBase(p, n, progress, statusFailed, now);
+  const base = withCodeProblem(cardViewBase(p, n, progress, statusFailed, now), p, n);
   return accountBlock !== null ? withAccountRule(base, accountBlock) : withKeyRule(base, n);
+}
+
+/**
+ * The last read could not read the code: the card says why, whatever else it says. A sentence stored as why nothing
+ * started is this one already, or a newer one.
+ */
+function withCodeProblem(v: CardView, p: ProjectInfo, n: NotesStatus | null): CardView {
+  const problem = p.summary?.codeProblem;
+  // While a read or a build runs, the summary is of the read before it; a missing folder has its own line.
+  if (!problem || n === null || ['reading', 'preparing', 'folder-missing'].includes(v.status)) return v;
+  if (v.reason !== null || n.last?.reason === 'not-started') return v;
+  return { ...v, reason: problem };
 }
 
 /**
@@ -391,7 +404,7 @@ function cardViewBase(
     };
   }
   if (!p.indexed) {
-    const reason = notStartedReason(n);
+    const reason = notStartedReason(n) ?? p.summary?.codeProblem ?? null;
     return {
       ...base,
       status: 'not-read',

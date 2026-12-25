@@ -465,3 +465,27 @@ describe('robustness', () => {
     expect(listProjects()).toHaveLength(1);
   });
 });
+
+const unreadCoverage = {
+  repo: { files: 0, skipped: {}, problem: 'git could not read this repo (x)', problemReason: 'other' },
+  sessions: { included: 0, keptFromDeleted: 0, subagentRuns: 0 },
+  excludedSessions: [],
+  commits: 0,
+  memoryFiles: 0,
+  historyAvailable: false,
+  tookMs: 1,
+};
+
+describe('a project whose code git could not read', () => {
+  it('is not listed as read until there is an index of its code', async () => {
+    const { addProject, listProjects, indexPathFor } = await load();
+    const folder = join(base, 'unread');
+    mkdirSync(folder);
+    const { id } = addProject(folder);
+    mkdirSync(join(indexPathFor(id), '..'), { recursive: true });
+    const store = new Store(indexPathFor(id));
+    store.meta.set('coverage', JSON.stringify(unreadCoverage));
+    store.close();
+    expect(listProjects()[0]).toMatchObject({ indexed: false, hasIndexFile: true });
+  });
+});

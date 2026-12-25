@@ -8,6 +8,7 @@ import { GIT_LIST_MAX_BUFFER, runGit, SAFE_GIT, type GitRunner } from './git';
 import { isInside, selfAndAncestors } from './paths';
 import { pathVerdicts } from './path-policy';
 import { MISSING_ON_DISK } from '../../../shared/skip-labels';
+import type { RepoProblem } from '../types';
 
 /** Folders that are never project source, whatever is beside them. Names that only sometimes are build output (`dist`, `target`, `build`...) are judged by `isBuildOutputDir`. */
 export const WALK_IGNORE = new Set([
@@ -83,20 +84,33 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${re}$`, 'i');
 }
 
+/** Why git failed. Its words are read for this code only. */
+function problemReasonOf(err: { code?: unknown; stderr?: string; reachesAway?: true }): RepoProblem {
+  if (err.code === 'ENOENT') return 'no-git';
+  if (err.reachesAway) return 'remote';
+  return err.stderr?.includes('dubious ownership') ? 'not-trusted' : 'other';
+}
+
 /** The files git lists for the folder, or why it could not list them. */
-async function gitList(root: string, git: GitRunner): Promise<{ rels: string[] } | { error: string }> {
+async function gitList(
+  root: string,
+  git: GitRunner,
+): Promise<{ rels: string[] } | { error: string; reason: RepoProblem }> {
   try {
     const { stdout } = await git(
       'git',
       [...SAFE_GIT, '-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
       {
         maxBuffer: GIT_LIST_MAX_BUFFER,
+        // Untranslated messages, so that a failure can be told apart.
+        env: { LC_ALL: 'C' },
       },
     );
     return { rels: [...new Set(stdout.split('\0').filter(Boolean))] };
   } catch (err) {
     const e = err as { stderr?: string; code?: string; message?: string };
-    return { error: e.stderr?.trim().split(/\r?\n/)[0] || e.code || e.message || 'unknown error' };
+    const error = e.stderr?.trim().split(/\r?\n/)[0] || e.code || e.message || 'unknown error';
+    return { error, reason: problemReasonOf(e) };
   }
 }
 
@@ -163,6 +177,7 @@ export async function listRepoFiles(
   /** See policyFingerprint. */
   policy: string;
   problem?: string;
+  problemReason?: RepoProblem;
 }> {
   const rootReal = await realpath(root);
   const listed = await gitList(root, git);
@@ -177,6 +192,7 @@ export async function listRepoFiles(
       tooLarge: [],
       policy: '',
       problem: `git could not read this repo (${listed.error})`,
+      problemReason: listed.reason,
     };
   } else rels = await walk(root); // not a git repo
   // A glob also excludes everything under a folder it names: "private" and "private/" cover private/notes.md.

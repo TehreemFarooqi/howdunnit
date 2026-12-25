@@ -145,8 +145,19 @@ export async function syncIndex(o: SyncOptions): Promise<Coverage> {
     const rebuild =
       store.meta.get('index-version') !== String(PARSER_VERSION) || !store.fileTable.hasCurrentFileIndex();
     // While a full re-read runs the file table is half old and half new: the marker comes off and goes back on after the pass.
-    if (rebuild && store.meta.get('repo-schema') !== undefined) store.meta.set('repo-schema', '0');
-    const repo = await syncRepo(store, projectDir, o.excludeGlobs ?? [], rebuild, git, o.progress);
+    const marker = store.meta.get('repo-schema');
+    if (rebuild && marker !== undefined) store.meta.set('repo-schema', '0');
+    let repo = await syncRepo(store, projectDir, o.excludeGlobs ?? [], rebuild, git, o.progress);
+    if (repo.problem) {
+      // Nothing was read: what an earlier read left stays as it was, and so do the numbers about it.
+      if (marker !== undefined) store.meta.set('repo-schema', marker);
+      const before = readJsonOr<Record<string, unknown> | null>(store.meta.get('coverage'), isRecord, null)?.repo as
+        Coverage['repo'] | undefined;
+      if (before) {
+        const { files, skipped, skippedExamples, tooLarge } = before;
+        repo = { ...repo, files, skipped, skippedExamples, tooLarge };
+      }
+    }
     o.progress?.({ phase: 'git' });
     // When git can't read the repo, what earlier runs indexed is kept rather than wiped.
     let commits = repo.problem ? undefined : await gitCommits(projectDir, undefined, git);
@@ -414,8 +425,9 @@ async function syncRepo(
   git: GitRunner,
   progress?: (p: SyncProgress) => void,
 ): Promise<Coverage['repo']> {
-  const { files, skipped, skippedExamples, tooLarge, policy, problem } = await listRepoFiles(root, excludeGlobs, git);
-  if (problem) return { files: 0, skipped, problem };
+  const listing = await listRepoFiles(root, excludeGlobs, git);
+  const { files, skipped, skippedExamples, tooLarge, policy, problem, problemReason } = listing;
+  if (problem) return { files: 0, skipped, problem, problemReason };
   // A changed exclude list or .gitattributes can re-include a cached skip or drop a re-include: look at every file again
   // (history and notes are not touched).
   if (store.meta.get('policy') !== policy) rebuild = true;

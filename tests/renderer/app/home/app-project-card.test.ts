@@ -1032,3 +1032,39 @@ describe('cardView: what is missing is said on the card', () => {
     expect(v.menu.remove).toBe(true);
   });
 });
+
+describe('cardView: code that could not be read', () => {
+  const summary = { ...project().summary!, codeProblem: 'why the code was not read' };
+  const notes = [note({ id: 'f', kind: 'feature', status: 'fresh' })];
+
+  it('says why on a project that was never read, with Prepare project usable', () => {
+    const v = cardView(
+      project({ indexed: false, hasIndexFile: true, summary }),
+      status({ notes: [], consent: null }),
+      null,
+    );
+    expect(v).toMatchObject({
+      status: 'not-read',
+      reason: summary.codeProblem,
+      stoppedLine: null,
+      fix: { kind: 'read', disabled: false },
+    });
+  });
+
+  it('says why on a project that was read before, which stays usable', () => {
+    const v = cardView(project({ summary }), status({ notes }), null);
+    expect(v).toMatchObject({ status: 'ready', reason: summary.codeProblem, start: 'start', ask: true });
+  });
+
+  it('has no catch-up line of its own', () => {
+    const result = {
+      changedFiles: 0,
+      stalePages: 0,
+      started: false,
+      off: false,
+      blocked: 'why',
+      codeUnread: true as const,
+    };
+    expect(catchUpLine(result, status({ notes }), '13 Nov')).toBeNull();
+  });
+});

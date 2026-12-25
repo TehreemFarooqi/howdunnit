@@ -7,7 +7,7 @@ import {
   skipLabel,
 } from '../../../shared/skip-labels';
 import type { CoverageSummary } from '../../../shared/types';
-import type { Coverage, ExclusionReason } from '../types';
+import type { Coverage, ExclusionReason, RepoProblem } from '../types';
 import { computerWord } from '../../../shared/platform';
 import { Store } from './store';
 
@@ -17,6 +17,18 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 export function unreadableChatLine(n: number): string {
   return `Skipped ${n} ${n === 1 ? 'chat' : 'chats'} that could not be read.`;
 }
+
+/** Window sentences for code that could not be read: what is wrong and what to do. */
+const CODE_UNREAD: Record<RepoProblem, string> = {
+  'no-git':
+    'The code was not read, because Git is not installed or cannot be found. Install Git, restart Howdunnit, then try again.',
+  'not-trusted':
+    'The code was not read: Git does not trust this folder, because it belongs to another user. Make yourself its owner, or run git config --global --add safe.directory with the folder’s path in a terminal, then try again.',
+  remote:
+    'The code was not read, because the folder’s Git settings point to a folder on another computer. Change those settings, or use a copy of the project that is all on this computer, then try again.',
+  other:
+    'The code was not read, because Git could not read this folder. Run git status in the folder to see what Git says, then try again.',
+};
 
 /** Window sentences for a history source that could not be read. Chosen by source id. */
 const HISTORY_UNREAD: Record<string, string> = {
@@ -129,8 +141,9 @@ const day = (iso: string | undefined): string | undefined => iso?.slice(0, 10);
 export function coverageSummary(c: Coverage): CoverageSummary {
   // Fixed wording only: the upstream text (git stderr, folder paths) stays in the local CLI output.
   const missing = c.repo.problem ? 0 : (c.repo.skipped[MISSING_ON_DISK] ?? 0);
+  const codeProblem = c.repo.problem ? CODE_UNREAD[c.repo.problemReason ?? 'other'] : undefined;
   const problems = [
-    c.repo.problem && 'Code not updated: git could not read the repository.',
+    codeProblem,
     missing > 0 && missingFilesSentence(missing),
     c.historyProblem && (HISTORY_UNREAD[c.historyProblemSource ?? 'claude-code'] ?? HISTORY_UNREAD['claude-code']),
     (c.unreadableChats ?? 0) > 0 ? unreadableChatLine(c.unreadableChats ?? 0) : undefined,
@@ -157,6 +170,7 @@ export function coverageSummary(c: Coverage): CoverageSummary {
     unreadableChats: c.unreadableChats ?? 0,
     ...(c.cursorNotice ? { notices: [cursorNoticeLine(c.cursorNotice, process.platform)] } : {}),
     problems,
+    ...(codeProblem ? { codeProblem } : {}),
     tookMs: c.tookMs,
   };
 }

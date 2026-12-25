@@ -67,7 +67,8 @@ export function listProjects(): ProjectInfo[] {
     const summary = storedCoverageSummary(db);
     return {
       ...p,
-      indexed: summary !== null,
+      // A read that could not list the code stores a summary too, and may have left no index of the code.
+      indexed: summary !== null && (summary.codeProblem === undefined || readProject(p.id) !== null),
       hasIndexFile: existsSync(db),
       summary,
       active: p.id === s.activeProjectId,

@@ -1,3 +1,4 @@
+import type { CoverageSummary } from '../../../../src/shared/types';
 import { describe, expect, it, vi } from 'vitest';
 import { CatchUp, CHECK_FAILED, type CatchUpDeps } from '../../../../src/main/services/notes/catch-up';
 import { IndexCancelledError, PlanRefusedError, UserFacingError } from '../../../../src/main/ipc/user-facing-error';
@@ -259,5 +260,18 @@ describe('CatchUp and the plan', () => {
     expect(res).toMatchObject({ started: false, blocked: 'Stopped.' });
     expect(t.deps.index).not.toHaveBeenCalled();
     expect(t.deps.build).not.toHaveBeenCalled();
+  });
+});
+
+describe('a catch-up that could not read the code', () => {
+  it('is refused with the reason, and checks and builds nothing', async () => {
+    const summary = { codeProblem: 'why the code was not read' } as CoverageSummary;
+    const t = setup({ index: vi.fn(async () => summary) });
+    expect(await t.svc.run('p1', noop)).toMatchObject({
+      started: false,
+      blocked: summary.codeProblem,
+      codeUnread: true,
+    });
+    expect(t.calls).toEqual([]);
   });
 });

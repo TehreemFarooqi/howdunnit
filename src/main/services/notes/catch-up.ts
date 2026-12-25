@@ -1,4 +1,4 @@
-import type { CatchUpResult, IndexProgress, NotesStatus } from '../../../shared/types';
+import type { CatchUpResult, CoverageSummary, IndexProgress, NotesStatus } from '../../../shared/types';
 import { IndexCancelledError, PlanRefusedError, UserFacingError } from '../../ipc/user-facing-error';
 import { BUILD_RUNNING, type NotesService, type RefreshReport } from './notes';
 
@@ -10,8 +10,8 @@ export interface CatchUpDeps {
   knows(id: string): boolean;
   /** A notes build of this project is running. */
   building(id: string): boolean;
-  /** Index the project; resolves when the job is done and rejects when it fails. */
-  index(id: string, onProgress: (p: IndexProgress) => void): Promise<void>;
+  /** Index the project; resolves with what was read when the job is done and rejects when it fails. */
+  index(id: string, onProgress: (p: IndexProgress) => void): Promise<CoverageSummary | void>;
   /** The staleness pass. `autoStart: false` is always passed: this service is the one place that decides whether to build. */
   onIndexed(id: string, opts: { autoStart: boolean }): RefreshReport | null;
   status(id: string): NotesStatus;
@@ -64,13 +64,19 @@ export class CatchUp {
       const refused = await this.deps.planRefusal?.();
       if (refused) return { changedFiles: 0, stalePages: 0, started: false, off: false, blocked: refused };
       this.deps.clearProblem(id);
+      let summary: CoverageSummary | void;
       try {
-        await this.deps.index(id, onProgress);
+        summary = await this.deps.index(id, onProgress);
       } catch (err) {
         // A read the user stopped has nothing to say: no error, no check, no build.
         if (err instanceof IndexCancelledError)
           return { changedFiles: 0, stalePages: 0, started: false, off: false, blocked: null, cancelled: true };
         throw err;
+      }
+      // Code that was not read cannot be said to be unchanged, and nothing is built on it.
+      if (summary?.codeProblem) {
+        const blocked = summary.codeProblem;
+        return { changedFiles: 0, stalePages: 0, started: false, off: false, blocked, codeUnread: true };
       }
       const report = this.deps.onIndexed(id, { autoStart: false });
       if (!report) throw new UserFacingError(CHECK_FAILED);

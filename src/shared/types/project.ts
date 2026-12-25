@@ -56,6 +56,8 @@ export interface CoverageSummary {
   /** Fixed sentences to show once, such as Cursor chats being read for the first time. Absent on an older summary. */
   notices?: string[];
   problems: string[];
+  /** Why the code was not read at the last read: one of the sentences in `problems`. Absent when it was. */
+  codeProblem?: string;
   tookMs: number;
 }
 
@@ -119,6 +121,8 @@ export interface CatchUpResult {
   blocked: string | null;
   /** The user stopped the re-read: nothing was checked or built, and the card has nothing to say. */
   cancelled?: boolean;
+  /** The code could not be read, for the reason in `blocked`: nothing was checked or built. */
+  codeUnread?: true;
 }
 
 /** What stops the answers provider from being used: a stored key, a chosen model (an address, or a provider that cannot write notes), or a sign-in to the Howdunnit account. */

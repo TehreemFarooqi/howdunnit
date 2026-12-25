@@ -59,7 +59,7 @@ describe('coverageSummary problems', () => {
     };
     const summary = coverageSummary(c);
     expect(summary.problems).toEqual([
-      'Code not updated: git could not read the repository.',
+      summary.codeProblem,
       'History not updated: the Claude Code history folder could not be read.',
     ]);
     const json = JSON.stringify(summary);

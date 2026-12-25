@@ -222,7 +222,7 @@ onWindows('a repository that names another computer', { timeout: REAL_GIT_LIMIT 
   ])('is not given to git: %s', async (_what, make) => {
     const root = make();
     started.calls = 0;
-    await expect(ask(root)).rejects.toMatchObject({ code: 128 });
+    await expect(ask(root)).rejects.toMatchObject({ code: 128, reachesAway: true });
     expect(await gitCommits(root)).toEqual([]);
     expect(await gitWorktrees(root)).toEqual([]);
     expect(started.calls).toBe(0);

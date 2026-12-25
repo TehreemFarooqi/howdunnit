@@ -50,7 +50,7 @@ export const runGit: GitRunner = async (file, args, { maxBuffer, input, env, sig
   const root = args.indexOf('-C') + 1;
   if (process.platform === 'win32' && root > 0 && (await reachesAway(args[root], args.includes('--others')))) {
     const why = 'the repository names a folder on another computer';
-    throw Object.assign(new Error(why), { stderr: why, code: 128 });
+    throw Object.assign(new Error(why), { stderr: why, code: 128, reachesAway: true });
   }
   const call = execFileAsync(file, args, {
     maxBuffer,
