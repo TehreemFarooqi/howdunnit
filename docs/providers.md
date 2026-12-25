@@ -7,7 +7,7 @@ Choose an answer provider in **Settings → Answers**. For typed questions, that
 | Anthropic (default) | Enter an Anthropic API key. |
 | OpenAI | Enter an OpenAI API key. |
 | Google Gemini | Enter a Gemini API key. |
-| Ollama | Set the address and choose a model you have pulled. The default address is `http://localhost:11434`. Howdunnit asks Ollama for a context large enough for each request, so a long one is not cut off; a large one needs more memory. |
+| Ollama | Set the address and choose a model you have pulled. The default address is `http://localhost:11434`. Howdunnit asks Ollama for a context large enough for each request, both for questions and for preparing a project, so a long one is not cut off; a large one needs more memory, and Howdunnit says so when the computer has not enough for the model. |
 | OpenAI-compatible endpoint | Enter the base URL, the model ID, and a key if the endpoint needs one. Changing the URL removes the stored key. |
 | Howdunnit account (Store builds only) | Sign in. No key of your own is needed. |
 
