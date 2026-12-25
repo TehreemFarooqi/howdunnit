@@ -4,7 +4,6 @@ import { ACTIVE_TOPIC_FLOOR, SECTION_BUDGET_CHARS, selectKnowledge } from '../..
 import { sectionKey } from '../../../../src/main/brain/retrieve/semantic';
 import type { Decision } from '../../../../src/main/brain/understand/decisions';
 import type { Topic, TopicEdge } from '../../../../src/main/brain/model/topic';
-import { pageRunKey } from '../../../../src/main/brain/understand/page-run';
 import { NoteTree } from '../../../../src/main/brain/understand/tree';
 import type { NewNote } from '../../../../src/main/brain/model/note';
 import { decisionRecord } from '../../../helpers/decision-mining';
@@ -194,16 +193,14 @@ describe('the page is the unit', () => {
     const { s, t } = bigNotes(); // 'shared' matches every page alike
     page(t, 'p99', ['## S', 'shared ' + 'd'.repeat(500)].join(String.fromCharCode(10)));
     expect(ids(selectKnowledge(s, 'shared'))).toContain('p99');
-    // Two sections of 30,000 characters, matched best: the first fits, the second cannot fit beside it and is skipped, and
+    // Three sections of 18,000 characters, matched best: two fit, the third cannot fit beside them and is skipped, and
     // smaller sections ranked after them still fill the room that is left.
     t.remove('p99');
-    page(t, 'x1', ['## Big', 'shared shared shared ' + 'd'.repeat(30_000)].join(String.fromCharCode(10)));
-    page(t, 'x2', ['## Big', 'shared shared shared ' + 'd'.repeat(30_000)].join(String.fromCharCode(10)));
-    // These two have a run record with a 35,000-character limit, so each is sent as written.
-    for (const id of ['x1', 'x2']) s.meta.set(pageRunKey(id), JSON.stringify({ pageLimit: 35_000 }));
+    for (const id of ['x1', 'x2', 'x3'])
+      page(t, id, ['## Big', 'shared shared shared ' + 'd'.repeat(18_000)].join(String.fromCharCode(10)));
     const over = selectKnowledge(s, 'shared');
-    expect(ids(over)).toContain('x1');
-    expect(ids(over)).not.toContain('x2');
+    expect(ids(over)).toEqual(expect.arrayContaining(['x1', 'x2']));
+    expect(ids(over)).not.toContain('x3');
     expect(over.pages.length).toBeGreaterThan(2);
     expect((over.system?.text.length ?? 0) + over.pages.reduce((a, n) => a + n.text.length, 0)).toBeLessThanOrEqual(
       SECTION_BUDGET_CHARS,
@@ -719,5 +716,34 @@ describe('large notes send their best sections, not whole pages', () => {
     const r = selectKnowledge(s, 'queue', { semanticSections: [sectionKey('billing', 'Summary')] });
     expect(r.perQuestion).toBe(false);
     expect(r.pages.map((n) => n.id)).toEqual(['billing', 'queue']);
+  });
+});
+
+describe('a long overview', () => {
+  const sent = (overviewChars: number, pages = 14): { parts: number; perQuestion: boolean } => {
+    const b = fresh();
+    overview(b.t, `## Purpose\n${'o'.repeat(overviewChars)}`);
+    for (let i = 0; i < pages; i++) page(b.t, idOf(i), bigText(`kw${i} shared`, 40));
+    map(
+      b.s,
+      Array.from({ length: pages }, (_, i) => idOf(i)),
+    );
+    const r = selectKnowledge(b.s, 'shared');
+    return { parts: r.pages.reduce((a, n) => a + n.text.length, 0), perQuestion: r.perQuestion };
+  };
+
+  it('takes no more of the parts’ room than what counts of it when sections are chosen for a question', () => {
+    const long = sent(38_000, 30);
+    expect(long).toEqual(sent(16_000, 30));
+    expect(long.perQuestion).toBe(true);
+    expect(long.parts).toBeGreaterThan(SECTION_BUDGET_CHARS / 2);
+  });
+
+  it('takes its own room, and leaves the parts theirs', () => {
+    const long = sent(38_000);
+    expect(long).toEqual(sent(16_000));
+    expect(long.parts).toBeGreaterThan(SECTION_BUDGET_CHARS / 2);
+    // The parts alone fit what may be sent whole beside an overview, however long it is.
+    expect(long.perQuestion).toBe(false);
   });
 });

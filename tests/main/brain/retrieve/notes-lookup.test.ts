@@ -7,6 +7,7 @@ import { syncProject } from '../../../../src/main/brain/sync-project';
 import { fakeGit } from '../../../helpers/fake-git';
 import { EVIDENCE_KINDS } from '../../../../src/main/brain/retrieve/evidence';
 import { SYSTEM_PAGE_MAX_CHARS, lookupNotes } from '../../../../src/main/brain/retrieve/notes';
+import { OPENING_CHARS } from '../../../../src/main/brain/understand/guide/notes';
 import { PAGE_LIMIT } from '../../../../src/main/brain/understand/page-text';
 import { NoteTree } from '../../../../src/main/brain/understand/tree';
 import type { NewNote } from '../../../../src/main/brain/model/note';
@@ -149,16 +150,30 @@ describe('bounds on the notes layer', () => {
     const t = new NoteTree(s);
     const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i} ${'w'.repeat(40)}`).join('\n');
     t.put(note({ id: 'system', kind: 'system', parent: null, title: 'Overview', text: lines(1000) }));
-    for (let i = 0; i < 20; i++)
-      t.attachChild('system', note({ id: `f${String(i).padStart(2, '0')}`, text: i === 3 ? lines(1000) : 'short' }));
+    for (let i = 0; i < 20; i++) t.attachChild('system', note({ id: `f${String(i).padStart(2, '0')}`, text: 'short' }));
     const r = lookupNotes(s, 'anything', { kinds });
     expect(r.features.map((n) => n.id)).toEqual(Array.from({ length: 20 }, (_, i) => `f${String(i).padStart(2, '0')}`));
     expect(r.system!.text.length).toBeLessThanOrEqual(SYSTEM_PAGE_MAX_CHARS);
-    expect(r.features[3].text.length).toBeLessThanOrEqual(PAGE_LIMIT);
-    for (const text of [r.system!.text, r.features[3].text]) {
+    // An opening this long and a full page are more than the notes' budget together, so the page is cut beside a short one.
+    t.put(note({ id: 'system', kind: 'system', parent: null, title: 'Overview', text: 'short' }));
+    t.put(note({ id: 'f03', parent: 'system', text: lines(1000) }));
+    const long = lookupNotes(s, 'anything', { kinds }).features[3].text;
+    expect(long.length).toBeLessThanOrEqual(PAGE_LIMIT);
+    for (const text of [r.system!.text, long]) {
       expect(text.split('\n').every((l) => /^line \d+ w{40}$/.test(l))).toBe(true);
     }
     expect(r.features[0].text).toBe('short');
+    s.close();
+  });
+});
+
+describe('the opening of the guide beside an answer', () => {
+  it('is kept whole up to the limit the opening is written within', () => {
+    const s = new Store(':memory:');
+    const text = `# The whole system\n\n${'The post goes by zeppelin.\n'.repeat(1_400)}The last line.`;
+    expect(text.length).toBeLessThan(OPENING_CHARS);
+    new NoteTree(s).put(note({ id: 'system', kind: 'system', parent: null, title: 'Overview', text }));
+    expect(lookupNotes(s, 'anything', { kinds }).system!.text).toBe(text);
     s.close();
   });
 });

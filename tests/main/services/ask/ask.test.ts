@@ -1,5 +1,5 @@
 /* eslint-disable require-yield -- the failing stub provider throws before it could yield */
-import { copyFileSync } from 'node:fs';
+import { copyFileSync, existsSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -105,6 +105,29 @@ function makeDeps(provider: LlmProvider, over: Partial<AskDeps> = {}): AskDeps {
   };
 }
 
+/** A lookup that found one piece of code, so that there is a block after the overview (which no citation can resolve to) to cite. */
+const looked: Partial<AskDeps> = {
+  lookup: async () => ({
+    hits: [
+      {
+        rel: 'src/queue.ts',
+        l0: 1,
+        l1: 2,
+        kind: 'code',
+        names: [],
+        scope: '',
+        text: 'claim()',
+        score: 1,
+        why: 'direct',
+      },
+    ],
+    passages: [],
+    places: [],
+    counts: '',
+    behind: () => [],
+  }),
+};
+
 function collect() {
   const out = {
     text: '',
@@ -129,8 +152,113 @@ const ask = (question: string, deps: AskDeps, projectId = 'p1') => {
   return askQuestion({ projectId, question, sink: c.sink }, deps).then(() => c.out);
 };
 
+describe('a question that waits for the project to be looked up', () => {
+  const waits = (signal: AbortSignal | undefined) =>
+    new Promise<() => void>((resolve) => signal?.addEventListener('abort', () => resolve(() => {}), { once: true }));
+
+  it('a typed one ends at the next cancel, with no model call and nothing told', async () => {
+    let cancels = 0;
+    const run = vi.fn();
+    const deps = makeDeps(fakeProvider, { run, cancelCount: () => cancels, ready: (_, signal) => waits(signal) });
+    const c = collect();
+    const asked = askQuestion({ projectId: 'p1', question: 'why', sink: c.sink }, deps);
+    cancels++;
+    await asked;
+    expect(run).not.toHaveBeenCalled();
+    expect([c.out.done, c.out.error]).toEqual([null, null]);
+  });
+
+  it('does not hold the index open while it waits, so that it can be removed', async () => {
+    const copy = join(tempDir('ask-removed-'), 'index.db');
+    copyFileSync(dbPath, copy);
+    const run = vi.fn();
+    const deps = makeDeps(fakeProvider, {
+      run,
+      indexPath: () => copy,
+      ready: async () => {
+        rmSync(copy);
+        return () => {};
+      },
+    });
+    const out = await ask('Where do we claim jobs?', deps);
+    expect(out.error).toBe(MSG_NOT_PREPARED);
+    expect(existsSync(copy)).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing of a project that was removed meanwhile', async () => {
+    let there = true;
+    const run = vi.fn();
+    const deps = makeDeps(fakeProvider, {
+      run,
+      project: () => (there ? { path: fx.project } : undefined),
+      ready: async () => {
+        there = false;
+        return () => {};
+      },
+    });
+    const out = await ask('Where do we claim jobs?', deps);
+    expect(out.error).toBe(MSG_UNKNOWN_PROJECT);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('asks the model that is chosen once the wait is over, with that provider’s way of citing', async () => {
+    let chosen = { provider: 'first', model: 'm', maxTokens: 700 };
+    const seen: LlmRequest[] = [];
+    const provider = stub('second', 'It is in the queue.', { seen });
+    const capabilities = vi.fn((id: string) => ({ ...provider.capabilities, nativeCitations: id === 'first' }));
+    const deps = makeDeps(provider, {
+      ...looked,
+      settings: () => ({ llm: chosen }),
+      capabilities,
+      ready: async () => {
+        chosen = { provider: 'second', model: 'later', maxTokens: 700 };
+        return () => {};
+      },
+    });
+    await ask('Where do we claim jobs?', deps);
+    expect(seen.map((r) => r.model)).toEqual(['later']);
+    expect(capabilities).toHaveBeenLastCalledWith('second');
+  });
+
+  it('says that a model is needed when none is chosen by the time the wait is over', async () => {
+    let model = 'm';
+    const run = vi.fn();
+    const deps = makeDeps(fakeProvider, {
+      run,
+      settings: () => ({ llm: { provider: fakeProvider.id, model, maxTokens: 700 } }),
+      ready: async () => {
+        model = '';
+        return () => {};
+      },
+    });
+    const out = await ask('Where do we claim jobs?', deps);
+    expect(out.error).not.toBeNull();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('leaves no timer running that watched for a cancel', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await ask(
+        'Where do we claim jobs?',
+        makeDeps(fakeProvider, { cancelCount: () => 0, ready: async () => () => {} }),
+      );
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets go of what was held once the question has been put together', async () => {
+    const release = vi.fn();
+    await ask('Where do we claim jobs?', makeDeps(fakeProvider, { ready: async () => release }));
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('a code question', () => {
-  it('is answered from the notes and sends no repository file', async () => {
+  it('sends no repository file when nothing was looked up', async () => {
     const out = await ask('Where do we claim jobs from the queue?', makeDeps(fakeProvider));
     expect(out.error).toBeNull();
     expect(out.text).not.toContain('src/queue.ts');
@@ -174,11 +302,11 @@ describe('questions the project cannot answer', () => {
   it('shows the model’s NOT_FOUND, with the question as it understood it and no references', async () => {
     const out = await ask(
       'Where do we claim jobs?',
-      makeDeps(stub('s', 'NOT_FOUND: where jobs are claimed', { cite: ['S1'] })),
+      makeDeps(stub('s', 'NOT_FOUND: where jobs are claimed', { cite: ['S2'] }), looked),
     );
     expect(out.done).toMatchObject({ notFound: 'where jobs are claimed', text: '', references: [] });
     // Streamed references are provisional: done.references is the authority and replaces them.
-    expect(out.refs.map((r) => r.blockId)).toEqual(['S1']);
+    expect(out.refs.map((r) => r.blockId)).toEqual(['S2']);
   });
 
   it('turns an answer with nothing but labels into NOT_FOUND with the question', async () => {
@@ -196,24 +324,25 @@ describe('references can only point at blocks the app supplied', () => {
   it('drops a citation id that was never supplied, and prototype keys', async () => {
     const out = await ask(
       'Where do we claim jobs?',
-      makeDeps(stub('s', 'It is in the queue.', { cite: ['S1', 'S999', '__proto__', 'constructor'] })),
+      makeDeps(stub('s', 'It is in the queue.', { cite: ['S1', 'S2', 'S999', '__proto__', 'constructor'] }), looked),
     );
-    expect(out.done?.references.map((r) => r.blockId)).toEqual(['S1']);
-    expect(out.refs.map((r) => r.blockId)).toEqual(['S1']);
+    // S1 is the overview and S2 what was looked up.
+    expect(out.done?.references.map((r) => r.blockId)).toEqual(['S1', 'S2']);
+    expect(out.refs.map((r) => r.blockId)).toEqual(['S1', 'S2']);
   });
 
   it('never lets a label reach the page: streamed text and final text carry none, even when one is split across deltas', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const out = await ask(
       'Where do we claim jobs?',
-      makeDeps(stub('s', ['Claimed in the queue [S', '1] and also [S77', '].'], { native: false })),
+      makeDeps(stub('s', ['Claimed in the queue [S', '2] and also [S77', '].'], { native: false }), looked),
     );
     const warned = warn.mock.calls.length;
     warn.mockRestore();
     expect(warned).toBe(0);
     expect(out.text).toBe('Claimed in the queue and also.');
     expect(out.done?.text).toBe('Claimed in the queue and also.');
-    expect(out.done?.references.map((r) => r.blockId)).toEqual(['S1']);
+    expect(out.done?.references.map((r) => r.blockId)).toEqual(['S2']);
   });
 
   it('asks a provider without native citations for labels, and a native one not to write them', async () => {
@@ -252,12 +381,12 @@ describe('the citation mode that counts is the one of the provider called', () =
 
   it('a native provider gets the native rules and only its reported citations count, labels stripped', async () => {
     const seen: LlmRequest[] = [];
-    const b = stub('b', 'Claimed in the queue [S2].', { native: true, cite: ['S1'], seen });
+    const b = stub('b', 'Claimed in the queue [S3].', { native: true, cite: ['S2'], seen });
     const labelled = { ...b.capabilities, nativeCitations: false };
     const out = await ask('Why do we claim jobs from the queue?', makeDeps(b, { capabilities: () => labelled }));
     expect(out.error).toBeNull();
-    expect(out.done?.references.map((r) => r.blockId)).toEqual(['S1']);
-    expect(out.done?.text).not.toContain('[S2]');
+    expect(out.done?.references.map((r) => r.blockId)).toEqual(['S2']);
+    expect(out.done?.text).not.toContain('[S3]');
     expect(seen[0].system[0].text.startsWith(RULES_NATIVE)).toBe(true); // the notes rules may follow
   });
 });

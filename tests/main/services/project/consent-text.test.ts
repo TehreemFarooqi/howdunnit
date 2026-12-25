@@ -92,11 +92,11 @@ describe('where the data goes', () => {
     }
   });
 
-  it('the line about what goes with each question mentions the code-comment lines of decision records', () => {
-    const line = disclosure(known).lines.find((l) => /with each question/i.test(l));
-    expect(line).toBeDefined();
-    expect(line).toMatch(/decision record/i);
-    expect(line).toMatch(/comment/i);
+  it('says that redacted lines of code and settings go with a question, to whichever provider it goes to', () => {
+    for (const info of PROVIDERS) {
+      const line = disclosure(info).lines.find((l) => /each question/i.test(l));
+      expect(line, info.providerName).toMatch(/redacted lines of the project's code and settings/);
+    }
   });
 
   it('prepareDisclosure on a Mac says this Mac', () => {

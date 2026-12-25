@@ -56,11 +56,8 @@ export const ERROR_TEXT: Record<string, string> = {
 
 export const MAP_FAILED = 'The map of the project could not be made. Try again.';
 
-export const PAGE_REWRITTEN = 'Wrote the page.';
-export const PAGE_NOT_REWRITTEN = 'The page could not be written.';
-export const SETTINGS_REWRITTEN = 'Wrote the settings page.';
 export const SETTINGS_NOT_WRITTEN = 'The settings page could not be written.';
-export const SYSTEM_NOT_WRITTEN = 'The page on how the system works could not be written.';
+export const SETTINGS_PARTLY_WRITTEN = 'Part of the settings page could not be written.';
 
 /** A stop in the middle of a build says how far the notes got. */
 export const withPages = (base: string, pages: { written: number; planned: number }): string =>
@@ -71,20 +68,19 @@ export function finishedMessage(o: {
   pagesThisBuild: number;
   pages: { written: number; planned: number };
   failed: number;
-  systemFailed: boolean;
   settingsFailed: boolean;
+  /** Some of the closing chapters never came. */
+  settingsPartly?: boolean;
+  /** Files that could not be gone through. */
+  filesUnread?: number;
 }): string {
   const lines = [
     `Wrote ${o.pagesThisBuild} ${o.pagesThisBuild === 1 ? 'page' : 'pages'}. ${o.pages.written} of ${o.pages.planned} topics have a page.`,
   ];
   if (o.failed > 0) lines.push(`${o.failed} could not be written.`);
-  if (o.systemFailed) lines.push(SYSTEM_NOT_WRITTEN);
   if (o.settingsFailed) lines.push(SETTINGS_NOT_WRITTEN);
+  if (o.settingsPartly) lines.push(SETTINGS_PARTLY_WRITTEN);
+  if (o.filesUnread)
+    lines.push(`${o.filesUnread} ${o.filesUnread === 1 ? 'file' : 'files'} could not be gone through.`);
   return lines.join(' ');
 }
-
-// The fixed replies a tool gives a model. They are model-facing text; tests/main/services/notes/build/build-requests.test.ts checks what a tool answers to a repeated or late hand-in.
-export const TOOL_STOPPED = 'Stopped: the build was stopped.';
-export const STORE_STOPPED = 'Stopped: the build was stopped; nothing more can be stored.';
-export const PAGE_ALREADY_STORED = 'The page is already stored.';
-export const MAP_ALREADY_HANDED_IN = 'The map was already handed in; it cannot be handed in again.';

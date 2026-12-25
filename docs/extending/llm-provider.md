@@ -15,8 +15,8 @@ A hosted provider has a fixed host and an API key, and no address setting, so no
 1. **Spec.** Add `src/shared/provider-specs/<vendor>.ts`, shaped like `anthropic.ts` beside it, and add it to `PROVIDER_SPECS` in `src/shared/providers.ts`. The spec is a `HostedSpec` (`src/shared/provider-specs/types.ts`): `kind: 'hosted'`, `id`, `displayName`, `host`, `apiPath`, `envKey`, and `models` for the four roles `answer`, `question`, `notes` and `extract`. Every provider id, the host table, the key ids, the default models and the order of the Settings list come from this array.
 2. **Vendor file.** Add `src/main/services/llm/<vendor>.ts` exporting an `LlmProvider<typeof spec.id>` (interface in `src/main/services/llm/provider.ts`). Take `id` and `displayName` from the spec, set `needsApiKey`, and set every capability flag. If the API speaks the OpenAI chat format, build it with `makeOpenAiLike` from `openai-like.ts`, with a style whose `hosted` is your provider's id.
 3. **Registry.** Add the vendor under its id in `BUILT_IN` in `src/main/services/llm/registry.ts`.
-4. **Model factory.** Add an entry to `MODEL_FACTORIES` in `src/main/services/llm/ai-sdk.ts`. It builds the AI SDK model that writes project notes and extracts decisions. Pass the key explicitly and the base URL from `PROVIDER_HOSTS`, with no environment fallback. An OpenAI-compatible API can use `createOpenAICompatible`, which is already installed; a vendor with its own AI SDK package also gets an `import('<package>')` line in `preloadAgentLibraries()` in the same file.
-5. **Prices.** Add every model the spec names to `src/main/services/llm/prices.ts`. Without a price the card shows no dollar figure.
+4. **Model factory.** Add an entry to `MODEL_FACTORIES` in `src/main/services/llm/ai-sdk.ts`. It builds the AI SDK model that writes project notes and extracts decisions. No call the build makes sends a tool. Pass the key explicitly and the base URL from `PROVIDER_HOSTS`, with no environment fallback. An OpenAI-compatible API can use `createOpenAICompatible`, which is already installed; a vendor with its own AI SDK package also gets an `import('<package>')` line in `preloadAgentLibraries()` in the same file.
+5. **Prices.** Add every model the spec names to `src/main/services/llm/prices.ts`. Without one for the `notes` model, the prepare sheet says that the prices are unknown.
 6. **Key variable.** Add the spec's `envKey` as an empty `NAME=` line to `.env.example`. An unpackaged run reads the key from that variable when none is stored.
 7. **Docs.** Add the provider's setup line and its column of default models to `docs/providers.md`, and add its row to the Provider capabilities table in [the architecture document](../architecture.md).
 
@@ -41,11 +41,11 @@ Copy the closest existing vendor: `ollama.ts` for a plain `fetch` stream, `gemin
 | Flag | What it turns on |
 |---|---|
 | `nativeCitations` | Source documents are sent as documents and the vendor yields `{ type: 'citation', blockIds }`. False: `messagesWithEvidence` and labels. |
-| `promptCaching` | `cacheable` system blocks are cached, and a meeting sends the project notes once at the start to warm the cache. The meeting screen says so. |
-| `strictTools` | The notes writer declares strict tool schemas. |
-| `cachedAgentSteps` | The notes writer marks its steps for caching. Only the Anthropic SDK reads the marks. |
+| `promptCaching` | `cacheable` system blocks are cached, and a meeting sends the overview of the project notes once at the start to warm the cache. The meeting screen says so. |
+| `cachedAgentSteps` | The notes build marks its requests for caching. Only the Anthropic SDK reads the marks. |
+| `promptChars` | How many characters of project text one preparation request may carry. Unstated counts as 200,000. |
 | `storeOptOut` | Notes builds send OpenAI's `store: false`. No effect elsewhere. |
-| `streaming`, `toolUse` | Informational; nothing reads them. Preparing a project always uses tool calls, so a provider that cannot call tools cannot prepare one. |
+| `streaming`, `toolUse`, `strictTools` | Change nothing: no call the app makes sends a tool. |
 
 Set a flag true only when the vendor really does it. The pipeline adapts to the flags; no provider fakes a feature.
 

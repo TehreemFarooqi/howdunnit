@@ -5,7 +5,7 @@ import { anthropicSpec } from '../../../shared/provider-specs/anthropic';
 import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
 import type { LlmEvent, LlmRequest, ModelInfo, SourceDocument, StreamEnd, VerifyResult } from '../../../shared/types';
 import { HOSTS } from './hosts';
-import { noRedirectFetch } from './no-redirect-fetch';
+import { liveFetch } from './no-redirect-fetch';
 import { totalInputTokens } from './prices';
 import {
   ConnectionClosedError,
@@ -171,6 +171,7 @@ export function makeAnthropicVendor<Id extends string>(o: {
       strictTools: true,
       cachedAgentSteps: true,
       storeOptOut: false,
+      promptChars: 1_000_000,
     },
 
     async listModels(ctx) {
@@ -284,6 +285,6 @@ export const howdunnitProvider = makeAnthropicVendor({
   hostOf: accountBaseOf,
   apiPath: howdunnitSpec.apiPath,
   needsApiKey: false,
-  fetch: noRedirectFetch,
+  fetch: liveFetch,
   keyAsXApiKey: true,
 });

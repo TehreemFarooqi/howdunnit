@@ -3,7 +3,9 @@ import { SESSION_KINDS, type DocKind } from '../types';
 import { NoteTree } from './tree';
 import type { NoteNode } from '../model/note';
 import { dirOf } from '../model/paths';
+import { isTopicPage } from './map';
 import { isSeedClass } from './seed-files';
+import { factHash, isFactKey } from './guide/fact-anchors';
 
 // The staleness pass after a sync. It reads the change log the sync left, each note's
 // snapshot of the hashes of the files it links to, and the history it cites. It never calls a model, logs nothing and
@@ -132,10 +134,22 @@ function markInTransaction(store: Store, now: number): StaleReport {
       because.push(...newTop.map((d) => `new top-level directory ${d}`), ...newSeed.map((rel) => `new ${rel}`));
     }
     because.push(...historyGone(n));
+    if (store.anchors.ofNote(n.id).some((a) => isFactKey(a.rel) && a.hash !== (factHash(store, a.rel) ?? a.hash)))
+      because.push('a fact it rests on changed');
 
     if (because.length === 0) continue;
     if (n.status !== 'stale') tree.setStatus(n.id, 'stale', now);
     report.stale.push({ id: n.id, because });
+  }
+
+  // The overview lists its parts, so with one of them gone it is out of date, whatever its own files say.
+  const system = notes.find((n) => n.kind === 'system');
+  const left = notes.filter((n) => isTopicPage(n.kind) && n.id !== 'settings' && report.dropped.includes(n.id));
+  if (system && left.length > 0) {
+    if (system.status !== 'stale') tree.setStatus(system.id, 'stale', now);
+    let entry = report.stale.find((s) => s.id === system.id);
+    if (!entry) report.stale.push((entry = { id: system.id, because: [] }));
+    entry.because.push(...left.map((n) => `part ${n.title} left`));
   }
 
   report.uncovered = pending

@@ -1,0 +1,164 @@
+import { execFile } from 'node:child_process';
+import { createReadStream, existsSync } from 'node:fs';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { text } from 'node:stream/consumers';
+import { promisify } from 'node:util';
+
+// On Windows git opens a path that begins with two slashes on another computer, and signs in there with the user's name.
+// A project's repository can name such a path and git has no switch against it. Git reads its own settings files here.
+
+const execFileAsync = promisify(execFile);
+
+/** Git also takes such a path behind `:(optional)` and `%(prefix)`. */
+const AWAY = /(?:^|\))[\\/][\\/?]/;
+/** A project that lies on another computer itself; `\\?\C:\` is a long path of this one. */
+const ON_SHARE = /^[\\/]{2}(?![?.][\\/]+[A-Za-z]:)/;
+/** The settings whose value git opens as a path. */
+const OPENED =
+  /^(?:include(?:if\..*)?\.path|core\.(?:worktree|excludesfile|attributesfile|hookspath)|blame\.ignorerevsfile|mailmap\.file|diff\.orderfile)$/s;
+/** An include git resolves against where it is installed or another user's folder. */
+const ELSEWHERE = /^(?:%\(|~(?![\\/]))/;
+/** The most read of one file, of git's answer about one, and of files followed; past any counts as away. */
+const [MAX_BYTES, MAX_ANSWER, MAX_FILES, MAX_WORKTREES, HELD_MS] = [1 << 20, 16 << 20, 100, 1000, 60_000];
+
+class Away extends Error {}
+
+/** `path` as git takes it from a file in `base`; a throw when it is on another computer. */
+function near(base: string, path: string): string {
+  // A drive letter with no slash is taken from the folder git runs in, not from the file that names it.
+  if (AWAY.test(path) || /^.:(?![\\/])/s.test(path)) throw new Away();
+  return path.startsWith('~/') ? join(homedir(), path.slice(2)) : resolve(base, path);
+}
+
+const statOf = (file: string) => stat(file).catch(() => undefined);
+
+/** The text of a file, or undefined where there is none to read. */
+async function read(file: string): Promise<string | undefined> {
+  if (((await statOf(file))?.size ?? 0) > MAX_BYTES) throw new Away();
+  return readFile(file, 'utf8').catch(() => undefined);
+}
+
+const real = async (path: string): Promise<string> => (await realpath(path).catch(() => path)).toLowerCase();
+const oneLine = (text: string): string => text.replace(/(?<![\r\n])[\r\n]+$/, '');
+/** The folder a `.git` in `dir` stands for: itself, or where its one line leads. */
+async function gitDirOf(dir: string): Promise<string | undefined> {
+  const link = await read(join(dir, '.git'));
+  if (link === undefined) return join(dir, '.git');
+  return link.startsWith('gitdir: ') ? near(dir, oneLine(link.slice(8))) : undefined;
+}
+
+async function commonOf(gitDir: string): Promise<string> {
+  const common = await read(join(gitDir, 'commondir'));
+  return common === undefined ? gitDir : near(gitDir, oneLine(common));
+}
+
+/** Follows the files that `next` names, each once. */
+async function follow(first: string[], next: (file: string) => Promise<string[]>): Promise<void> {
+  const files = new Set(first);
+  for (const file of files) {
+    for (const found of await next(file)) files.add(found);
+    if (files.size > MAX_FILES) throw new Away();
+  }
+}
+
+/** The files one settings file includes; a throw when a value leads elsewhere. `folder`: see `check`. */
+async function included(file: string, folder?: string): Promise<string[]> {
+  if (!(await statOf(file))?.isFile()) return [];
+  // `GIT_DIR` names what cannot exist, so that git looks for no repository.
+  const env = { ...process.env, GIT_DIR: join(file, 'none') };
+  const args = ['config', '--file', file, '--no-includes', '--list', '-z'];
+  const options = { maxBuffer: MAX_ANSWER, timeout: HELD_MS, windowsHide: true, env };
+  // A git that could not be started opens nothing; one that ends over a file would stop there too.
+  const { stdout } = await execFileAsync('git', args, options).catch((e: NodeJS.ErrnoException) =>
+    e.syscall?.startsWith('spawn') ? { stdout: '' } : Promise.reject(new Away()),
+  );
+  const paths: string[] = [];
+  for (const entry of stdout.split('\0')) {
+    const at = entry.indexOf('\n');
+    const [key, value] = [entry.slice(0, at), entry.slice(at + 1)];
+    if (at < 0 || !OPENED.test(key)) continue;
+    if (AWAY.test(value)) throw new Away();
+    // Git lists the folder a repository names here as the project; a junction or `subst` is the same folder.
+    if (key === 'core.worktree' && folder && (await real(resolve(dirname(file), value))) !== (await real(folder)))
+      throw new Away();
+    if (!key.startsWith('include')) continue;
+    const path = value.replace(/^:\(optional\)/, '');
+    if (ELSEWHERE.test(path)) throw new Away();
+    paths.push(near(dirname(file), path));
+  }
+  return paths;
+}
+
+async function check(gitDir: string, folder: string): Promise<void> {
+  const common = await commonOf(gitDir);
+  const own = [join(common, 'config'), join(gitDir, 'config.worktree')];
+  // Git takes `core.worktree` from the first only in a git folder that is its own common folder.
+  const named = common === gitDir ? own : own.slice(1);
+  await follow(own, (file) => included(file, named.includes(file) ? folder : undefined));
+  await follow([join(common, 'objects')], async (objects) =>
+    ((await read(join(objects, 'info', 'alternates'))) ?? '')
+      .split(/\r?\n/)
+      .filter((line) => line && !line.startsWith('#'))
+      .map((line) => {
+        // Git reads a line in quotes as C text, where any byte can be written as a number: it is not read here.
+        if (line.startsWith('"') && line.includes('\\')) throw new Away();
+        return near(objects, line.replace(/^"|"$/g, ''));
+      }),
+  );
+  // `git worktree list` opens what each of these names.
+  const worktrees = await readdir(join(common, 'worktrees')).catch(() => []);
+  if (worktrees.length > MAX_WORKTREES) throw new Away();
+  for (const name of worktrees) near(common, oneLine((await read(join(common, 'worktrees', name, 'gitdir'))) ?? ''));
+}
+
+/** Every repository from `root` upwards: git goes on past a folder that turns out to be none. */
+async function above(root: string): Promise<void> {
+  for (let dir = root; ; dir = dirname(dir)) {
+    const linked = existsSync(join(dir, '.git')) ? await gitDirOf(dir) : undefined;
+    if (linked !== undefined) await check(linked, dir);
+    // A repository without a `.git` begins its `HEAD` so; git reads no more than this.
+    const head = await text(createReadStream(join(dir, 'HEAD'), { end: 255 })).catch(() => '');
+    if (/^(?:ref:|[0-9a-f]{40})/i.test(head)) await check(dir, dir);
+    if (dirname(dir) === dir) return;
+  }
+}
+
+/** Every `.git` further down, which the listing of new files follows: where it leads, not its settings. */
+async function below(root: string): Promise<void> {
+  const todo = [root];
+  const look = async (dir: string): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      if (entry.name.toLowerCase() === '.git') {
+        const gitDir = await gitDirOf(dir);
+        if (gitDir !== undefined) await commonOf(gitDir);
+      } else if (entry.isDirectory()) todo.push(join(dir, entry.name));
+    }
+  };
+  while (todo.length > 0) await Promise.all(todo.splice(-16).map(look));
+}
+
+const held = new Map<string, { until: number; away: Promise<boolean> }>();
+
+/** The outcome of one look, kept for a minute: a sync asks before each of thousands of calls. */
+function once(key: string, look: () => Promise<void>): Promise<boolean> {
+  const hit = held.get(key);
+  if (hit && hit.until > Date.now()) return hit.away;
+  const away = look().then(
+    () => false,
+    (e: unknown) => e instanceof Away || Promise.reject(e),
+  );
+  held.set(key, { until: Date.now() + HELD_MS, away });
+  return away;
+}
+
+/**
+ * Whether git, run in `root`, would be led to another computer by what a repository says; `others` is for the command
+ * that lists new files. Never for a project that itself lies on such a path: its history is read as before.
+ */
+export async function reachesAway(root: string, others: boolean): Promise<boolean> {
+  if (ON_SHARE.test(root)) return false;
+  const dir = resolve(root);
+  return (await once(dir, () => above(dir))) || (others && (await once(`${dir}\0others`, () => below(dir))));
+}

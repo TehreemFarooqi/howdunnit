@@ -23,10 +23,11 @@ import { openFailedMessage, type MeetingService, type MeetingDeps, type MeetingE
 import { MSG_NOT_STARTED, createAgreementStore, type AgreementStore, type LiveInputs } from './meeting-agreement';
 import { endMeetingAnswer } from './meeting-ask';
 import type { NotesService } from '../notes/notes';
-import { readProject, setActiveProject } from '../project/projects';
+import { indexPathFor, readProject, setActiveProject } from '../project/projects';
 import { askQuestionCall, defaultQuestionCallDeps } from './question-call';
 import { getSecret } from '../config/secrets';
 import { warmSemantic } from '../notes/semantic';
+import { lookups } from '../lookup/lookups';
 import { settings } from '../config/settings';
 import { accountListening } from '../stt/account-listening';
 import { getSttProvider } from '../stt/registry';
@@ -174,6 +175,7 @@ export function realMeetingDeps(
     onEnded: () => {
       callContext.clear();
       endMeetingAnswer();
+      lookups.endMeeting();
     },
     autoAnswer: () => settings().get().meeting.autoAnswer,
     // The question call goes out from main, to the answers provider, on its fast model; the service decides when. The project is
@@ -192,8 +194,11 @@ export function realMeetingDeps(
     },
     topicSearch: (text, projectId) => topicSearchForProject(projectId, text),
     // Matching by meaning is an extra: load the local model and build the vectors of the notes in the background.
-    warmTopics: (projectId) => warmSemantic(projectId),
-    // One request at meeting start loads the answers provider's prompt cache with the answer rules and the notes (or only their system page): no speech in it.
+    warmTopics: (projectId) => {
+      warmSemantic(projectId);
+      void lookups.warm(indexPathFor(projectId), 'meeting');
+    },
+    // One request at meeting start loads the answers provider's prompt cache with the answer rules and the overview of the notes: no speech in it.
     warmCache: (projectId, signal) => warmAnswerCache(projectId, signal, defaultWarmDeps()),
     answerDestination: () => answerDestination(settings().get().llm),
     onAutoPaused: () => sendToOverlay(IPC.evAutoPaused, undefined),

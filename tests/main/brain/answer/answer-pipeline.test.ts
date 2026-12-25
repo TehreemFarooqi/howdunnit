@@ -3,7 +3,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { prepareAsk } from '../../../../src/main/brain/answer/pipeline';
-import { ANSWER_VOICE, RULES_LABELLED, RULES_NATIVE } from '../../../../src/main/brain/answer/prompt';
+import { ANSWER_VOICE, RULES_LABELLED, RULES_NATIVE, LISTENERS } from '../../../../src/main/brain/answer/prompt';
 import { Store } from '../../../../src/main/brain/index/store';
 import { MAX_HITS } from '../../../../src/main/brain/retrieve/evidence';
 
@@ -51,7 +51,10 @@ describe('prepareAsk', () => {
     expect(r.evidence.documents[0].kind).toBe('history');
     expect(r.request!.documents).toEqual(r.evidence.documents);
     expect(r.request!.messages).toEqual([
-      { role: 'user', content: `${ANSWER_VOICE}\nAnswer shape: brief\nQuestion: how does claimJobs work?` },
+      {
+        role: 'user',
+        content: `${ANSWER_VOICE}\nAnswer shape: brief\nQuestion: how does claimJobs work?\n${LISTENERS}`,
+      },
     ]);
     expect(r.request!.model).toBe('claude-sonnet-5-5');
     expect(r.request!.maxTokens).toBe(700);

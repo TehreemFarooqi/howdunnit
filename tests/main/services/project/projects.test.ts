@@ -292,6 +292,20 @@ describe('the index of a project', () => {
     expect(() => deleteIndex('0123456789abcdef')).toThrow('Unknown project.');
   });
 
+  it('delete drops the lookup held of that index, before it removes the files', async () => {
+    const { addProject, deleteIndex, indexPathFor } = await load();
+    const { lookups } = await import('../../../../src/main/services/lookup/lookups');
+    const folder = join(base, 'held');
+    mkdirSync(folder);
+    const { id } = addProject(folder);
+    const db = indexPathFor(id);
+    mkdirSync(join(h.dir, 'projects'), { recursive: true });
+    writeFileSync(db, 'x');
+    const drop = vi.spyOn(lookups, 'drop').mockImplementation((path) => expect(existsSync(path)).toBe(true));
+    deleteIndex(id);
+    expect(drop).toHaveBeenCalledExactlyOnceWith(db);
+  });
+
   it('delete asks a running background vector sync of that index to stop, before it removes the files', async () => {
     const { addProject, deleteIndex, indexPathFor } = await load();
     const { beginWarm } = await import('../../../../src/main/services/notes/semantic-sync');

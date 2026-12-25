@@ -6,7 +6,7 @@ import { gitCommitFiles, gitCommits, gitWorktrees, runGit, type GitRunner } from
 import { encodeProjectPath, isInside, pathKey } from './paths';
 import { resolveCalls } from './calls';
 import { rebuildGraph } from './graph';
-import { redactDocs, redactTexts } from './redact';
+import { isSettingsFile, redactDocs, redactTexts } from './redact';
 import { sharedNames } from './scope';
 import { chunkLines } from './chunks';
 import { langOf, roleOf } from './facts';
@@ -369,7 +369,9 @@ async function storeWindowed(
   let lines = 0;
   const hasher = lineHasher();
   try {
-    for await (const w of readWindows(f.abs, { redact: async (t) => (await redactTexts([t]))[0] })) {
+    for await (const w of readWindows(f.abs, {
+      redact: async (t) => (await redactTexts([t], isSettingsFile(f.rel)))[0],
+    })) {
       // The binary check saw only the first 64 KiB; a NUL further in means the file is not text.
       if (w.lines.some((l) => l.includes('\0'))) return skip('binary');
       chunks.push(...chunkLines(f.rel, w.lines, w.firstLine, f.abs, f.mtimeMs));

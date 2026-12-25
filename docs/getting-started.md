@@ -40,7 +40,7 @@ Under **Sources** are the code files behind the answer, including the files a ci
 
 Select **Connect new project**, choose a folder, read the sheet and select **Prepare project**. Preparing has no spending cap. The sheet says who bills you for the build and gives a typical time; your provider's bill is the real figure. The card shows progress and the time left, and no dollar amount. **Stop** keeps the pages already written, and **Continue preparing** picks up where the build left off, also after a restart.
 
-After you change the code, **Catch up on changes** rewrites the pages that are out of date or missing, and reads any history a preparation left unread. A card that says **Ready, history left** can answer already; **Continue preparing** reads the rest. **Remove project**, in the card's menu, deletes the project's index, project notes and agreement from your PC. [Privacy and consent](privacy-and-consent.md) says what each action sends.
+After you change the code, **Catch up on changes** rewrites the paragraphs of the notes that rest on changed files, writes what is missing, and reads any history a preparation left unread. A card that says **Ready, history left** can answer already; **Continue preparing** reads the rest. **Remove project**, in the card's menu, deletes the project's index, project notes and agreement from your PC. [Privacy and consent](privacy-and-consent.md) says what each action sends.
 
 ## Meetings
 
@@ -81,7 +81,7 @@ On Windows, **Hide the meeting bar from screen shares** asks Windows to leave th
 | Build, packaging or installation fails | Read the lines above the failing step. If installing failed, close any open copy of Howdunnit and run setup again. |
 | Windows or antivirus blocks the unsigned build | Check the protection tool's history and put the exact message in a bug report. |
 | "Add an API key for _provider_ to use your projects." or "Choose a model for _provider_ to use your projects." | Open **Settings → Answers**, enter and test the key, or choose a model. |
-| A banner says you are signed out of Howdunnit | The session ended: you signed out, or the server ended it. Select **Sign in** in the banner; nothing else changes and your projects stay. Or select **Use your own API keys**. |
+| A banner says you are signed out of Howdunnit | The session ended: you signed out, or the server ended it. Select **Sign in** in the banner; nothing else changes and your projects stay. |
 | The account panel says the account is stopped | The panel offers **Sign out**. The app has no control that changes the account's state. |
 | An answer says the allowance for this month is used up, or that requests are paused | The Howdunnit account refused the request. The allowance starts again next month; for a pause, try again later. |
 | The provider reports no credit | Top up the provider's balance or quota, then choose **Continue preparing**. |

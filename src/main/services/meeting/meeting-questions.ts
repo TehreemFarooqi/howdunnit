@@ -60,14 +60,14 @@ export type DetectorDeps = Pick<
   'questionCall' | 'autoAnswer' | 'startEarlyAnswer' | 'onAutoQuestion' | 'now' | 'windowChars'
 >;
 
-/** Finds the questions of the other side for automatic answers: one question call per turn, started at the early signal or at the end of the turn. */
+/** Finds the questions of the other side for automatic answers: a question call for each turn, started at a question mark, at the early signal or at the end of the turn, and again when other words follow. */
 export class QuestionDetector {
   /** The last detected question, held until the overlay takes it or a manual Ask replaces it. In memory only. */
   private held: HeldQuestion | null = null;
   /**
-   * Work started at the speech service's early end-of-turn signal for one turn of the other side: its question call, and the answer
-   * started when that call wrote a question. Nothing of it is shown until the turn ends with the same words; `resumed`, other words,
-   * a newer turn, a change of answer destination, a manual Ask and the end of the meeting all drop it. In memory only.
+   * Work started before one turn of the other side has ended, at a question mark or at the speech service's early signal: its question
+   * call, and the answer started when that call wrote a question. Nothing of it is shown until the turn ends with the same words;
+   * `resumed`, other words, a newer turn, a change of answer destination, a manual Ask and the end of the meeting all drop it. In memory only.
    */
   private early: EarlyWork | null = null;
   /** The question call in flight for automatic answers, if any. A newer finished turn of the other side aborts it; the end and a manual Ask abort it too. */
@@ -81,6 +81,19 @@ export class QuestionDetector {
     private readonly host: DetectorHost,
     private readonly deps: DetectorDeps,
   ) {}
+
+  /**
+   * More words of an open turn of the other side. Work started for fewer words ends. A question mark starts work as the early signal does:
+   * the words of a question are complete about 0.3 s after its last sound, and the signal waits for silence (0.3 to 1.3 s; 7 spoken test
+   * questions). A call still out for another turn is left to finish.
+   */
+  heard(turnIndex: number): void {
+    const turn = this.host.tail.turns().find((x) => x.speaker === 'others' && x.index === turnIndex);
+    if (!turn || turn.final) return;
+    if (this.early?.index === turnIndex && normalisedWords(turn.text) !== this.early.words) this.cancelEarly();
+    if (!turn.text.endsWith('?') || (this.callAbort && this.early?.index !== turnIndex)) return;
+    this.launchQuestionCall(turnIndex, true);
+  }
 
   /** The speech service's early end-of-turn signal for a turn of the other side. */
   eager(turnIndex: number): void {
@@ -160,8 +173,8 @@ export class QuestionDetector {
 
   /**
    * Starts the question call for one turn of the other side, when automatic answers may run now and the rules do not call it small talk or
-   * too short. A newer turn ends the call in flight. At the early signal the call's question is held until the turn ends with the same
-   * words. Never throws into the meeting, and nothing about the turn is logged.
+   * too short. A newer turn ends the call in flight. Before the end of the turn (`early`) the call's question is held until the turn ends
+   * with the same words. Never throws into the meeting, and nothing about the turn is logged.
    */
   private launchQuestionCall(turnIndex: number, early: boolean): void {
     try {

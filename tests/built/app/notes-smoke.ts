@@ -1,27 +1,67 @@
 // Entry for tests/built/notes-smoke.test.ts only, built by its own entry in electron.vite.config.ts: the BUILT bundle (out/main/testing/notes-smoke.js) is run under Electron's Node
 // (ELECTRON_RUN_AS_NODE=1) to prove that the staged notes build loads the ESM-only AI SDK packages and calls runAgent. It
-// imports nothing from Electron, runs against an in-memory index with a map already stored and a stubbed fetch, and
+// imports nothing from Electron, runs against an in-memory index of three small files and a stubbed fetch, and
 // contacts no network.
+import { redactTexts } from '../../../src/main/brain/index/redact';
 import { REPO_SCHEMA, Store } from '../../../src/main/brain/index/store';
-import { buildMapDigest } from '../../../src/main/brain/understand/map-digest';
 import { NoteTree } from '../../../src/main/brain/understand/tree';
 import { buildNotes } from '../../../src/main/services/notes/build/orchestrator';
 
 const MODEL = 'claude-sonnet-5-5';
 const FILES = ['a.ts', 'b.ts', 'c.ts'];
 
-function reply(content: unknown[], usage: { input_tokens: number; output_tokens: number }, stop: string): Response {
-  const body = {
+const OPENING = `# The whole system\n\nIt starts in \`a.ts\`, stores one thing and stops.\n\n# The parts\n\n${FILES.map(
+  (rel) => `### ${rel[0].toUpperCase()}\nPeople say: ${rel[0]}\nIn the code: main\nFiles: ${rel}`,
+).join('\n\n')}`;
+const CHAPTERS = ['What can be set', 'Easily mixed up', 'What it does not do', 'Building, running and releasing'];
+
+/** The reply to what a request asks, in the form the app reads. */
+function answerTo(message: string): string {
+  if (/^=== file \d+: /m.test(message))
+    return [...message.matchAll(/^=== file \d+: .+\n(\d+) /gm)]
+      .map((m, i) => `${i + 1} ${m[1]}-${m[1]} | It holds one number. | what is in it`)
+      .join('\n');
+  if (message.startsWith('Write the opening')) return OPENING;
+  const named = /Now write these parts of the guide: (.+)\. The other parts/.exec(message)?.[1];
+  if (named)
+    return [...named.matchAll(/"([^"]+)"/g)]
+      .map((m) => `## ${m[1]}\n\nIt stores one page and stops, in \`${m[1].toLowerCase()}.ts\`.`)
+      .join('\n\n');
+  return CHAPTERS.map((c) => `## ${c}\n\nNothing, see \`a.ts\`.`).join('\n\n');
+}
+
+function reply(text: string, stream: boolean): Response {
+  const message = {
     id: 'msg_1',
     type: 'message',
     role: 'assistant',
     model: MODEL,
-    content,
-    stop_reason: stop,
+    content: [] as unknown[],
+    stop_reason: null as string | null,
     stop_sequence: null,
-    usage,
+    usage: { input_tokens: 1200, output_tokens: 1 },
   };
-  return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  if (!stream) {
+    const body = {
+      ...message,
+      content: [{ type: 'text', text }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 1200, output_tokens: 100 },
+    };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+  const events = [
+    { type: 'message_start', message },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 100 } },
+    { type: 'message_stop' },
+  ];
+  return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(''), {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  });
 }
 
 async function main(): Promise<void> {
@@ -31,34 +71,16 @@ async function main(): Promise<void> {
     store.fileTable.replaceFileIndex({
       path: `/p/${rel}`,
       rel,
-      lang: 'ts',
+      lang: 'typescript',
       role: 'code',
       method: 'regex',
-      lines: 3,
+      lines: 1,
       pathTokens: rel,
       symbolTokens: '',
       symbols: [],
       imports: [],
+      pieces: [{ ord: 0, l0: 1, l1: 1, kind: 'code', names: ['one'], scope: '', text: 'export const one = 1;' }],
     });
-  // The map is stored already, as a first build leaves it, so the build starts at the pages and ends with the system page.
-  const digest = buildMapDigest(store);
-  store.topics.replaceMap(
-    FILES.map((rel, i) => ({
-      id: `t-${rel[0]}`,
-      kind: 'functionality' as const,
-      parent: null,
-      title: `Topic ${i}`,
-      summary: `About ${rel}.`,
-      importance: 3,
-      aliases: [],
-      depth: 0,
-      status: 'planned' as const,
-      updatedAt: Date.now(),
-    })),
-    FILES.map((rel) => ({ topicId: `t-${rel[0]}`, rel, role: 'core' as const })),
-    [],
-  );
-  store.meta.set('map-seen', JSON.stringify(digest.important));
 
   const hosts = new Set<string>();
   let calls = 0;
@@ -67,46 +89,10 @@ async function main(): Promise<void> {
       new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url).host,
     );
     calls += 1;
-    const body = JSON.parse(String(init?.body ?? '{}')) as {
-      tools?: { name: string }[];
-      messages?: { content: unknown }[];
-    };
-    const names = (body.tools ?? []).map((t) => t.name);
-    const last = body.messages?.at(-1)?.content;
-    if (Array.isArray(last) && last.some((c: { type?: string }) => c.type === 'tool_result'))
-      return reply([{ type: 'text', text: 'Done.' }], { input_tokens: 1300, output_tokens: 5 }, 'end_turn');
-    // A tracing run says at once that it is done; with no note the page is written by the single run that follows.
-    const call = names.includes('done_tracing')
-      ? { name: 'done_tracing', input: {} }
-      : names.includes('submit_system')
-        ? {
-            name: 'submit_system',
-            input: {
-              lead: 'A tiny project that the smoke test builds a system page for.',
-              purpose: 'It exists so that the smoke test can store the system page.',
-              flow: 'It starts, it stores one page and it stops, which is all the test needs.',
-              parts: 'It has one part, a.ts.',
-              boundaries: 'It talks to nothing.',
-              running: 'It is started by hand.',
-              sources: [{ file: 'a.ts', start: 1, end: 3, part: 'flow' }],
-            },
-          }
-        : {
-            name: 'submit_page',
-            input: {
-              lead: 'A tiny project that the smoke test builds a page for.',
-              does: 'It does nothing but exist, so the smoke test can store a page.',
-              how: 'It starts, it stores one page and it stops, which is all the test needs.',
-              setsUp: 'It sets up nothing.',
-              dependsOn: 'It depends on nothing.',
-              sources: [{ file: 'a.ts', start: 1, end: 3, part: 'how' }],
-            },
-          };
-    return reply(
-      [{ type: 'tool_use', id: `t${calls}`, ...call }],
-      { input_tokens: 1200, output_tokens: 100 },
-      'tool_use',
-    );
+    const body = JSON.parse(String(init?.body ?? '{}')) as { stream?: boolean; messages: { content: unknown }[] };
+    const last = body.messages.at(-1)!.content;
+    const message = typeof last === 'string' ? last : (last as { text?: string }[]).map((c) => c.text ?? '').join('');
+    return reply(answerTo(message), body.stream === true);
   }) as typeof fetch;
 
   const result = await buildNotes({
@@ -119,8 +105,11 @@ async function main(): Promise<void> {
     meetingActive: () => false,
   });
   const stored = new NoteTree(store).node('system');
+  // A shape only secretlint knows: the built app carries its rules.
+  const [redacted] = await redactTexts([['dop', '_v1_', '0123456789abcdef'.repeat(4)].join('')]);
   console.log(
     JSON.stringify({
+      redacted,
       reason: result.reason,
       written: result.written,
       steps: result.steps,

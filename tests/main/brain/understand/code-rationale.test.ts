@@ -18,7 +18,6 @@ import {
   buildEpisodes,
 } from '../../../../src/main/brain/understand/episodes';
 import type { Episode } from '../../../../src/main/brain/model/episode';
-import { functionalityEntry } from '../../../../src/main/brain/understand/pages';
 import type { Topic, TopicFile } from '../../../../src/main/brain/model/topic';
 import {
   DEFAULT_MAX_EPISODES,
@@ -623,17 +622,6 @@ describe('records from code', () => {
     const text = store.docs.docsByLocator('decisions', d.id)[0].text;
     expect(text).toContain('Sources: src/a.ts:1-2');
     expect(text).toContain(COMMENT_UNVERIFIED_NOTE);
-  });
-
-  it("leaves a record on an unconfirmed comment out of the page writer's material, keeping it in the records", async () => {
-    const store = fresh();
-    const d = await store1(store, raw({ codeQuote: undefined }));
-    store.topics.replaceMap([topic('logs')], [tf('logs', 'src/a.ts')], []);
-    store.topics.replaceDecisionTopics([{ decisionId: d.id, topicId: 'logs' }]);
-    const seed = functionalityEntry(store, 'logs');
-    expect(seed).not.toContain(`[decision:${d.id}]`);
-    expect(store.decisions.get(d.id)).toBeDefined();
-    expect(store.topics.decisionsOfTopic('logs').map((x) => x.id)).toContain(d.id);
   });
 
   it('gives an answer reference that is a code reference to those lines', async () => {

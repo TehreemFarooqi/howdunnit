@@ -21,7 +21,7 @@ vi.mock(
   () => (h.loaded.push('@ai-sdk/openai-compatible'), { createOpenAICompatible: () => () => ({}) }),
 );
 vi.mock('@secretlint/core', () => (h.loaded.push('@secretlint/core'), { lintSource: async () => ({ messages: [] }) }));
-vi.mock('@secretlint/secretlint-rule-preset-recommend', () => (h.loaded.push('@secretlint/preset'), { rules: [] }));
+vi.mock('@secretlint/core/builtin', () => (h.loaded.push('@secretlint/rules'), { recommendedRules: [] }));
 
 const PREPARATION = [
   '@ai-sdk/anthropic',
@@ -29,7 +29,7 @@ const PREPARATION = [
   '@ai-sdk/openai',
   '@ai-sdk/openai-compatible',
   '@secretlint/core',
-  '@secretlint/preset',
+  '@secretlint/rules',
   'ai',
 ];
 
@@ -74,7 +74,7 @@ describe('preparation libraries load on first use', () => {
   it('the first scan for secrets loads secretlint, once', async () => {
     const { redactTexts } = await import('../../../../src/main/brain/index/redact');
     expect(await redactTexts(['hello'])).toEqual(['hello']);
-    expect(h.loaded.filter((n) => n.startsWith('@secretlint'))).toEqual(['@secretlint/core', '@secretlint/preset']);
+    expect(h.loaded.filter((n) => n.startsWith('@secretlint'))).toEqual(['@secretlint/core', '@secretlint/rules']);
     await redactTexts(['again']);
     expect(h.loaded.filter((n) => n.startsWith('@secretlint'))).toHaveLength(2);
   });

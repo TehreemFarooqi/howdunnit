@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-/** The layout version `PRAGMA user_version` holds once the tables below are in place. The layout has this one version; an index of another version is not opened. */
-export const SCHEMA_VERSION = 1;
+/** The layout version `PRAGMA user_version` holds once the tables below are in place. An index stamped with another version is not opened. */
+export const SCHEMA_VERSION = 2;
 
 /** Per-connection settings, run at every open (journal_mode must run outside a transaction). */
 export const CONNECTION = `PRAGMA journal_mode = WAL;
@@ -9,9 +9,9 @@ PRAGMA synchronous = NORMAL;
 PRAGMA busy_timeout = 2000;`;
 
 /**
- * Version 1's tables. A change an older index cannot work with (a changed column, a table the code now needs) raises SCHEMA_VERSION.
- * Nothing rebuilds an older index on its own, because its notes cost money to write: it is refused, and the project has to be read
- * again. A table the code no longer uses is dropped here without a raise: an older index keeps it, unused.
+ * Version 2's tables. A change an index cannot work with (a changed column, a table the code now needs) raises SCHEMA_VERSION.
+ * Nothing rebuilds an index of another version on its own, because its notes cost money to write: it is refused, and the
+ * project has to be read again. A table the code no longer uses is dropped here without a raise: an index keeps it, unused.
  */
 export const BASELINE = `
 CREATE TABLE IF NOT EXISTS docs (
@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS docs (
 CREATE INDEX IF NOT EXISTS docs_source ON docs(source);
 CREATE INDEX IF NOT EXISTS docs_lines ON docs(source, l0);
 CREATE INDEX IF NOT EXISTS docs_locator ON docs(source, locator);
+-- The documents of the history are listed by kind for every question, without reading the text of the others.
+CREATE INDEX IF NOT EXISTS docs_kind ON docs(kind, source, locator);
 CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(
   text, content='docs', content_rowid='id', tokenize='porter unicode61 remove_diacritics 2'
 );
@@ -68,6 +70,7 @@ CREATE TABLE IF NOT EXISTS file_index (
   rank REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS file_index_stem ON file_index(stem);
+CREATE INDEX IF NOT EXISTS file_index_rel ON file_index(rel);
 CREATE VIRTUAL TABLE IF NOT EXISTS file_fts USING fts5(
   path_tokens, symbol_tokens, summary, content='file_index', content_rowid='id', tokenize='porter unicode61 remove_diacritics 2'
 );
@@ -214,6 +217,23 @@ CREATE TABLE IF NOT EXISTS note_section_vectors (
   note_id TEXT NOT NULL, section TEXT NOT NULL, model TEXT NOT NULL, vec BLOB NOT NULL,
   PRIMARY KEY (note_id, section)
 );
+CREATE TABLE IF NOT EXISTS pieces (
+  id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, ord INTEGER NOT NULL, l0 INTEGER NOT NULL, l1 INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('code','config','test')), names TEXT NOT NULL, scope TEXT NOT NULL, text TEXT NOT NULL, hash TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pieces_file ON pieces(file_id, ord);
+CREATE INDEX IF NOT EXISTS pieces_hash ON pieces(hash);
+CREATE TABLE IF NOT EXISTS entries (
+  id INTEGER PRIMARY KEY, rel TEXT NOT NULL, l0 INTEGER NOT NULL, l1 INTEGER NOT NULL, says TEXT NOT NULL,
+  asks TEXT NOT NULL DEFAULT '[]', how TEXT NOT NULL CHECK (how IN ('model','program'))
+);
+CREATE INDEX IF NOT EXISTS entries_rel ON entries(rel);
+CREATE TABLE IF NOT EXISTS entry_files (rel TEXT PRIMARY KEY, hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS text_vectors (hash TEXT NOT NULL, model TEXT NOT NULL, vec BLOB NOT NULL, PRIMARY KEY (hash, model));
+CREATE TABLE IF NOT EXISTS facts (id INTEGER PRIMARY KEY, ord INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, rel TEXT NOT NULL, line INTEGER NOT NULL, what TEXT, name TEXT);
+CREATE TABLE IF NOT EXISTS guide_anchors (note_id TEXT NOT NULL, para INTEGER NOT NULL, rel TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (note_id, para, rel));
+CREATE TABLE IF NOT EXISTS line_commits (rel TEXT NOT NULL, hash TEXT NOT NULL, l0 INTEGER NOT NULL, l1 INTEGER NOT NULL, sha TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS line_commits_rel ON line_commits(rel);
 `;
 
 /** Written to meta `repo-schema` once a full repo pass has filled the file table; an index whose stamp is not this number is read again in full. */
@@ -231,9 +251,6 @@ export class IndexSchemaError extends Error {
   }
 }
 
-/** Indexes in BASELINE that version 1 indexes made earlier may lack. Each is IF NOT EXISTS, so an index that has them runs no DDL. */
-const LATER_INDEXES = 'CREATE INDEX IF NOT EXISTS docs_locator ON docs(source, locator);';
-
 /**
  * Opens an index. Version 0 with no tables is a new file and gets BASELINE. Every index this app makes is stamped in the step that makes
  * its tables, so version 0 with tables is not one of its indexes, and a stamp other than SCHEMA_VERSION is another layout: both are
@@ -246,9 +263,6 @@ export function openSchema(db: DatabaseSync): void {
     Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
   if (version() !== 0) {
     if (version() !== SCHEMA_VERSION) throw new IndexSchemaError('other-version');
-    // Indexes added to version 1 after it shipped: an index made before them gains them here, once. Without
-    // docs_locator, reading a commit's message scans every commit, so listing the history grows with its square.
-    db.exec(LATER_INDEXES);
     return;
   }
   db.exec('BEGIN IMMEDIATE');

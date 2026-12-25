@@ -271,6 +271,91 @@ describe('listRepoFiles safety', { timeout: REAL_GIT_LIMIT }, () => {
     }
   });
 
+  it('treats a file whose name says that it holds passwords as secret', () => {
+    for (const rel of [
+      'deploy/prod.env',
+      '.envrc',
+      'web/.htpasswd',
+      'passwords.txt',
+      'password.txt',
+      'password',
+      'notes/passwd',
+      'db-credentials.yaml',
+      'credentials_prod.ini',
+      'admin credentials.docx',
+      'docs/credentials.md',
+      'docs/logins.md',
+      'export/Logins.csv',
+      'api-keys.txt',
+      'apikeys.json',
+      'conf/api_keys.properties',
+      'values-secrets.yaml',
+      '.secrets',
+    ]) {
+      expect(isSecretFile(rel), rel).toBe(true);
+    }
+    for (const rel of [
+      'pkg/credentials.go',
+      'src/passwords.service.ts',
+      'app/password_reset.py',
+      'db/passwords.sql',
+      'charts/x/templates/secret.yaml',
+      'docs/password-policy.md',
+      'docs/passwordless.md',
+      'docs/mycredentials.md',
+      'login.md',
+      'src/logins/form.tsx',
+      'secrets/README.md',
+      'src/environment.ts',
+      'api-keys-guide/intro.md',
+    ]) {
+      expect(isSecretFile(rel), rel).toBe(false);
+    }
+  });
+
+  it('takes a name that begins or ends with a word for passwords, and secrets alone or with one other word', () => {
+    for (const rel of [
+      'prod-db-credentials.yaml',
+      'my-app-api-keys.csv',
+      'credentials-eu-west-prod.yaml',
+      'db-secrets.yaml',
+      'secrets backup.csv',
+      '.credentials',
+      '.passwd-s3fs',
+      '.credentials-prod.yaml',
+      '.api-keys.local.json',
+    ]) {
+      expect(isSecretFile(rel), rel).toBe(true);
+    }
+    for (const rel of ['docs/image-pull-secrets.md', 'k8s/feat-ta-allow-insecure-auth-secrets.yaml']) {
+      expect(isSecretFile(rel), rel).toBe(false);
+    }
+  });
+
+  it('treats the files that name credentials in the list Continue publishes as secret', () => {
+    for (const rel of [
+      'deploy/prod.env.local',
+      'config.env.php',
+      'certs/client.truststore',
+      'deploy.ppk',
+      'dump.gpg',
+      'db.secret',
+      'my.secrets',
+      'api.token',
+      'auth.json',
+      '.gcp/key.json',
+      '.azure/profile',
+      '.gpg/ring',
+      '.secrets/a.txt',
+    ]) {
+      expect(isSecretFile(rel), rel).toBe(true);
+    }
+    // Its wide entries stay in: a question about the project may need them.
+    for (const rel of ['config.json', 'settings.json', 'keys/readme.md', 'certs/ca.crt', 'private/a.ts', 'env/a.ts']) {
+      expect(isSecretFile(rel), rel).toBe(false);
+    }
+  });
+
   it('treats common credential files and folders as secrets', () => {
     for (const rel of [
       '.ssh/id_ecdsa',
@@ -303,7 +388,6 @@ describe('listRepoFiles safety', { timeout: REAL_GIT_LIMIT }, () => {
     // Source code about secrets is code, not a secret file.
     for (const rel of [
       'src/config.ts',
-      'docs/credentials.md',
       'README.md',
       'src/main/services/config/secrets.ts',
       'tests/main/services/config/secrets.test.ts',

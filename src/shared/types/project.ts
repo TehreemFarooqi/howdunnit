@@ -12,13 +12,15 @@ export interface IndexProgress extends SyncProgress {
   thenBuild?: boolean;
 }
 
-export type BuildStageName = 'map' | 'decisions' | 'pages' | 'system' | 'history';
+export type BuildStageName = 'map' | 'decisions' | 'pages' | 'files' | 'history';
 
 export interface BuildStageRow {
   name: BuildStageName;
   state: 'waiting' | 'running' | 'done';
   /** Running: when the stage started, epoch milliseconds. */
   startedAt?: number;
+  /** Running: when the count of units done last moved, epoch milliseconds. The time left is paced up to there. */
+  countedAt?: number;
   /** Done: how long the stage took, milliseconds. */
   ms?: number;
   /** Units done and in all, once known: pieces of history (decisions, history) or pages (pages). Never set for map and system. */
@@ -150,7 +152,7 @@ export interface NotesStatus {
     coverage?: { claimed: number; total: number } | null;
     /** One row per build stage that is expected or has started, in stage order. */
     rows?: BuildStageRow[];
-    /** True once the system page is stored, or the build has reached the ready point without writing one. */
+    /** True once the build has reached the ready point: the guide and the files have ended. */
     ready?: boolean;
     /** True when the provider's price is known, so main's spend figure (kept for its own records) is real. */
     priced?: boolean;

@@ -66,34 +66,6 @@ export class TopicRepo {
     });
   }
 
-  /**
-   * Add files to topics that exist, and with them a new topic when one is given (a topic of that id that is already stored is
-   * replaced, a dropped one comes back as planned). The rows of the map that are already stored stay as they are.
-   */
-  addTopicFiles(files: TopicFile[], newTopic?: Topic): void {
-    this.core.tx(() => {
-      if (newTopic) {
-        this.core
-          .st(
-            'INSERT OR REPLACE INTO topics (id, kind, parent, title, summary, importance, aliases, depth, status, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)',
-          )
-          .run(
-            newTopic.id,
-            newTopic.kind,
-            newTopic.parent,
-            newTopic.title,
-            newTopic.summary,
-            Math.min(5, Math.max(1, Math.trunc(newTopic.importance) || 1)),
-            JSON.stringify(newTopic.aliases.slice(0, MAX_ALIASES)),
-            'planned',
-            Math.trunc(newTopic.updatedAt),
-          );
-      }
-      const file = this.core.st('INSERT OR IGNORE INTO topic_files (topic_id, rel, role, starts) VALUES (?, ?, ?, ?)');
-      for (const f of files) file.run(f.topicId, f.rel.replaceAll('\\', '/'), f.role, JSON.stringify(f.starts ?? []));
-    });
-  }
-
   private toTopic(r: Record<string, unknown>): Topic {
     // A corrupt row reads as no aliases.
     const aliases = readJsonOr<unknown[]>(r.aliases, Array.isArray, []).map(String);

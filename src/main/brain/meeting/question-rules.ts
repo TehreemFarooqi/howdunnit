@@ -200,10 +200,14 @@ function scoreClause(c: Clause): number {
   return s;
 }
 
-/** The rules read at most the last TURN_WORDS words of a turn, and no more than TURN_CHARS characters of them, with the whitespace made single spaces: the text is far-end speech, so what the patterns see is bounded. */
 const TURN_WORDS = 150;
 const TURN_CHARS = 1_500;
-function capped(turn: string): string {
+/**
+ * The part of a turn that is judged: at most its last TURN_WORDS words, and no more than TURN_CHARS characters of them, with the
+ * whitespace made single spaces. The text is far-end speech, so what the patterns see is bounded. The question call is shown the same
+ * part, so that whatever the rules found an ask in is in its request too.
+ */
+export function judgedPart(turn: string): string {
   const w = wordsOf(turn.slice(-4 * TURN_CHARS));
   return w.slice(-TURN_WORDS).join(' ').slice(-TURN_CHARS);
 }
@@ -217,7 +221,7 @@ export function isSmallTalk(turn: string): boolean {
 export function ruleScore(turn: string): number {
   if (isSmallTalk(turn)) return 0;
   let m = 0;
-  for (const c of clausesOf(capped(turn))) m = Math.max(m, scoreClause(c));
+  for (const c of clausesOf(judgedPart(turn))) m = Math.max(m, scoreClause(c));
   return m;
 }
 
@@ -225,7 +229,7 @@ export function ruleScore(turn: string): number {
 const SOCIAL_TURN_WORDS = 20;
 
 export function checkQuestion(text: string): RuleVerdict {
-  const turn = capped(text);
+  const turn = judgedPart(text);
   const words = wordsOf(turn).length;
   if (words === 0) return 'smalltalk';
   if (isSmallTalk(turn)) return 'smalltalk';

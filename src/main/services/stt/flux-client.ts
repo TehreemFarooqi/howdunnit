@@ -11,10 +11,11 @@ export const FLUX_MODEL = 'flux-general-en';
 export const FLUX_SAMPLE_RATE = 16_000;
 /**
  * Asks the service for its early end-of-turn signal (`eager_eot_threshold`). The service allows 0.3 to 0.9 and not above its end-of-turn
- * threshold, which we leave at its default of 0.7. 0.5 is the middle of what is allowed below that default: lower signals sooner but
- * more often on a pause that is not the end of a turn, higher signals later and more rarely. It is a general default, not a tuned value.
+ * threshold, which we leave at its default of 0.7. The lowest signals soonest, and more often on a pause that is not the end of a turn.
+ * Such a pause costs a question check; when the speaker goes on only after the check has found a question, it also costs an answer that is
+ * started and dropped. Over 7 spoken test questions, 0.3 signalled 0.2 s sooner than 0.5 on average (0.08 to 0.40 s).
  */
-export const FLUX_EAGER_EOT_THRESHOLD = 0.5;
+export const FLUX_EAGER_EOT_THRESHOLD = 0.3;
 export const MAX_BUFFERED_BYTES = 1_000_000;
 export const OPEN_TIMEOUT_MS = 10_000;
 const WS_OPEN = 1;

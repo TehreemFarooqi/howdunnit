@@ -12,6 +12,7 @@ import { CONSENT_KEY, consentRecord, notesInUse, readConsent } from './notes-usa
 import { PlanRefusedError, UserFacingError } from '../../ipc/user-facing-error';
 import { buildNotes } from './build/orchestrator';
 import { pageWorkOf } from './build/plan-fit';
+import { countedParts } from '../../brain/understand/guide/kept';
 import { systemPagePending } from './build/stored-notes';
 import { newImportantFiles } from './build/stage-map';
 import { buildMapDigest } from '../../brain/understand/map-digest';
@@ -252,6 +253,8 @@ export class NotesService {
       const connected = (this.deps.projectIds?.() ?? []).filter((p) => p !== id && this.agreed(p)).length;
       if (connected >= check.projects.limit) return projectsFullSentence(check.projects.limit);
     }
+    // A part whose page the account has counted is work that needs no room.
+    if (this.withStore(id, (s) => countedParts(s).size > 0)) return null;
     const work = this.withStore(id, (s) => pageWorkOf(s, newImportantFiles(s, buildMapDigest(s)).length > 0));
     const gate = pageGateOf(check.room, work ?? { updates: 0, created: 0, mapMayAdd: true });
     return gate === null ? null : ACCOUNT_SENTENCES[gate];
@@ -529,8 +532,6 @@ export class NotesService {
         pages: { written: 0, planned: 0 },
         coverage: null,
         stages: [],
-        pageLosses: { codeBlocks: 0, unresolvedSources: 0, systemUnresolved: 0 },
-        mapDropped: [],
         historyRemaining: 0,
         historyLeftOut: 0,
         msUntilReady: 0,

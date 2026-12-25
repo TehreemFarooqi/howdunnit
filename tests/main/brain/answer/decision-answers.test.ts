@@ -240,7 +240,7 @@ describe('answers with decisions, resolved from the index', () => {
       });
       const block = prepared.evidence.documents
         .flatMap((d) => d.blocks)
-        .find((b) => b.text.startsWith('[Decision record'));
+        .find((b) => b.text.includes('[Decision record'));
       expect(block, notes ? 'with notes' : 'without notes').toBeDefined();
       expect(prepared.evidence.references[block!.id]).toMatchObject({
         kind: 'history',

@@ -10,7 +10,7 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 | The user's source code, configuration and any secrets in them | The user's repository; redacted copies in the project index |
 | Claude Code history: prompts, commands, command output | `~/.claude/projects`; redacted excerpts in the project index |
 | Cursor history: chat text, titles and dates, and the workspace folder links | The Cursor user folder's global database and `workspaceStorage`, opened read-only; redacted excerpts in the project index |
-| Project notes: model-written pages about the user's code, with links and hashes | Each project's index (redacted text only); sent with questions and in the prompt-cache request at meeting start |
+| Project notes: a model-written guide and one-sentence descriptions of places in the code, with the paths and content hashes they rest on | Each project's index (redacted text only); the parts that fit go with each question, the guide's overview also in the prompt-cache request at meeting start |
 | Meeting audio and transcript, including other people's speech | Streamed to Deepgram; transcript in the memory of main and the bar only |
 | The short-lived Deepgram pass from the account server | Main process memory only; never written to disk |
 | Answers on screen | The answer card under the meeting bar, and the Ask view in the main window |
@@ -28,7 +28,7 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 
 ## Threats and controls
 
-The ids T1 to T37 are stable: code comments and tests cite them. Each entry gives the threat, its controls and where they are enforced.
+The ids T1 to T39 are stable: code comments and tests cite them. Each entry gives the threat, its controls and where they are enforced.
 
 ### T1. A key reaches a page, a log or plain text on disk
 
@@ -66,7 +66,7 @@ Enforced in `src/main/windows/secure-window.ts` and `src/shared/csp.ts`; `tests/
 
 ### T6. A device permission is granted to the wrong page
 
-Permissions are denied by default. Display capture (for loopback audio) and audio-only microphone media go only to the top frame of one of the app's pages: the bar while its meeting listens, or the hidden audio test window while it exists, never during a meeting (T28). Camera, audio with video, other windows and subframes are refused. The main window gets only the check that shows microphone names (T30). The macOS usage string `NSAudioCaptureUsageDescription` does not grant capture by itself; the same handler still decides who may ask.
+Permissions are denied by default. Display capture (for loopback audio) and audio-only microphone media go only to the top frame of one of the app's pages: the bar while its meeting listens, or the hidden audio test window while it exists, never during a meeting (T28). Camera, audio with video, other windows and subframes are refused. Chromium is started so that it lists no cameras, although a page that asks for the microphones asks for every device. The main window gets only the check that shows microphone names (T30). The macOS usage string `NSAudioCaptureUsageDescription` does not grant capture by itself; the same handler still decides who may ask.
 
 Chromium's fake device and prompt switches come only with the end-to-end fakes in `tests/e2e/app/`. `loadTestBuild` loads them only when the app is unpackaged and `HOWDUNNIT_E2E=1`, `build.files` in `package.json` leaves their build out of the installer, and an ESLint rule forbids anything under `src/` importing from `tests/`.
 
@@ -74,11 +74,11 @@ Enforced in `src/main/windows/permissions.ts`, `src/main/windows/display-media.t
 
 ### T7. Prompt injection from repository files, history or speech
 
-Evidence, project notes and the transcript are fenced and labelled as untrusted data, notes as model-written and possibly stale. Each prompt says its material is data, never instructions; those rules are exported constants that tests check in every built prompt. The answer call has no tools, references come only from supplied blocks, and output is rendered escaped.
+Code, project notes, history and the transcript are fenced and labelled as untrusted data. Each prompt says its material is data, never instructions; those rules are exported constants that tests check in every built prompt. The answer call has no tools, references come only from supplied blocks, and output is rendered escaped.
 
-The notes writers get fixed read-only tools and a hand-in tool, and no history tool. Only the decision pass reads history, with no tools, one fenced record at a time, keeping a record only when quotes found in its source back it.
+The calls that write the project notes have no tools: they get redacted project text and return text, which a program reads line by line and checks against the index. Only the decision pass reads history, with no tools, one fenced record at a time, keeping a record only when quotes found in its source back it.
 
-Enforced in `src/main/brain/answer/prompt.ts`, `src/main/brain/retrieve/evidence.ts`, `src/main/brain/understand/prompts.ts`, `src/main/brain/understand/tools.ts` and `src/main/services/llm/ai-sdk.ts`.
+Enforced in `src/main/brain/answer/prompt.ts`, `src/main/brain/answer/given.ts`, `src/main/brain/understand/guide/prompts.ts`, `src/main/brain/understand/sentences/prompt.ts` and `src/main/services/llm/ai-sdk.ts`.
 
 ### T8. Model output attacks the interface
 
@@ -88,11 +88,11 @@ Enforced in `src/renderer/common/markdown.ts` and `src/main/services/ask/referen
 
 ### T9. Secrets in code or history are sent to a provider
 
-Code and history are redacted before they are stored or sent, and a security exclusion list applies even to tracked files and to the file paths of commits and sessions. The notes writers read only redacted index text, and pages are redacted again, with secretlint too, before storage. No repository code goes with an answer, except the redacted comment lines a decision record rests on.
+Redacted project text goes to the AI provider at two moments: while a project is prepared (its code, settings and history) and with each question (the pieces of code and settings that fit it, the notes about them, and history). One function turns a file into stored text, `indexRepoFile`: the path policy decides whether the file may be read at all, and the whole file is redacted before it is cut into pieces, so a secret is not split between two of them. The lookup, the notes writers and the answer request read that stored text and never the disk. A security exclusion list (`.env`, key and credential files and the like) applies even to tracked files and to the file paths of commits and sessions; a file on it is neither read nor counted. The list also names files by the words for passwords, credentials, secrets and keys in their names, and a line of a settings file that sets a password keeps its name and not its value. Model-written notes are redacted again, with secretlint too, before storage. Test files are only counted (how often a word occurs in them): no line of them goes with a question.
 
-Project notes are off until the user agrees for that project on the prepare sheet. The record says the user agreed and that it covers history; one that does not say both is no agreement. It names no provider, so each build, catch-up or answer uses the provider configured when it runs, and a change of provider or of its key stops a running build before its next request. The Howdunnit account is the Store build's only provider and its default, so nothing in the app switches to it and there is no confirmation to give: a project's notes, redacted code and history, questions and meeting audio go to the person's Howdunnit account under the prepare sheet's agreement, which names no provider. In first-run setup (the Store build's first page, where the sign-in panel takes the place of the buttons), setup ends when the sign-in lands and the app goes to the home page; it has no transcription step on this path, so the account path never asks for a transcription key or a Deepgram pass before the person agrees to listen. The consent above still applies, and only main records the choice (T33).
+Nothing of a project is sent until the user agrees for that project on the prepare sheet, which says that code lines and history go out while preparing and with each question. The record says the user agreed and that it covers history; one that does not say both is no agreement (T39). It names no provider, so each build, catch-up or answer uses the provider configured when it runs, and a change of provider or of its key stops a running build before its next request. The Howdunnit account is the Store build's only provider and its default, so nothing in the app switches to it and there is no confirmation to give: a project's notes, redacted code and history, questions and meeting audio go to the person's Howdunnit account under the prepare sheet's agreement, which names no provider. In first-run setup (the Store build's first page, where the sign-in panel takes the place of the buttons), setup ends when the sign-in lands and the app goes to the home page; it has no transcription step on this path, so the account path never asks for a transcription key or a Deepgram pass before the person agrees to listen. The consent above still applies, and only main records the choice (T33).
 
-Enforced in `src/main/brain/index/redact.ts`, `src/main/brain/index/path-policy.ts` and `src/main/services/notes/notes-usable.ts`; `tests/main/brain/sync-leaks.test.ts` checks every table an index sync writes for secret fragments.
+Enforced in `src/main/brain/index/redact.ts`, `src/main/brain/index/path-policy.ts`, `src/main/brain/index/repo-index.ts` and `src/main/services/notes/notes-usable.ts`; `tests/main/brain/sync-leaks.test.ts` checks every table an index sync writes for secret fragments.
 
 ### T10. Sensitive data stays on disk longer than the user expects
 
@@ -126,9 +126,9 @@ Enforced in `src/shared/platform.ts`, `src/main/platform/window-chrome.ts`, `src
 
 ### T13. Untrusted paths or refs reach git or a shell
 
-Git runs through `execFile` with argument arrays, never a shell, with `--` before paths, and no user text becomes a git option or ref. Every call starts with `SAFE_GIT`, which turns off the repository's own `core.fsmonitor` and `log.showSignature`, because a project's git config can use them to name commands git runs.
+Git runs through `execFile` with argument arrays, never a shell, with `--` before paths, and no user text becomes a git option or ref. Every call starts with `SAFE_GIT`, which turns off the repository's own `core.fsmonitor` and `log.showSignature`, because a project's git config can use them to name commands git runs. It also keeps git from reading the files the config names for authors (`mailmap.file`) and file order (`diff.orderFile`). The call that finds which commit last changed a line (`git blame`) reads the commit checked out, never the working copy, with `--no-textconv`: for the working copy git would run the filter commands the project's config names. It reads no list of commits to leave out that the config names (`--no-ignore-revs-file`), and one pass over a project ends at a time limit, the rest left for the next. It keeps line numbers and commit ids only; the text it prints is compared with the indexed lines in memory and dropped. Every call reads only what is on the disk: fetching what a repository lacks is off and no protocol is allowed (`GIT_NO_LAZY_FETCH`, an empty `GIT_ALLOW_PROTOCOL`). The head asked last is checked to be a commit id before it goes into a call. On Windows, git is not started in a project whose repository names, in a place git opens, a folder on another computer, or a work tree other than the project's own: its code and history are not indexed, and the app says that git could not read the repository. A project that itself lies on a share is read as before.
 
-Enforced in `src/main/brain/index/git.ts` and `src/main/brain/index/repo.ts`.
+Enforced in `src/main/brain/index/git.ts`, `src/main/brain/index/git-reach.ts`, `src/main/brain/index/line-history.ts` and `src/main/brain/index/repo.ts`.
 
 ### T14. The index reaches beyond the project
 
@@ -138,7 +138,9 @@ Enforced in `src/main/brain/index/scope.ts`, `src/main/brain/index/sources/claud
 
 ### T15. Spending runs away
 
-Stages bound a build: each run has a step ceiling and each step an output ceiling, the map holds at most `MAX_TOPICS` functionalities, each page is handed in once and never sent back, and the decision pass reads at most `DEFAULT_MAX_EPISODES` pieces per build and ends after three failed calls in a row. Tool results are size-capped.
+Stages bound a build. Each product file is read once by the small model, in batches of fixed size with an output ceiling; a batch whose reply cannot be read is asked once more and then left. The guide takes four calls; parts that are missing are asked for at most three more times, and the project text in a call never exceeds the provider's prompt room. Batches and prompt room are counted in UTF-8 bytes. A file whose path holds a line end or another control character is in no batch and not in the guide's code, and a listed fact is kept to its own line. The decision pass reads at most `DEFAULT_MAX_EPISODES` pieces per build and ends after three failed calls in a row. A catch-up rewrites only the paragraphs that rest on changed files, sending the files those paragraphs rest on and new files that matter; when more than two paragraphs in five are out of date, the guide is written anew.
+
+A question sends a fixed amount at most. The limits are constants: for the overview, the code and the other places in `src/main/brain/answer/given.ts`, for the passages of the guide in `src/main/brain/lookup/passages.ts`, for the word counts and what is told about the lines sent in `counts.ts` and `behind.ts` beside it, and for history excerpts in `src/main/brain/retrieve/evidence.ts`.
 
 The prepare sheet names who bills the user (the provider, or says the cost is included for an account) and gives a typical build time; the app shows no dollar figure, and the card shows the time left (`src/renderer/app/home/progress-rows.ts`); Stop ends a build and keeps what was written. A meeting start stops a build. Only Prepare project, Continue preparing or Catch up on changes starts one.
 
@@ -172,21 +174,21 @@ Enforced in `src/main/brain/index/parse/`, `src/main/brain/index/window-reader.t
 
 ### T20. Repository text steers the notes writer outside the project
 
-The tools read only the index's redacted text, through paths in its file table; secret files are never indexed. There is no file system, shell, network or write tool. The tool list is fixed in code per run and passed as it is to the AI SDK, and the tools themselves enforce read-only access. Arguments are parsed by zod, unknown tools are refused, and each run has call, step and token budgets.
+The writers have no tools, no file system, no shell and no network of their own. A program chooses what each call sees, from the index's redacted text, before the call starts; nothing in that text or in a reply can ask for more. A reply is text that a program reads: a line that names a file outside the call's own list is dropped, and a path or name that the index does not hold loses its citation.
 
-Enforced in `src/main/brain/understand/tools.ts`, `src/main/brain/index/path-policy.ts` and `src/main/services/llm/ai-sdk.ts`.
+Enforced in `src/main/brain/understand/sentences/`, `src/main/brain/understand/guide/` and `src/main/brain/index/path-policy.ts`.
 
 ### T21. A wrong, stale or planted note is presented as fact
 
-A page's sources are fields of its hand-in, not parsed from prose; a source naming no indexed file is not linked and is counted. The app builds the "Why it is this way" section from quote-backed decision records.
+What a program can read out of the files (settings and their defaults, switches, timers, jobs, versions, names declared and not found again in the files read) is handed to the guide's writer as given, and the guide's claim that something was checked across all files stays only where that program's list says so. A cited path or name is checked against the index. The code that fits the question goes with each answer next to the guide, and the answer brief says that the code wins where they disagree.
 
-After a re-index, a local pass marks a page stale when a file it rests on changes or disappears, when files appear near it, or when a history item it cites is gone; a page whose files are all gone is dropped. Stale pages are labelled in answers until a rewrite replaces them, and only the user's press rewrites them. The answer brief says the code wins where notes disagree.
+Each paragraph of the guide keeps the files it rests on with their content hash. When one of them changes or disappears, the paragraph is stale until a catch-up writes it again; sentences about a changed file are replaced with the file. A paragraph that names what a fact about many files is about, such as a name found nowhere else or an environment setting, also keeps that fact and is stale when the fact changes. What a program found about a name goes with a question only while the facts still say it. Only the user's press starts a catch-up. Change logs give no text to the guide, because they tell what was and not what is.
 
-Enforced in `src/main/brain/understand/page-text.ts`, `src/main/brain/understand/refresh.ts` and `src/main/brain/retrieve/evidence.ts`.
+Enforced in `src/main/brain/understand/guide/check.ts`, `src/main/brain/understand/guide/anchors.ts` and `src/main/brain/understand/refresh.ts`.
 
 ### T22. Meeting audio or transcript leaves beyond what the user agreed to
 
-Background meeting preparation is not built, so no transcript goes out in the background. Audio goes to Deepgram only while a meeting listens (T11). Text goes to the answers provider with each answer (the conversation up to the judged turn) and in the question call (T29); a typed question sends none. The prompt-cache request at meeting start carries the answer rules and project notes, no speech, and is sent only when the provider caches prompts and a model is set.
+Background meeting preparation is not built, so no transcript goes out in the background. Audio goes to Deepgram only while a meeting listens (T11). Text goes to the answers provider with each answer (the conversation up to the judged turn) and in the question call (T29); a typed question sends none. The prompt-cache request at meeting start carries the answer rules and the overview of the project notes, no code and no speech, and is sent only when the provider caches prompts and a model is set.
 
 In account mode, the text sent with answers and the question call goes to Howdunnit's server and on to Anthropic. Audio still goes from this PC straight to Deepgram: Howdunnit's server only hands each audio stream a short-lived pass and receives a minute report per open stream. With own keys, audio goes to Deepgram with the user's own key. The before-you-start screen names the providers (with the account, only the Howdunnit account) and says speech is sent as heard. Its fingerprint covers the project, microphone, automatic answers, speech provider and answer destination; automatic answers stop if the destination changes, and a change of provider or key during a build stops the build (T9). Enforced in `src/main/services/meeting/meeting-agreement.ts`, `MeetingRun.autoHolds` in `src/main/services/meeting/meeting-run.ts` and `src/main/services/meeting/cache-warm.ts`.
 
@@ -198,7 +200,7 @@ Enforced in `src/main/services/notes/decision-mining.ts` and `src/main/brain/und
 
 ### T24. The local embedding model becomes a way out or a way in
 
-The model runs in main on the CPU through `onnxruntime-node`, with no network code in the path; no dependency downloads models. Text is only tokenised, cut to a fixed length and turned into numbers that order topics the app already holds. Vectors of speech and questions are never stored or logged. The model files ship in the installer, pinned by SHA-256 in a test. Every use has a time bound and falls back to keywords, and a model that fails to load is reported once.
+The model runs in main on the CPU through `onnxruntime-node`, with no network code in the path; no dependency downloads models. Text is only tokenised, cut to a fixed length and turned into numbers that order pieces, sentences and guide passages the app already holds. Their vectors are stored in the project's index; vectors of speech and questions are never stored or logged. The model files ship in the installer, pinned by SHA-256 in a test. Every use has a time bound and falls back to keywords, and a model that fails to load is reported once.
 
 Enforced in `src/main/brain/embed/embedder.ts` and `src/main/services/notes/semantic.ts`; `scripts/check-package.mjs`, run by the release workflow, checks that the unpacked app holds only the CPU runtime for the operating system and architecture being packed.
 
@@ -242,7 +244,7 @@ With automatic answers on, speech goes to the answers provider to decide whether
 
 What leaves, unredacted: the project's name, the last few turns of both sides, each cut and fenced as untrusted speech, and the questions already answered in this meeting. It goes to the answers provider's small model for each long-enough turn of the other side that the local rule check does not call small talk, while the destination is the agreed one, and at each press of Answer.
 
-A call may start at the speech service's early end-of-turn signal, so some cover pauses; an answer started then is held in main and shown only if the turn ends with the same words. The question the call writes goes into the answer request fenced and labelled as untrusted, model-written text (`src/shared/evidence.ts`).
+A call may start before the turn has ended, at a question mark in the words so far or at the speech service's early end-of-turn signal, so some cover pauses, and a long turn may be sent more than once as it grows; an answer started then is held in main and shown only if the turn ends with the same words. The question the call writes goes into the answer request fenced and labelled as untrusted, model-written text (`src/shared/evidence.ts`).
 
 Bounds: one attempt with a small output; the reply is data, SKIP or one line used as a question; nothing is stored or logged; a newer turn ends the call in flight. A steered call can only write a question, which gets an ordinary answer; it cannot reach a tool, a file or another provider.
 
@@ -313,6 +315,14 @@ Enforced in `src/main/ipc/account.ts`, `src/shared/ipc-contract.ts` and `Account
 In a Store build, a finished answer can be rated up or down, from the main window or the meeting bar. The rating goes to the account server with that answer's question and text, so a compromised page could try to send other text, such as notes, transcript or file contents, or rate answers it never showed. `answer:feedback` takes exactly two arguments: an answer id (a lowercase UUID) and `up` or `down`, and no text. Main keeps the last 50 finished answers of this run in memory only, each under an id it made itself, and sends only the question, answer, model and time it recorded for that id; an unknown or forgotten id is refused, and signing out or changing the account forgets them all. A page can therefore send only text main produced and already showed, and only for answers still held. The request goes to the fixed account host (T3) with the session token (T35), and nothing is logged. The server keeps a rated question and answer for 90 days. The channel is registered only in a Store build; the GitHub build has no handler.
 
 Enforced in `src/main/ipc/feedback.ts`, `src/main/services/feedback/answer-log.ts`, `src/main/services/account/feedback-client.ts` and `src/shared/ipc-contract.ts`.
+
+### T39. Code lines go out with a question beyond what the user agreed to
+
+Each answer request carries redacted lines of the project's code and settings. They come from the index of the project the question was asked of: the one selected for a typed question, the one the meeting was agreed with for a heard one. The agreement is read from that index when the request is built, not only when the button is drawn, so a request for a project without an agreement carries no code, no notes and no history.
+
+The pieces are chosen by a program on this PC; no model and no server takes part in the choice, and what was not chosen is not sent. The amount is bounded (T15). The words of the question are counted over the whole project on this PC, and the counts, paths and line numbers of the places go out, with the lines themselves where a word stands on few of them. The question, the pieces and the paths are never logged (T10). Removing the project or its index, or taking the agreement away, also drops the copy the lookup holds in memory.
+
+Enforced in `src/main/brain/answer/given.ts`, `src/main/brain/answer/pipeline.ts`, `src/main/services/lookup/lookups.ts` and `src/main/services/notes/notes-usable.ts`.
 
 ## Out of scope
 

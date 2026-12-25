@@ -127,12 +127,12 @@ test.describe('onboarding', () => {
         const firstDone = rowStates('index').indexOf('done');
         expect(firstDone).toBeGreaterThanOrEqual(0);
         // One row was shown for each stage.
-        for (const key of ['index', 'map', 'decisions', 'pages', 'system'])
+        for (const key of ['index', 'map', 'decisions', 'pages', 'files'])
           expect(
             states.some((sig) => sig.split('|').some((x) => x.startsWith(`${key}:`))),
             `a row for ${key}`,
           ).toBe(true);
-        for (const key of ['map', 'decisions', 'pages', 'system']) {
+        for (const key of ['map', 'decisions', 'pages', 'files']) {
           expect(
             rowStates(key)
               .slice(0, firstDone)
@@ -141,11 +141,11 @@ test.describe('onboarding', () => {
         }
         // The build then ran: at least one build row was seen in progress or done.
         expect(
-          ['map', 'decisions', 'pages', 'system'].some((k) =>
+          ['map', 'decisions', 'pages', 'files'].some((k) =>
             rowStates(k).some((st) => st === 'running' || st === 'done'),
           ),
         ).toBe(true);
-        await expect(page.getByTestId('project-facts')).toContainText('3 features from');
+        await expect(page.getByTestId('project-facts')).toContainText('4 features from');
         await expect(page.getByTestId('prepare-sheet')).toHaveCount(0);
       });
 
@@ -232,7 +232,7 @@ test.describe('onboarding', () => {
       await expect(page.getByTestId('stop-build')).toHaveCount(0);
       await page.getByTestId('continue-preparing').click();
       await expect(page.getByTestId('card-status')).toHaveText('Ready', { timeout: 60_000 });
-      await expect(page.getByTestId('project-facts')).toContainText('3 features from');
+      await expect(page.getByTestId('project-facts')).toContainText('4 features from');
     } finally {
       await app.close();
       removeTempDir(base);

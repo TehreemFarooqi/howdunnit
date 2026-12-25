@@ -58,6 +58,8 @@ export interface OpenAiStyle {
   storeOptOut: boolean;
   /** A stream with no text is an error, not an empty answer. */
   emptyIsError: boolean;
+  /** How many characters of project text one preparation request may carry. */
+  promptChars: number;
 }
 
 /*
@@ -90,6 +92,8 @@ export const OPENAI_STYLE: OpenAiStyle = {
   hosted: openaiSpec.id,
   storeOptOut: true,
   emptyIsError: true,
+  // Its input price doubles above 272,000 tokens.
+  promptChars: 750_000,
 };
 
 /** Any endpoint that speaks the OpenAI API, at an address the user gives. */
@@ -101,6 +105,8 @@ export const COMPATIBLE_STYLE: OpenAiStyle = {
   hosted: null,
   storeOptOut: false,
   emptyIsError: false,
+  // The most code the page writer hands over, for a model nothing is known about.
+  promptChars: 200_000,
 };
 
 /**
@@ -138,6 +144,7 @@ export function makeOpenAiLike<Id extends string>(opts: {
       strictTools: false,
       cachedAgentSteps: false,
       storeOptOut: opts.style.storeOptOut,
+      promptChars: opts.style.promptChars,
     },
 
     async listModels(ctx): Promise<ModelInfo[]> {

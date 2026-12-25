@@ -3,7 +3,7 @@ import type { NewDoc } from '../types';
 
 // secretlint is loaded when a text is first scanned (indexing or a preparation run), not when this module is imported, so the app does
 // not pay for it at startup. `preloadRedaction` lets the app load it after the main window has shown.
-// The recommended preset without its comment filter: a "secretlint-disable" comment in one document would
+// The rules built into secretlint that it recommends, without its comment filter: a "secretlint-disable" comment in one document would
 // otherwise switch scanning off for every document after it in the same batch.
 interface Secretlint {
   lintSource: typeof lintSource;
@@ -12,9 +12,9 @@ interface Secretlint {
 let secretlint: Promise<Secretlint> | undefined;
 function loadSecretlint(): Promise<Secretlint> {
   secretlint ??= (async () => {
-    const [{ lintSource }, { rules: recommendedRules }] = await Promise.all([
+    const [{ lintSource }, { recommendedRules }] = await Promise.all([
       import('@secretlint/core'),
-      import('@secretlint/secretlint-rule-preset-recommend'),
+      import('@secretlint/core/builtin'),
     ]);
     const rules = recommendedRules
       .filter((rule) => rule.meta.id !== '@secretlint/secretlint-rule-filter-comments')
@@ -54,13 +54,48 @@ interface LabelRule {
   /** Sticky: how far the redaction of an accepted value runs. */
   rest: RegExp;
   test: (value: string, label: string) => boolean;
+  /** For texts that are a file of settings, or for all others; both when absent. */
+  in?: 'settings' | 'other';
+}
+
+/**
+ * The files of settings, where a value without quotes is the value itself; in code, a session or a commit message it
+ * may as well be a name (`token: accessToken`). The one list: who redacts a file's text asks here.
+ */
+const SETTINGS_FILE =
+  /(?:\.(?:ya?ml|properties|ini|conf|cnf|cfg|env|toml)(?:\.(?:tmpl|tpl|template|example|sample|dist|j2))?|(?:^|\/)env\.(?:example|sample|template|dist))$/i;
+// What a folder of translations holds are sentences for people, whatever their names.
+const TRANSLATIONS = /(?:^|\/)(?:locales?|i18n|l10n|lang|translations)\//i;
+export const isSettingsFile = (rel: string): boolean => SETTINGS_FILE.test(rel) && !TRANSLATIONS.test(rel);
+
+// In a file of settings. A value that begins like this has nothing of its own: a reference, a template, a
+// placeholder, a tag, an alias, a path, or what an earlier rule has marked. It is taken all the same when it holds a
+// default, of a shell or Compose, of Spring, or one in quotes.
+const POINTS = /^(?:\$|\{\{|<|%|!|\*|\/|\.{1,2}[\\/]|~[\\/]|[A-Za-z]:[\\/]|\[REDACTED:)/;
+const DEFAULTS = [
+  /:[-=](?=[^}$"'])/,
+  /^\$\{\w+-(?=[^}$])/,
+  /^\$\{(?!(?:env|file|vault|ssm|secretsmanager):)[\w.]+:(?![-=?}$])/,
+  /(?::[-=]|default )["']/,
+];
+
+/** `label` ends with the sign, `value` begins behind it. */
+function isSetting(value: string, label: string): boolean {
+  // The name stands inside `${NAME:?...}` or `${NAME:-$OTHER}`.
+  if (label.endsWith(':') && /^(?:\?|[-=][$}])/.test(value)) return false;
+  // A `#` behind a blank begins a comment; what is hidden stays the whole.
+  const v = (label.slice(-1) + value)
+    .split(/[ \t]#/, 1)[0]
+    .slice(1)
+    .trimEnd();
+  return v.length >= 8 && (!POINTS.test(v) || DEFAULTS.some((form) => form.test(v)));
 }
 
 /** The redaction marker, `[REDACTED:<rule id>]`. Rule ids may hold digits (secretlint has `1password`). The one definition: other code that must recognise a marker imports it. A path that already holds a marker is treated as a credential path by `pathVerdicts`. */
 export const REDACTION_MARK = /\[REDACTED:[a-z0-9-]+\]/;
 const WHOLE_MARK = new RegExp(`^${REDACTION_MARK.source}$`);
 
-// Patterns secretlint's recommended preset misses or that we want to catch by shape.
+// Patterns secretlint's recommended rules miss or that we want to catch by shape.
 const PATTERNS: Rule[] = [
   // A key cut off before its END line (a half paste, a clipped output) is redacted to the end of the text.
   {
@@ -81,7 +116,7 @@ const PATTERNS: Rule[] = [
   { name: 'sendgrid-key', re: /SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g },
   { name: 'aws-access-key', re: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g },
   { name: 'api-key', re: /\bsk-[A-Za-z0-9_-]{20,}/g },
-  // Google API keys: neither our labels nor secretlint's preset catch one written without a label.
+  // Google API keys: neither our labels nor secretlint's rules catch one written without a label.
   { name: 'api-key', re: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g },
   { name: 'github-token', re: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})/g },
   // Starts only where a run of token characters starts: "eyJ-eyJ-..." would otherwise backtrack quadratically.
@@ -106,6 +141,16 @@ const PATTERNS: Rule[] = [
 ];
 
 const LABELLED: LabelRule[] = [
+  {
+    // In a file of settings, the value after a name that ends in a password word, whatever it looks like.
+    name: 'assignment',
+    label: /(?:passw(?:or)?d|pwd|passphrase)["']?[ \t]*[:=][ \t]*/gi,
+    // Up to the first quote, and past it where a default is itself quoted.
+    value: /[^"'\r\n]{0,160}(?:(?<=:[-=]|default )(["'])(?!\1)[^\r\n]{0,160})?/y,
+    rest: /[^"'\r\n]*/y,
+    test: isSetting,
+    in: 'settings',
+  },
   {
     // Any value with a digit, quoted or not. Without a digit an unquoted value stays: `const token = process.env.API_TOKEN`.
     name: 'assignment',
@@ -165,6 +210,15 @@ const LABELLED: LabelRule[] = [
     rest: /[A-Za-z0-9+/=_-]*/y,
     test: (v) => /[A-Z]/.test(v) && /[a-z]/.test(v) && /\d/.test(v),
   },
+  {
+    // Everywhere else only a value that no expression can be: words joined by dashes, standing alone.
+    name: 'assignment',
+    label: /(?:passw(?:or)?d|pwd|passphrase)["']?[ \t]*[:=][ \t]*/gi,
+    value: /(?=[A-Za-z-]{8})[A-Za-z]{1,512}(?:-[A-Za-z]{1,512}){1,64}(?!\S)/y,
+    rest: /[A-Za-z-]*/y,
+    test: () => true,
+    in: 'other',
+  },
 ];
 
 function redactLabelled(text: string, r: LabelRule): string {
@@ -174,14 +228,15 @@ function redactLabelled(text: string, r: LabelRule): string {
   for (let m = r.label.exec(text); m; m = r.label.exec(text)) {
     const start = m.index + m[0].length;
     r.value.lastIndex = start;
-    const v = r.value.exec(text);
+    const v = r.value.exec(text)?.[0];
     // Nothing consumed on a miss: a later label inside this value is still tried. A value that is exactly one
     // marker was redacted by an earlier rule; anything after a marker is still checked.
-    if (!v || WHOLE_MARK.test(v[0]) || !r.test(v[0], m[0])) continue;
+    if (!v || WHOLE_MARK.test(v) || !r.test(v, m[0])) continue;
     r.rest.lastIndex = start;
     r.rest.exec(text);
+    const end = Math.max(start + v.length, r.rest.lastIndex);
     out += `${text.slice(last, start)}[REDACTED:${r.name}]`;
-    last = r.rest.lastIndex;
+    last = end;
     r.label.lastIndex = last;
   }
   return out + text.slice(last);
@@ -189,8 +244,11 @@ function redactLabelled(text: string, r: LabelRule): string {
 
 const newlines = (s: string): string => '\n'.repeat(s.split('\n').length - 1);
 
-/** Our own patterns. A redacted span keeps its line breaks, so line numbers in a file stay right. */
-export function redactPatterns(text: string): string {
+/**
+ * Our own patterns. A redacted span keeps its line breaks, so line numbers in a file stay right. `settings` says that the
+ * text is that of a file of settings (`isSettingsFile`).
+ */
+export function redactPatterns(text: string, settings = false): string {
   let s = text;
   for (const { name, re, keepLabel, test } of PATTERNS) {
     s = s.replace(re, (...m: unknown[]) => {
@@ -200,8 +258,48 @@ export function redactPatterns(text: string): string {
       return `${label}[REDACTED:${name}]${newlines(all.slice(label.length))}`;
     });
   }
-  for (const r of LABELLED) s = redactLabelled(s, r);
+  const kind = settings ? 'settings' : 'other';
+  for (const r of LABELLED) if (!r.in || r.in === kind) s = redactLabelled(s, r);
   return s;
+}
+
+/** The number a tool prints before each line of one file: "     1\t", "1→", and a search's "12:" or "12-". */
+const LINE_NUMBER = /^[ \t]*\d+(?:\t|→|:|-)/;
+// Every name of a file of settings holds one of these: text without any is not searched for heads.
+const SETTINGS_HINT = /\.(?:ya?ml|properties|ini|conf|cnf|cfg|env|toml)|env\.(?:example|sample|template|dist)/i;
+
+/** The "path:12:", "path-12-" or "path:" a search prints before a line of a file of settings, if the line has one. */
+function settingsHead(line: string): string | undefined {
+  const start = line.slice(0, 300);
+  if (!SETTINGS_HINT.test(start)) return undefined;
+  // Every place a path could end: the first one with the name of a file of settings before it.
+  for (const m of start.matchAll(/:|-(?=\d)/g)) {
+    const path = start.slice(0, m.index).replace(/\\/g, '/');
+    const end = isSettingsFile(path) ? /^(?:[:-]\d+[:-]|:)/.exec(start.slice(m.index))?.[0] : undefined;
+    // Without a line number, a blank in the name says that this is a sentence or code (`if settings.ENV: ...`), not a path.
+    if (end && (end !== ':' || !/\s[^/]*$/.test(path))) return start.slice(0, m.index + end.length);
+  }
+  return undefined;
+}
+
+/** Redacts as settings what follows the head of each line that has one, read as one text; the heads are put back. */
+function redactAfter(text: string, headOf: (line: string) => string | undefined): string {
+  const lines = text.split('\n');
+  const heads = lines.map(headOf);
+  const rests = lines.flatMap((line, i) => (heads[i] === undefined ? [] : [line.slice(heads[i].length)]));
+  // A redacted span keeps its line breaks, so each line keeps its place.
+  const done = redactPatterns(rests.join('\n'), true).split('\n');
+  let next = 0;
+  return lines.map((line, i) => (heads[i] === undefined ? line : heads[i] + done[next++])).join('\n');
+}
+
+/**
+ * `redactPatterns` for what a tool shows: all of a file of settings when `settings` says so, and in every text the lines
+ * a search names such a file before. The second pass runs on the first one's result, so it only takes more away.
+ */
+export function redactShown(text: string, settings: boolean): string {
+  const first = settings ? redactAfter(text, (line) => LINE_NUMBER.exec(line)?.[0] ?? '') : redactPatterns(text);
+  return SETTINGS_HINT.test(first) ? redactAfter(first, settingsHead) : first;
 }
 
 async function secretlintRedact(text: string): Promise<string> {
@@ -231,9 +329,12 @@ async function secretlintRedact(text: string): Promise<string> {
 const SEP = '\n␞\n';
 const BATCH_CHARS = 1_000_000;
 
-/** Redact many texts: our patterns first, then secretlint over ~1 MB batches (one call per document would be ~10× slower). */
-export async function redactTexts(texts: string[]): Promise<string[]> {
-  const pre = texts.map(redactPatterns);
+/**
+ * Redact many texts: our patterns first, then secretlint over ~1 MB batches (one call per document would be ~10× slower).
+ * `settings` is for texts that are those of a file of settings.
+ */
+export async function redactTexts(texts: string[], settings = false): Promise<string[]> {
+  const pre = texts.map((t) => redactPatterns(t, settings));
   const out: string[] = new Array(pre.length);
   let start = 0;
   while (start < pre.length) {

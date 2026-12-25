@@ -8,12 +8,12 @@ const clock = (t0 = 1_000): { now: () => number; advance: (ms: number) => void }
 
 describe('stage rows', () => {
   it('lists expected stages as waiting, in stage order', () => {
-    const r = createStageRows(['system', 'map', 'pages', 'decisions']);
+    const r = createStageRows(['files', 'map', 'pages', 'decisions']);
     expect(r.rows()).toEqual([
       { name: 'map', state: 'waiting' },
       { name: 'decisions', state: 'waiting' },
       { name: 'pages', state: 'waiting' },
-      { name: 'system', state: 'waiting' },
+      { name: 'files', state: 'waiting' },
     ]);
   });
 
@@ -25,16 +25,21 @@ describe('stage rows', () => {
     expect(r.rows()[1]).toEqual({ name: 'pages', state: 'waiting' });
   });
 
-  it('a second start ends the first with the time it took', () => {
+  it('stages run side by side, and each ends with its own time', () => {
     const c = clock();
-    const r = createStageRows(['map', 'pages'], c.now);
+    const r = createStageRows(['map', 'files'], c.now);
     r.start('map');
     c.advance(1_500);
-    r.start('pages');
+    r.start('files');
+    expect(r.rows().map((x) => x.state)).toEqual(['running', 'running']);
+    c.advance(500);
+    r.end('files');
     expect(r.rows()).toEqual([
-      { name: 'map', state: 'done', ms: 1_500 },
-      { name: 'pages', state: 'running', startedAt: 2_500 },
+      { name: 'map', state: 'running', startedAt: 1_000 },
+      { name: 'files', state: 'done', ms: 500 },
     ]);
+    r.end();
+    expect(r.rows()[0]).toEqual({ name: 'map', state: 'done', ms: 2_000 });
   });
 
   it('count keeps done and total after the stage ends', () => {
@@ -59,6 +64,7 @@ describe('stage rows', () => {
     const r = createStageRows(['map', 'pages'], clock().now);
     r.start('map');
     r.topics(0);
+    r.end('map');
     r.start('pages');
     expect(r.rows()[0]).not.toHaveProperty('topics');
     r.topics(31);
@@ -84,27 +90,16 @@ describe('stage rows', () => {
 
   it('dropWaiting removes the rows that never started and keeps the rest', () => {
     const c = clock();
-    const r = createStageRows(['map', 'pages', 'system'], c.now);
+    const r = createStageRows(['map', 'pages', 'files'], c.now);
     r.start('map');
     c.advance(10);
+    r.end('map');
     r.start('pages');
     r.dropWaiting();
     expect(r.rows()).toEqual([
       { name: 'map', state: 'done', ms: 10 },
       { name: 'pages', state: 'running', startedAt: 1_010 },
     ]);
-  });
-
-  it('remove takes one row out, even a running one, and a later start lists it again', () => {
-    const c = clock();
-    const r = createStageRows(['map', 'system'], c.now);
-    r.start('system');
-    r.remove('system');
-    expect(r.rows()).toEqual([{ name: 'map', state: 'waiting' }]);
-    r.end();
-    expect(r.rows()).toEqual([{ name: 'map', state: 'waiting' }]);
-    r.start('system');
-    expect(r.rows()).toHaveLength(2);
   });
 
   it('a stage started twice is listed once', () => {

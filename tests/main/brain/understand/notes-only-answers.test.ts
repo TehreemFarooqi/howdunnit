@@ -130,7 +130,7 @@ const titles = (p: PreparedAsk): string[] => p.evidence.documents.map((d) => d.t
 const kinds = (p: PreparedAsk): string[] => p.evidence.documents.map((d) => d.kind);
 
 describe('answers come from the notes alone', () => {
-  it('sends no repository code for any question, named, covered or thin', async () => {
+  it('sends no repository code of its own for any question: code comes only with what the caller looked up', async () => {
     const store = await project();
     for (const q of [COVERED, COVERED_WHY, THIN, NAMED]) {
       const got = ask(store, q);
@@ -156,12 +156,14 @@ describe('answers come from the notes alone', () => {
     ).not.toContain('code');
   });
 
-  it('keeps the pages, the decision records and the history', async () => {
+  it('keeps the overview, the decision records and the history', async () => {
     const store = await project();
     const got = ask(store, COVERED_WHY);
     expect(kinds(got)).toContain('note');
-    expect(titles(got)).toContain('Decision record: Hold jobs in SQLite');
-    expect(titles(got).some((t) => t.startsWith('Claude Code session') || t.startsWith('Commit'))).toBe(true);
+    const past = got.evidence.documents.find((d) => d.title === "From the project's history")!;
+    const said = past.blocks.map((b) => b.text.split('\n')[0]);
+    expect(said).toContain('Decision record: Hold jobs in SQLite');
+    expect(said.some((t) => t.startsWith('Claude Code session') || t.startsWith('Commit'))).toBe(true);
     expect(got.trace.historyHits).toBeGreaterThan(0);
     expect(got.trace.decisions).toBe(1);
   });
@@ -186,7 +188,7 @@ describe('answers come from the notes alone', () => {
     expect(Object.keys(t).sort()).toEqual(
       ['coverage', 'decisions', 'evidenceChars', 'historyHits', 'noteChars', 'pages', 'reasons'].sort(),
     );
-    expect(t).toMatchObject({ coverage: 'covered', reasons: [], pages: 2, decisions: 1 });
+    expect(t).toMatchObject({ coverage: 'covered', reasons: [], pages: 0, decisions: 1 });
     const json = JSON.stringify(t).toLowerCase();
     for (const w of ['queue', 'pending', 'sqlite', 'billing', 'invoices', 'overview']) expect(json).not.toContain(w);
     const thin = ask(store, THIN).trace;

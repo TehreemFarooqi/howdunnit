@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { redactPatterns, redactTexts } from '../../../../src/main/brain/index/redact';
+import { redactPatterns, redactShown, isSettingsFile, redactTexts } from '../../../../src/main/brain/index/redact';
 import { REGEX_BACKTRACK_CEILING_MS } from '../../../helpers/regex-ceiling';
 
 // Built at runtime so secret scanners never see a literal credential in this repo.
@@ -170,6 +170,13 @@ describe('redactTexts', () => {
     }
   });
 
+  it.each([
+    ['digitalocean', j('dop_v1_', '0123456789abcdef'.repeat(4))],
+    ['doppler', j('dp.pt.', 'a1B2c3D4'.repeat(5), 'e5F')],
+  ])('removes a token of %s written without a name', async (id, secret) => {
+    expect(await redactTexts([`try ${secret} now`])).toEqual([`try [REDACTED:${id}] now`]);
+  });
+
   it('ignores secretlint-disable comments, so one document cannot switch scanning off for the next', async () => {
     const stripe = j('sk_', 'live_', 'Zx9Yw8Vu7Ts6Rq5Po4Nm3Lk2');
     const out = await redactTexts([
@@ -215,5 +222,272 @@ describe('redactTexts keeps line numbers', () => {
     const [out] = await redactTexts([text]);
     expect(out.split('\n').length).toBe(text.split('\n').length);
     expect(out).toContain('z');
+  });
+});
+
+describe('passwords without quotes and without a digit', () => {
+  const horse = j('correct', '-horse', '-battery');
+  const word = j('Tr0ub', 'adour').replace('0', 'o');
+
+  it.each(['password', 'DB_PASSWD', 'redis.pwd', 'passphrase', 'spring.datasource.password'])(
+    'takes the rest of the line after %s in a file of settings',
+    (name) => {
+      expect(redactPatterns(`  ${name}: ${word} # note\nnext: 1`, true)).toBe(
+        `  ${name}: [REDACTED:assignment]\nnext: 1`,
+      );
+      // Some of these are also a connection string's, whose own rule names them so.
+      expect(redactPatterns(`${name}=changeme\nnext=1`, true)).toMatch(/^[\w.-]+=\[REDACTED:[a-z-]+\]\nnext=1$/);
+    },
+  );
+
+  it.each([
+    'secret: my-release-tls',
+    '  imagePullSecret: regcred-registry',
+    '  token: serviceAccountToken',
+    'client_secret_field: clientSecretKey',
+    'apiKey: abcdefghijkl',
+    'private_key: correcthorse',
+    'secretName: my-release-db-credentials',
+    'auth_secret: AuthSecretName',
+    'csrf_token: X-CSRF-Token-Header',
+  ])('keeps %s, which names something', (line) => {
+    expect(redactPatterns(line, true)).toBe(line);
+  });
+
+  it.each([
+    ['- "POSTGRES_PASSWORD=otelpassword"', '- "POSTGRES_PASSWORD=[REDACTED:assignment]"'],
+    ["- 'DB_PASSWORD=otelpassword'", "- 'DB_PASSWORD=[REDACTED:assignment]'"],
+    ['command: ["--db_password=abcdefghij"]', 'command: ["--db_password=[REDACTED:assignment]"]'],
+    ['- POSTGRES_PASSWORD=otelpassword', '- POSTGRES_PASSWORD=[REDACTED:assignment]'],
+  ])('leaves the quote behind the value of %s', (line, out) => {
+    expect(redactPatterns(line, true)).toBe(out);
+  });
+
+  it.each([
+    '- "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}"',
+    "- 'DB_PASSWORD=$DB_PASSWORD'",
+    '- "REDIS_PASSWORD=${REDIS_PASSWORD:-}"',
+    '- "REDIS_PASSWORD=${REDIS_PASSWORD:-$REDIS_PASS}"',
+    'test: ["CMD", "mysqladmin", "-ppassword=$MYSQL_ROOT_PASSWORD"]',
+    'password: {{ .Values.auth.password | quote }}',
+    'password: {{ required "x" .Values.password }}',
+    'password: {{ .Values.password | default "" }}',
+    '  password: {{ .Values.password | b64enc | quote }}',
+  ])('keeps the reference in %s', (line) => {
+    expect(redactPatterns(line, true)).toBe(line);
+  });
+
+  it.each([
+    ['password: {{ .Values.password | default "changeme123" }}', 'password: [REDACTED:assignment]'],
+    ['password: ${DB_PASSWORD:="changeme123"}', 'password: [REDACTED:assignment]'],
+    ['- "PASSWORD: ${DB_PASSWORD:-changeme123}"', '- "PASSWORD: [REDACTED:assignment]"'],
+  ])('takes the default of %s', (line, out) => {
+    expect(redactPatterns(line, true)).toBe(out);
+  });
+
+  it.each([
+    'password: ${DB_PASSWORD}',
+    'password: $DB_PASSWORD',
+    'password: $(cat /run/pw)',
+    'token: ${{ secrets.GITHUB_TOKEN }}',
+    'password: <your-password>',
+    'password: !Ref DatabasePassword',
+    'password: *defaultPassword',
+    'password: %(database_password)s',
+    'token: /var/run/secrets/kubernetes.io/serviceaccount/token',
+    'private_key: ./certs/server-key',
+    'private_key: ~/keys/deploy',
+    'private_key: C:\\keys\\deploy',
+    'token: https://auth.example.com/oauth/token',
+    'secretName: billing-database',
+    'tokenTTL: thirty-minutes',
+    'password: short',
+    'password:\n  valueFrom: elsewhere',
+  ])('keeps %s, which points elsewhere or holds nothing', (line) => {
+    expect(redactPatterns(line, true)).toBe(line);
+  });
+
+  it.each([
+    'password: null # set in the environment',
+    'password: ~  # from vault',
+    'password: # set in the environment',
+    'password: changed\t# at the first start',
+    'password: $DB_PASSWORD # or ${OTHER:-changeme123}',
+  ])('keeps %s, whose value ends at the comment', (line) => {
+    expect(redactPatterns(line, true)).toBe(line);
+  });
+
+  it.each([
+    ['a default of Compose', '${DB_PASSWORD:-correct-horse-battery}'],
+    ['a default without a colon', '${DB_PASSWORD-correct-horse-battery}'],
+    ['a default of Spring', '${db.password:correct-horse-battery}'],
+    ['a default behind a provider', '${env:DB_PASSWORD:-correct-horse-battery}'],
+    ['a brace', '{correct-horse-battery'],
+    ['a bracket', '[correct-horse-battery'],
+    ['an ampersand', '&correct;horse,battery'],
+    ['blanks', 'correct horse battery'],
+    ['commas', 'correct,horse,battery'],
+    ['closing brackets', 'correct}horse]battery'],
+    ['short words that are long together', 'a b c d e'],
+    ['more characters than are looked at', `${'ab '.repeat(400)}end`],
+  ])('takes the whole value that holds %s', (_what, value) => {
+    expect(redactPatterns(`password: ${value}`, true)).toBe('password: [REDACTED:assignment]');
+  });
+
+  it.each([
+    'password: ${env:DB_PASSWORD}',
+    'password: ${file:/run/secrets/db}',
+    'password: ${DB_PASSWORD:?set it first}',
+    'password: ${db.password:}',
+    'password: ${PASSWORD:-${FALLBACK_PASSWORD}}',
+    'password: ${USER_PART}${OTHER_PART}',
+    'token: ${HOME}/.config/deploy-token',
+    'password: {{ include "chart.password" . | quote }}',
+    'password: <the password of the database>',
+    'password: !Sub ${DatabasePassword}',
+    'password: !secret database_password',
+    'password: ${DB_PASSWORD} # from the vault',
+  ])('keeps %s, whose whole value points elsewhere', (line) => {
+    expect(redactPatterns(line, true)).toBe(line);
+  });
+
+  it.each([
+    'header="$(printf \'x-access-token:%s\' "$GH_TOKEN" | base64)"',
+    '# The push cannot use GITHUB_TOKEN: pushes made with it start nothing.',
+    'url: Host=db;Password=[REDACTED:connection-string];Database=shop',
+    'git push https://x-access-token:[REDACTED:url-credentials]@github.com/example/app.git',
+  ])('ends the value at a blank or a sign where the name does not begin a setting: %s', (line) => {
+    expect(redactPatterns(line, true)).toBe(line);
+  });
+
+  it.each([
+    '  - DB_PASSWORD=correct horse battery',
+    'export DB_PASSWORD=correct horse battery',
+    ';db_password = correct horse battery',
+    '  "password": correct horse battery',
+  ])('takes the rest of the line in %s', (line) => {
+    expect(redactPatterns(line, true)).toBe(line.replace('correct horse battery', '[REDACTED:assignment]'));
+  });
+
+  it('leaves what a setting takes from a command as other texts have it', () => {
+    const line = 'TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)';
+    expect(redactPatterns(line, true)).toBe(redactPatterns(line));
+  });
+
+  it('takes words joined by dashes in any other text, up to the end of the line or the next blank', () => {
+    for (const name of ['password', 'passwd', 'pwd', 'passphrase', 'ADMIN_PASSWORD']) {
+      expect(redactPatterns(`${name}: ${horse}`)).toBe(`${name}: [REDACTED:assignment]`);
+      expect(redactPatterns(`with ${name}: ${horse} set`)).toBe(`with ${name}: [REDACTED:assignment] set`);
+    }
+  });
+
+  it.each([
+    'token: accessToken',
+    'password: this.password',
+    'password: readPassword(prompt)',
+    'password: PasswordInput',
+    'const password: string = user_password',
+    'password: form-values.password',
+    'password: new-password;',
+    'token: next-page-token',
+    'secret: billing-database',
+    'password: changeme',
+    'password:\ncorrect-horse',
+  ])('keeps %s in code and prose', (line) => {
+    expect(redactPatterns(line)).toBe(line);
+  });
+
+  it('is told which text is one of settings', async () => {
+    const line = `password: ${word}`;
+    expect(await redactTexts([line])).toEqual([line]);
+    expect(await redactTexts([line], true)).toEqual(['password: [REDACTED:assignment]']);
+  });
+
+  it.each([
+    'a.yaml',
+    'deploy/values.yml',
+    'app.properties',
+    'php.ini',
+    'nginx.conf',
+    'setup.cfg',
+    'my.cnf',
+    'prod.env',
+    'config.toml',
+    'env.example',
+    'values.yaml.tmpl',
+  ])('counts %s as a file of settings', (rel) => {
+    expect(isSettingsFile(rel)).toBe(true);
+  });
+
+  it.each([
+    'locales/en.yaml',
+    'app/locale/de.properties',
+    'src/i18n/fr.yml',
+    'l10n/a.ini',
+    'lang/ur.yaml',
+    'translations/x.toml',
+  ])('counts %s, whose values are sentences for people, as none', (rel) => {
+    expect(isSettingsFile(rel)).toBe(false);
+  });
+
+  it.each(['env.ts', 'src/config.py', 'README.md', 'package.json', 'yaml.go'])('counts %s as none', (rel) => {
+    expect(isSettingsFile(rel)).toBe(false);
+  });
+
+  it('stays fast on a million characters made to be slow', () => {
+    for (const unit of [
+      'password:',
+      'password: *',
+      'password:          ',
+      'token=a/',
+      'password=aaaa-aaaa-aaaa-',
+      'password: a-a-a-a-a-a_ ',
+      'password: ${a:',
+      'password: {{ {{',
+      'password:          #',
+      'password: a          ',
+      '{password: ${',
+      `secret: ${'a/'.repeat(300)}! `,
+      'pwd pwd= ',
+    ]) {
+      const text = unit.repeat(Math.ceil(1_000_000 / unit.length));
+      for (const settings of [true, false]) {
+        const started = performance.now();
+        redactPatterns(text, settings);
+        expect(performance.now() - started, `${unit.slice(0, 20)} ${settings}`).toBeLessThan(
+          REGEX_BACKTRACK_CEILING_MS,
+        );
+      }
+    }
+  });
+});
+
+describe('redactShown: what a tool shows of a file of settings', () => {
+  const word = ['hunter', 'hunter'].join('');
+
+  it('leaves no value of a numbered line that names a settings file further on', () => {
+    for (const number of ['     1\t', '1→', '1:', '1-']) {
+      const out = redactShown(`${number}DB_PASSWORD=${word} -v ./a.yml:/a.yml`, true);
+      expect(out.startsWith(`${number}DB_PASSWORD=[REDACTED:assignment]`)).toBe(true);
+      expect(out).not.toContain(word);
+    }
+  });
+
+  it.each([
+    'deploy/v1.2-3-stable/app.yml:5:',
+    'release-2.0-1-hotfix/config/app.yml:',
+    'config/app.v2-1-prod.yml:5:',
+    '> D:\\work\\app\\config\\app.yml:12:',
+    '  D:\\work\\app\\config\\app.yml:13:',
+    '  config/app.yml-14-',
+    'C:\\Users\\Jane Doe\\app\\config\\app.yml:',
+    'my config/app.yml:',
+  ])('takes the value behind the search head %s', (head) => {
+    expect(redactShown(`${head}db_password: ${word}`, false)).toBe(`${head}db_password: [REDACTED:assignment]`);
+  });
+
+  it('leaves code and text that names no settings file as it was', () => {
+    for (const text of ['if settings.ENV: passwd = defaultPassword', `src/auth.ts:7:db_password: ${word}`])
+      expect(redactShown(text, false)).toBe(text);
   });
 });

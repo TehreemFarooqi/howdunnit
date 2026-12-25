@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { IMPORT_RESOLUTION_LANGS, pathIndex, resolveImport } from '../../../../src/main/brain/index/graph';
 import { GRAMMAR_IDS } from '../../../../scripts/copy-grammars.mjs';
 import { GRAMMAR_EXTENSIONS, LANGUAGES } from '../../../../src/main/brain/index/lang/registry';
 import { grammarFor, GRAMMARS } from '../../../../src/main/brain/index/parse/runtime';
@@ -53,22 +52,6 @@ describe('the language tables', () => {
       'tsx',
       'typescript',
     ]);
-  });
-
-  it('resolves imports for ten of them, and C# names no file', () => {
-    expect([...IMPORT_RESOLUTION_LANGS].sort()).toEqual([
-      'cpp',
-      'go',
-      'java',
-      'javascript',
-      'php',
-      'python',
-      'ruby',
-      'rust',
-      'tsx',
-      'typescript',
-    ]);
-    expect(resolveImport('c-sharp', 'a.cs', 'X.Y', pathIndex(['a.cs']))).toEqual([]);
   });
 });
 

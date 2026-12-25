@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { MEASURED_ON_PROVIDER, TYPICAL_PREPARE_MINUTES } from '../../../shared/estimate';
+import { MEASURED_ON_PROVIDER, rangeText, TYPICAL_PREPARE_MINUTES } from '../../../shared/estimate';
 import type { NotesStatus, PrepareDisclosure, Settings } from '../../../shared/types';
 import type { Pricing } from '../llm/prices';
 import { effectiveAddress, endpointOf, usesCustomAddress } from '../../../shared/provider-endpoints';
@@ -132,8 +132,8 @@ function apiName(providerName: string): string {
 }
 
 /**
- * No dollar figure is given before a build. What a build costs follows the number of features the map finds (about $0.15 to $0.45 a feature on
- * the five measured Claude builds, and about $0.44 a feature on one OpenAI build of 41 features), and that number is not known until the map is made.
+ * No dollar figure is given before a build. What a build costs follows the amount of code (one preparation measured so far:
+ * 444 files, 2.46 dollars), which is not known on the sheet.
  */
 function costItem(i: DisclosureInfo): string {
   if (billedByOf(i.providerId)) return `Cost: included in your ${ACCOUNT_BILLER} account.`;
@@ -142,13 +142,13 @@ function costItem(i: DisclosureInfo): string {
     return `Cost: none tracked, the model runs at ${other}, which is not this ${computerWord(i.platform ?? 'win32')}`;
   if (i.pricing === 'free') return `Cost: none, the model runs on this ${computerWord(i.platform ?? 'win32')}`;
   if (i.pricing === 'unknown') return "Cost: this endpoint's prices are unknown, so what a build costs is not known";
-  return `Cost: billed by ${apiName(i.providerName)} for what the build uses. It grows with the number of features in the project`;
+  return `Cost: billed by ${apiName(i.providerName)} for what the build uses. It grows with the amount of code in the project`;
 }
 
-/** The measured time, with the feature counts it was measured on; the card's time left follows the features once the map has them (`estimate.ts`). */
+/** The measured time, with the files it was measured on; the card's time left follows the project's own (`estimate.ts`). */
 function timeItem(i: DisclosureInfo): string {
-  const { min, max, featuresMin, featuresMax } = TYPICAL_PREPARE_MINUTES;
-  const base = `Time to be ready for answering: ${min} to ${max} minutes for the projects we measured, which had ${featuresMin} to ${featuresMax} features; more features take longer, and the card shows the time left once they are known`;
+  const { min, max, filesMin, filesMax } = TYPICAL_PREPARE_MINUTES;
+  const base = `Time to be ready for answering: ${rangeText(min, max)} minutes for the projects we measured, which had ${rangeText(filesMin, filesMax)} files of code and configuration; more files take longer, and the card shows the time left once they are counted`;
   if (billedByOf(i.providerId) || (i.providerId === MEASURED_ON_PROVIDER && i.pricing === 'known')) return base;
   return i.pricing === 'free'
     ? `${base} (measured on Claude); a local model can take longer`
@@ -210,7 +210,7 @@ export function disclosure(i: DisclosureInfo): Disclosure {
       decisionsLine(i.platform),
       mapLine(i),
       `The project notes are kept on this ${word}, in the project index. Nothing else is sent while they are written.`,
-      `Once written, the project notes go with each question to ${provider}, together with redacted history excerpts: a few with any question, more with a question about why something was built. Code goes only where a decision record rests on a comment in the code: the redacted lines of that comment.`,
+      `Once written, each question goes to ${provider} with the overview of the project notes and what fits the question: redacted lines of the project's code and settings, passages of the notes, and redacted history excerpts, a few with any question and more with a question about why something was built.`,
       ...changeOfProviderLines(),
       'Secret removal covers common key and password formats. It can miss others.',
       'Remove project, on the project card, deletes the project notes together with the project index.',

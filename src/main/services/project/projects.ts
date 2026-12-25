@@ -8,6 +8,7 @@ import { projectId, rulesFor } from '../../brain/index/paths';
 import { projectEntry } from '../../../shared/settings-schema';
 import { isIndexing } from './indexer';
 import { stopSemanticSync } from '../notes/semantic-sync';
+import { lookups } from '../lookup/lookups';
 import { settings } from '../config/settings';
 import { UserFacingError } from '../../ipc/user-facing-error';
 import { MSG_FOLDER_UNREADABLE } from './project-connect';
@@ -109,6 +110,7 @@ export function deleteIndex(id: string): void {
   // A background vector sync of this index ends at its next batch and closes its store; until then the removal below may
   // report "in use", and the user tries again.
   stopSemanticSync(db);
+  lookups.drop(db);
   try {
     for (const file of [`${db}-wal`, `${db}-shm`, db]) rmSync(file, { force: true });
   } catch {

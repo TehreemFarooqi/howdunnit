@@ -171,7 +171,7 @@ export class DocRepo {
     return (
       this.core
         .st(
-          "SELECT d.locator AS locator, d.text AS text FROM docs d WHERE d.kind = 'commit' AND d.id = (SELECT MIN(id) FROM docs WHERE kind = 'commit' AND locator = d.locator) ORDER BY d.ts DESC, d.id LIMIT ?",
+          "SELECT d.locator AS locator, d.text AS text FROM docs d WHERE d.kind = 'commit' AND d.id = (SELECT MIN(id) FROM docs WHERE kind = 'commit' AND source = 'git' AND locator = d.locator) ORDER BY d.ts DESC, d.id LIMIT ?",
         )
         .all(limit) as Array<{ text: string }>
     ).map((r) => String(r.text));

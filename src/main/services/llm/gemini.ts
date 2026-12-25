@@ -70,6 +70,7 @@ export const geminiProvider: LlmProvider<typeof geminiSpec.id> = {
     strictTools: false,
     cachedAgentSteps: false,
     storeOptOut: false,
+    promptChars: 1_000_000,
   },
 
   async listModels(ctx) {

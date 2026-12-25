@@ -4,7 +4,6 @@ import { Store } from '../../../../src/main/brain/index/store';
 import { NOTES_BUDGET_CHARS, SYSTEM_PAGE_MAX_CHARS, lookupNotes } from '../../../../src/main/brain/retrieve/notes';
 import { buildEvidence } from '../../../../src/main/brain/retrieve/evidence';
 import type { Topic } from '../../../../src/main/brain/model/topic';
-import { pageRunKey } from '../../../../src/main/brain/understand/page-run';
 import { PAGE_LIMIT } from '../../../../src/main/brain/understand/page-text';
 import { NoteTree } from '../../../../src/main/brain/understand/tree';
 import type { NewNote, NoteNode } from '../../../../src/main/brain/model/note';
@@ -199,8 +198,6 @@ describe('notes larger than the budget', () => {
           String.fromCharCode(10),
         ),
       );
-      // A run record with a 35,000-character limit, so the page is sent as written.
-      s.meta.set(pageRunKey(id), JSON.stringify({ pageLimit: 35_000 }));
     };
     for (const n of [1, 2, 3, 4, 5]) huge(`x${n}`, 30_000);
     const r = lookupNotes(s, 'shared');
@@ -228,20 +225,7 @@ describe('notes larger than the budget', () => {
     // With a short overview, so that the page's one long section fits the section budget.
     overview(t);
     const r = lookupNotes(s, 'kw00');
-    // These pages have no run record, so they are cut at today's limit.
     expect(r.features.find((n) => n.id === 'p00')!.text.length).toBeLessThanOrEqual(PAGE_LIMIT);
-  });
-
-  it('cuts a page at the limit its record keeps, and a page with no record at today’s limit', () => {
-    const { s, t } = fresh();
-    overview(t);
-    const lines = (n: number) => Array.from({ length: n }, () => 'w'.repeat(49)).join('\n');
-    page(t, 'none', `## P\nkw\n${lines(600)}`);
-    page(t, 'kept', `## P\nkw\n${lines(600)}`);
-    s.meta.set(pageRunKey('kept'), JSON.stringify({ pageLimit: 29_000 }));
-    const r = lookupNotes(s, 'kw');
-    expect(r.features.find((n) => n.id === 'none')!.text.length).toBeLessThanOrEqual(PAGE_LIMIT);
-    expect(r.features.find((n) => n.id === 'kept')!.text.length).toBeGreaterThan(PAGE_LIMIT);
   });
 
   it('chooses a page by its section rows alone: a page with none is not chosen, and the note-level text does not count', () => {
@@ -311,7 +295,7 @@ describe('the cache marker', () => {
   const ask = (s: Store, question: string) =>
     prepareAsk(s, { projectDir: 'x', question, model: 'm', maxTokens: 10, nativeCitations: true, notes: {} });
 
-  it('sits after the last page when every page is sent', () => {
+  it('sits after the overview, whichever pages match', () => {
     const { s, t } = fresh();
     overview(t);
     page(t, 'a', '## S\nalpha');
@@ -320,18 +304,14 @@ describe('the cache marker', () => {
       ask(s, 'alpha')
         .request!.documents!.filter((d) => d.cacheable)
         .map((d) => d.title),
-    ).toEqual(['Project note: Page b']);
+    ).toEqual(['Overview of x']);
   });
 
-  it('sits after the overview when pages are chosen per question', () => {
+  it('sits after the overview when pages are chosen per question, and no page is sent whole', () => {
     const { s } = bigNotes();
     const r = ask(s, 'kw03 kw08').request!;
-    expect(r.documents!.map((d) => d.title)).toEqual([
-      'Project note: Overview',
-      'Project note: Page p03',
-      'Project note: Page p08',
-    ]);
-    expect(r.documents!.filter((d) => d.cacheable).map((d) => d.title)).toEqual(['Project note: Overview']);
+    expect(r.documents!.map((d) => d.title)).toEqual(['Overview of x']);
+    expect(r.documents!.filter((d) => d.cacheable).map((d) => d.title)).toEqual(['Overview of x']);
   });
 
   it('marks the overview when no page matches, and the overview alone is still not a match', () => {
@@ -361,7 +341,7 @@ describe('a match in the system page counts', () => {
     expect(lookupNotes(s, q).systemMatch).toBe(true);
     const r = ask(s, q);
     expect(r.request).not.toBeNull();
-    expect(r.evidence.documents.map((d) => d.title)).toContain('Project note: Overview');
+    expect(r.evidence.documents.map((d) => d.title)).toContain('Overview of x');
     expect(r.trace.coverage).not.toBe('none');
   });
 

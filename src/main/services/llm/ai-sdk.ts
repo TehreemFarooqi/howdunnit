@@ -8,6 +8,7 @@ import type {
   LanguageModel,
   ModelMessage,
   StepResult,
+  streamText as StreamText,
   ToolSet,
 } from 'ai';
 import type { z } from 'zod';
@@ -18,7 +19,7 @@ import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
 import { isAccountProviderId, type ProviderId } from '../../../shared/providers';
 import { PROVIDER_HOSTS } from './hosts';
 import { noRedirectFetch } from './no-redirect-fetch';
-import type { ProviderCapabilities } from './provider';
+import { ConnectionClosedError, STREAM_ENDED_EARLY, type ProviderCapabilities } from './provider';
 import { makeUsage } from './prices';
 import { strictJsonSchema } from './strict-schema';
 
@@ -97,6 +98,13 @@ export interface RunAgentOptions {
    * so the growing conversation is read from the cache. Two breakpoints per request, the limit is 4.
    */
   cache?: boolean;
+  /**
+   * Read the reply as it arrives: only for a single call without tools. Node gives up on a reply that has not started after five
+   * minutes, and a long one may take longer to write. The result and a provider's error come out as from an unstreamed call.
+   */
+  stream?: boolean;
+  /** Called when the reply of a streamed call begins: the server has taken the request. */
+  onReply?: () => void;
   /** Extra request headers for every call of the run. Sent only to the account provider; any other provider ignores them. */
   headers?: Record<string, string>;
 }
@@ -108,6 +116,8 @@ export interface RunAgentResult {
   /** Summed over all steps. `inputTokens` includes cache reads and writes, as prices.ts expects. */
   usage: Usage;
   stoppedAtStepLimit: boolean;
+  /** Set when the reply ended at the output limit, so its end is missing. */
+  cutShort?: true;
 }
 
 interface SdkUsage {
@@ -244,6 +254,8 @@ function strictInputSchema(
 export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
   if (!Number.isInteger(opts.maxSteps) || opts.maxSteps < 1)
     throw new RangeError('maxSteps must be a positive integer.');
+  if (opts.stream && (opts.maxSteps !== 1 || Object.keys(opts.tools).length > 0))
+    throw new RangeError('Only a single call without tools is streamed.');
   if (opts.signal?.aborted) throw new DOMException('The agent run was aborted.', 'AbortError');
 
   const baseModel = await MODEL_FACTORIES[opts.provider](opts);
@@ -295,7 +307,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
     messages: markLastMessage(current),
   });
 
-  const result = await generateText({
+  const request = {
     model,
     instructions: opts.instructions,
     messages,
@@ -317,7 +329,9 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
         usage: toUsage(opts.provider, opts.model, step.usage),
       });
     },
-  });
+  };
+  if (opts.stream) return readStreamed(ai.streamText, request, opts);
+  const result = await generateText(request);
 
   const toolCalls: AgentToolCall[] = [];
   for (const step of result.steps) {
@@ -343,5 +357,45 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
     toolCalls,
     usage: toUsage(opts.provider, opts.model, result.totalUsage),
     stoppedAtStepLimit: result.finishReason === 'tool-calls' && result.steps.length >= opts.maxSteps,
+    ...(result.finishReason === 'length' ? { cutShort: true as const } : {}),
+  };
+}
+
+const droppedStream = (): Error =>
+  Object.assign(new ConnectionClosedError(STREAM_ENDED_EARLY), { code: 'UND_ERR_SOCKET' });
+
+/**
+ * What the adapter for compatible servers reports when a stream closes with no finish reason: invalid data, with no data to
+ * show. A record that could not be used comes with that record.
+ */
+const isStreamWithoutEnd = (err: unknown): boolean =>
+  err instanceof Error && err.name === 'AI_InvalidResponseDataError' && (err as { data?: unknown }).data === undefined;
+
+/**
+ * The reply of a streamed call, read to its end. A provider's error is thrown as the stream carries it, not as the library's
+ * "no output" wrapper, so the retry rules read the same thing as from an unstreamed call. A reply that stops with no end is a
+ * dropped connection: the SDK itself would hand over the part that arrived as the whole.
+ */
+async function readStreamed(
+  streamText: typeof StreamText,
+  request: Parameters<typeof StreamText>[0],
+  opts: RunAgentOptions,
+): Promise<RunAgentResult> {
+  // The default handler writes the provider's error, request and all, to the log.
+  const reply = streamText({ ...request, onError: () => {} });
+  for await (const part of reply.stream) {
+    if (part.type === 'start-step') opts.onReply?.();
+    if (part.type === 'error') throw isStreamWithoutEnd(part.error) ? droppedStream() : part.error;
+    if (part.type === 'abort') throw opts.signal?.reason ?? new DOMException('The run was aborted.', 'AbortError');
+  }
+  const finish: string = await reply.finishReason;
+  if (finish === 'interrupted' || (finish === 'other' && (await reply.rawFinishReason) === undefined))
+    throw droppedStream();
+  return {
+    text: await reply.text,
+    toolCalls: [],
+    usage: toUsage(opts.provider, opts.model, await reply.totalUsage),
+    stoppedAtStepLimit: false,
+    ...(finish === 'length' ? { cutShort: true as const } : {}),
   };
 }

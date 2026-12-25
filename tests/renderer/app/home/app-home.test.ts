@@ -20,7 +20,7 @@ import {
   MODEL_NEEDED_LINE,
   stopButton,
 } from '../../../../src/renderer/app/home/project-card';
-import { TYPICAL_PREPARE_MINUTES } from '../../../../src/shared/estimate';
+import { TYPICAL_PREPARE_MINUTES, rangeText } from '../../../../src/shared/estimate';
 import type {
   BuildStageRow,
   CatchUpResult,
@@ -174,9 +174,9 @@ describe('the empty home', () => {
   });
 
   it('gives the time as the measured range of the typical builds', () => {
-    const { min, max, featuresMin, featuresMax } = TYPICAL_PREPARE_MINUTES;
-    expect(html).toContain(`${min} to ${max} minutes`);
-    expect(html).toContain(`${featuresMin} to ${featuresMax} features`);
+    const { min, max, filesMin, filesMax } = TYPICAL_PREPARE_MINUTES;
+    expect(html).toContain(`${rangeText(min, max)} minutes`);
+    expect(html).toContain(`${rangeText(filesMin, filesMax)} files of code`);
   });
 });
 
@@ -187,7 +187,7 @@ describe('the empty home estimate', () => {
     expect(estimate(false)).toContain('Claude');
     const html = estimate(true);
     expect(servicesNamedIn(html)).toEqual([]);
-    expect(html).toContain(`${TYPICAL_PREPARE_MINUTES.n} builds`);
+    expect(html).toContain(`${TYPICAL_PREPARE_MINUTES.n} build`);
   });
 });
 
@@ -208,9 +208,9 @@ describe('the home page with no project passes the account to the empty home', (
       }),
     );
   it('drops the model from the estimate for the account and keeps it for own keys', () => {
-    expect(empty('howdunnit')).toContain('builds');
+    expect(empty('howdunnit')).toContain(`${TYPICAL_PREPARE_MINUTES.n} build`);
     expect(empty('howdunnit')).not.toContain('on Claude');
-    expect(empty('anthropic')).toContain('builds on Claude');
+    expect(empty('anthropic')).toContain('on Claude');
   });
 });
 
@@ -599,7 +599,7 @@ describe('the project card', () => {
       done_('map', { ms: 125_000, topics: 31 }),
       running_('decisions', { done: 64, total: 150, startedAt: NOW - 128_000 }),
       waiting_('pages', { total: 20 }),
-      waiting_('system'),
+      waiting_('files'),
     ];
     const preparing = status({
       running: true,
@@ -614,13 +614,13 @@ describe('the project card', () => {
       expect(html).toContain('data-testid="connect-progress"');
       expect(html.match(/<ol /g)).toHaveLength(1);
       const keys = [...html.matchAll(/data-testid="progress-row-([a-z]+)"/g)].map((m) => m[1]);
-      expect(keys).toEqual(['index', 'map', 'decisions', 'pages', 'system']);
+      expect(keys).toEqual(['index', 'map', 'decisions', 'pages', 'files']);
     });
 
     it('says each state in words for screen readers, and hides the picture from them', () => {
       const word = (key: string): string => /<span class="hd-visually-hidden">([^<]+)<\/span>/.exec(row(html, key))![1];
       expect(new Set([word('map'), word('decisions'), word('pages')]).size).toBe(3);
-      expect(word('system')).toBe(word('pages'));
+      expect(word('files')).toBe(word('pages'));
       expect(row(html, 'map')).toContain('aria-hidden="true"');
     });
 
@@ -668,7 +668,7 @@ describe('the project card', () => {
             spentUsd: 0.2,
             priced: true,
             ready: true,
-            rows: [done_('system', { ms: 40_000 }), running_('history', { done: 3, total: 8 })],
+            rows: [done_('map', { ms: 40_000 }), running_('history', { done: 3, total: 8 })],
           },
         }),
         { now: NOW },
@@ -704,7 +704,7 @@ describe('the project card', () => {
             spentUsd: 0.2,
             priced: true,
             ready: true,
-            rows: [done_('system', { ms: 40_000 }), running_('history', { done: 3, total: 8 })],
+            rows: [done_('map', { ms: 40_000 }), running_('history', { done: 3, total: 8 })],
           },
         }),
         { now: NOW },

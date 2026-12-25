@@ -281,6 +281,22 @@ describe('storeRepoFile and file lines', () => {
     }
   });
 
+  it('reads a large file of settings in windows as one of settings', async () => {
+    const fx = fixture('fi-win-set-');
+    const s = new Store(join(fx.base, 'i.db'));
+    try {
+      const body = `${'name: maple # filler filler filler filler\n'.repeat(30_000)}db_password: correcthorsebattery\n`;
+      const file = join(fx.project, 'src', 'wide.yaml');
+      writeFileSync(file, body);
+      expect(await storeRepoFile(s, { abs: file, rel: 'src/wide.yaml', size: body.length, mtimeMs: 1 })).toBe('text');
+      const hits = s.docs.search('maple', 1000);
+      expect(hits.length).toBeGreaterThan(0);
+      expect(hits.map((h) => h.text).join()).not.toContain('correcthorsebattery');
+    } finally {
+      s.close();
+    }
+  });
+
   it('reads a 1 to 8 MiB code file in windows without symbols, and skips other kinds of file of that size', async () => {
     const fx = fixture('fi-win-');
     try {

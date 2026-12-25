@@ -4,6 +4,7 @@ import { HOSTED_ANSWER_MAX_TOKENS } from '../../../shared/constants';
 import { isAccountProviderId } from '../../../shared/providers';
 import type { AnswerDone, AnswerErrorReason, Reference, Settings } from '../../../shared/types';
 import { finalizeAnswer, visibleText } from '../../brain/answer/contract';
+import type { Found } from '../../brain/answer/given';
 import { prepareAsk, type AnswerTrace } from '../../brain/answer/pipeline';
 import { buildAnswerRequest } from '../../brain/answer/prompt';
 import type { Coverage } from '../../brain/retrieve/select';
@@ -31,6 +32,7 @@ import { notesInUse } from '../notes/notes-usable';
 import { getProject, indexPathFor } from '../project/projects';
 import { MSG_NOTHING_HEARD } from '../meeting/meeting-types';
 import { loadedEmbedder, warmSemantic } from '../notes/semantic';
+import { lookups } from '../lookup/lookups';
 import { settings } from '../config/settings';
 
 /** Shown while the first index of a project is still running. Compare with the constant, never the sentence. */
@@ -85,6 +87,21 @@ export interface AskDeps {
    * open, only when the notes are in use. Absent means no matching by meaning. It must never reject.
    */
   semantic?(store: Store, projectId: string, texts: string[]): Promise<string[] | null>;
+  /**
+   * What is looked up in the project for this question and what was heard before it, or null when nothing can be. Called with
+   * the store open, only when the notes are in use. Absent means no lookup.
+   */
+  lookup?(
+    dbPath: string,
+    store: Store,
+    q: { question: string; turns?: readonly string[] },
+    signal: AbortSignal | undefined,
+  ): Promise<Found | null>;
+  /**
+   * Waits until what `lookup` needs of this project is in memory, or until `signal` stops the question; returns what lets it
+   * go again. Called before the store is opened. Absent means there is nothing to wait for.
+   */
+  ready?(dbPath: string, signal: AbortSignal | undefined): Promise<() => void>;
   /** How often `cancel` has run. The answer compares it before and after it waits, so an Ask that was cancelled or replaced meanwhile starts nothing. */
   cancelCount?(): number;
 }
@@ -142,7 +159,43 @@ export async function semanticForAsk(
   }
 }
 
+/** The loaded model, which makes the vector of a text once: matching the notes and the lookup ask for the same question. */
+function once(embedder: Embedder | null, made: Map<string, Promise<Float32Array>>): Embedder | null {
+  return (
+    embedder && {
+      model: embedder.model,
+      close: () => embedder.close(),
+      embed: (text, kind) => {
+        const key = `${kind}\n${text}`;
+        let vector = made.get(key);
+        if (!vector) made.set(key, (vector = embedder.embed(text, kind)));
+        return vector;
+      },
+    }
+  );
+}
+
+/** How often a question without a signal of its own looks whether it was cancelled, while it waits. */
+const CANCEL_LOOK_MS = 25;
+
+/**
+ * A signal that ends this question's wait: its own where it has one, otherwise one that aborts with the next `cancel`,
+ * which is only counted and tells nobody. `end` is called when the wait is over.
+ */
+function waitSignal(own: AbortSignal | undefined, deps: AskDeps): { signal?: AbortSignal; end(): void } {
+  const count = deps.cancelCount;
+  if (own || !count) return { signal: own, end: () => {} };
+  const start = count();
+  const controller = new AbortController();
+  const timer = setInterval(() => {
+    if (count() !== start) controller.abort();
+  }, CANCEL_LOOK_MS);
+  return { signal: controller.signal, end: () => clearInterval(timer) };
+}
+
 export function defaultAskDeps(): AskDeps {
+  // The vectors made for this Ask; they go with it.
+  const made = new Map<string, Promise<Float32Array>>();
   return {
     project: getProject,
     indexPath: indexPathFor,
@@ -150,7 +203,11 @@ export function defaultAskDeps(): AskDeps {
     capabilities: (id) => getLlmProvider(id).capabilities,
     cancel: cancelAnswer,
     isIndexing,
-    semantic: (store, projectId, texts) => semanticForAsk(store, projectId, texts),
+    semantic: (store, projectId, texts) =>
+      semanticForAsk(store, projectId, texts, { embedder: () => once(loadedEmbedder(), made), warm: warmSemantic }),
+    ready: (dbPath, signal) => lookups.ready(dbPath, signal),
+    lookup: (dbPath, store, q, signal) =>
+      lookups.find(dbPath, store, q, { embedder: once(loadedEmbedder(), made), ms: SEMANTIC_ASK_MS, signal }),
     cancelCount: cancelledCount,
     run: (sink, requestFor, trace, signal) =>
       runAnswer(sink, requestFor, { ...defaultDeps(), onMetrics: (m) => defaultMetricsSink({ ...m, trace }) }, signal),
@@ -172,6 +229,20 @@ export interface AskPrepared {
   coverage: Coverage | 'no-notes';
   /** The topics the lookup chose, best first. */
   topicIds: string[];
+}
+
+/** The provider and model chosen now, and how it cites; or the sentence that says why none can be asked. */
+function chosenModel(
+  deps: AskDeps,
+): { llm: ReturnType<AskDeps['settings']>['llm']; nativeCitations: boolean } | { error: string } {
+  const { llm } = deps.settings();
+  // The one place both a typed and a meeting answer pass before a model call: with no model chosen, nothing is sent.
+  if (llm.model.trim() === '') return { error: modelNeededSentence(providerDisplayName(llm.provider)) };
+  try {
+    return { llm, nativeCitations: deps.capabilities(llm.provider).nativeCitations };
+  } catch {
+    return { error: MSG_PROVIDER_UNAVAILABLE };
+  }
 }
 
 export async function askQuestion(
@@ -211,24 +282,35 @@ export async function askQuestion(
     return sink.error(hasFile ? MSG_INDEX_UNFINISHED : MSG_NOT_PREPARED);
   }
 
-  const { llm } = deps.settings();
-  // The one place both a typed and a meeting answer pass before a model call: with no model chosen, nothing is sent.
-  if (llm.model.trim() === '') return sink.error(modelNeededSentence(providerDisplayName(llm.provider)));
-  let nativeCitations: boolean;
-  try {
-    nativeCitations = deps.capabilities(llm.provider).nativeCitations;
-  } catch {
-    return sink.error(MSG_PROVIDER_UNAVAILABLE);
-  }
+  let chosen = chosenModel(deps);
+  if ('error' in chosen) return sink.error(chosen.error);
 
   // One request, to the one answers provider: with the project's notes when the folder has notes and consent is on.
   let prepared: ReturnType<typeof prepareAsk>;
-  let waited = false;
+  const waited = deps.semantic !== undefined || deps.lookup !== undefined;
+  /** Set once the lookup this question waited for is held for it; called when the request has been put together. */
+  let release: (() => void) | undefined;
   try {
+    if (deps.ready) {
+      const wait = waitSignal(o.signal, deps);
+      try {
+        release = await deps.ready(dbPath, wait.signal);
+      } finally {
+        wait.end();
+      }
+      if (o.signal?.aborted || (deps.cancelCount && deps.cancelCount() !== cancelsAtStart)) return;
+      // The project or its index may have been removed meanwhile; opening a path with no file would make one.
+      if (!deps.project(o.projectId)) return sink.error(MSG_UNKNOWN_PROJECT);
+      if (!existsSync(dbPath)) return sink.error(MSG_NOT_PREPARED);
+      // Another provider or model may have been chosen meanwhile: the request is built for the one that will be asked.
+      chosen = chosenModel(deps);
+      if ('error' in chosen) return sink.error(chosen.error);
+    }
     const store = new Store(dbPath);
     try {
       // A question is answered only from a prepared project: the agreement is on and a page is written. History alone is not offered.
       if (!notesInUse(store)) return sink.error(PREPARE_FIRST);
+      const { llm, nativeCitations } = chosen;
       const args = {
         projectDir: project.path,
         question,
@@ -238,18 +320,21 @@ export async function askQuestion(
         heard: o.heard,
         written: o.written,
       };
-      let semantic: string[] | null = null;
-      if (deps.semantic) {
-        // The question is matched as it is: a heard question has already been written out in full, so it needs nothing from the talk before it.
-        waited = true;
-        try {
-          semantic = await deps.semantic(store, o.projectId, [question]);
-        } catch {
-          semantic = null; // matching by meaning is an extra: keywords carry on
-        }
+      // The question is matched as it is: a heard question has already been written out in full, so matching the notes by meaning
+      // needs nothing from the talk before it. The lookup of the code takes that talk too. Neither failing stops the answer.
+      const [semantic, found] = await Promise.all([
+        (async () => deps.semantic?.(store, o.projectId, [question]))().catch(() => null),
+        (async () => deps.lookup?.(dbPath, store, { question, turns: o.heard }, o.signal))().catch(() => null),
+      ]);
+      if (waited) {
+        if (o.signal?.aborted || (deps.cancelCount && deps.cancelCount() !== cancelsAtStart)) return;
+        // While this waited, the project or its index may have been removed: then nothing of it is sent.
+        if (!deps.project(o.projectId)) return sink.error(MSG_UNKNOWN_PROJECT);
+        if (!existsSync(dbPath)) return sink.error(MSG_NOT_PREPARED);
+        if (!notesInUse(store)) return sink.error(PREPARE_FIRST);
       }
       const meaning = semantic && semantic.length > 0 ? { semanticSections: semantic } : {};
-      prepared = prepareAsk(store, { ...args, notes: { workingContext: o.workingContext, ...meaning } });
+      prepared = prepareAsk(store, { ...args, found, notes: { workingContext: o.workingContext, ...meaning } });
     } finally {
       store.close();
     }
@@ -262,7 +347,10 @@ export async function askQuestion(
     }
     console.error(`[ask] preparing the answer failed: ${errorTag(err)}`);
     throw err;
+  } finally {
+    release?.();
   }
+  const { llm, nativeCitations } = chosen;
   // While matching by meaning ran, this Ask may have been cancelled, replaced or its window closed (each runs `cancel`):
   // then it ends here, quietly, without a model call and without telling any window. The count is global: any cancel between
   // the two reads makes this Ask end without `done` or `error`. That is safe because `streamAsk` turns such an end into

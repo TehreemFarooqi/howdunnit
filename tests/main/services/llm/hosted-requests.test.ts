@@ -7,8 +7,10 @@
 //   answer-meeting  the same call for a heard question (meeting-ask.ts:174 -> meeting-wiring.ts stream): adds the cache lifetime
 //   warm        src/main/services/meeting/cache-warm.ts:47 provider.stream of buildCachePrefixRequest
 //   question    src/main/services/meeting/question-call.ts:70 provider.stream of askQuestionCall
-//   notes-step, notes-step-tool-round   src/main/services/notes/build/context.ts runStage -> ai-sdk.ts:239 runAgent (two requests)
-//   history     src/main/services/notes/build/stage-history.ts:50 runAgent with MINING_MAX_OUTPUT_TOKENS
+//   notes-files, notes-guide-opening, notes-guide-parts, notes-guide-chapters,
+//   notes-guide-refresh
+//               src/main/services/notes/build/context.ts runStage (from stage-files.ts and stage-guide.ts) -> ai-sdk.ts runAgent, streamed
+//   history     src/main/services/notes/build/stage-history.ts runAgent with MINING_MAX_OUTPUT_TOKENS
 //   models, models-verify   anthropic.ts listModels (GET /v1/models?limit=50) and verify (GET /v1/models?limit=1)
 //   listen-token, listen-token-mic, listen-minute   src/main/services/account/listen-client.ts
 //   feedback    src/main/services/account/feedback-client.ts (a thumb on a finished answer)
@@ -23,32 +25,26 @@ import { createListenClient } from '../../../../src/main/services/account/listen
 import { buildCachePrefixRequest, prepareAsk } from '../../../../src/main/brain/answer/pipeline';
 import { Store } from '../../../../src/main/brain/index/store';
 import { NoteTree } from '../../../../src/main/brain/understand/tree';
-import { buildNotes, rebuildPage } from '../../../../src/main/services/notes/build/orchestrator';
+import { buildNotes } from '../../../../src/main/services/notes/build/orchestrator';
 import { askQuestionCall } from '../../../../src/main/services/meeting/question-call';
-import { runAgent, type RunAgentOptions } from '../../../../src/main/services/llm/ai-sdk';
+import { runAgent } from '../../../../src/main/services/llm/ai-sdk';
 import { howdunnitProvider } from '../../../../src/main/services/llm/anthropic';
 import { HOSTED_ANSWER_MAX_TOKENS } from '../../../../src/shared/constants';
 import type { LlmRequest } from '../../../../src/shared/types';
+import { outOfDate } from '../../../helpers/changed';
 import { shapeOf } from '../../../helpers/request-shape';
-import { scriptedNotesRun } from '../../../e2e/app/notes-scripted';
-import { kindOf } from '../../../helpers/build-scenarios';
 import { noRedact, seed } from '../../../helpers/decision-mining';
-import { buildDeps, giveText, newStore, rawMap, stagedAgent, MODEL } from '../../../helpers/staged-agent';
+
+import { codeStore, guideAgent, partText, type GuideCall } from '../../../helpers/guide-agent';
+import { buildDeps, MODEL } from '../../../helpers/staged-agent';
 
 const TOKEN = 'synthetic-session-token';
 const HOST = 'https://api.howdunnit.com';
 const SONNET = 'claude-sonnet-5-5';
 const HAIKU = 'claude-haiku-5-5';
 const FIXTURES = '../../../fixtures/hosted-requests';
-/** The only requests that carry the page key: every request of a topic-page write, its tool rounds included. */
-const PAGE_WRITES: readonly string[] = [
-  'notes-trace',
-  'notes-trace-tool-round',
-  'notes-page-write',
-  'notes-page-write-tool-round',
-  'notes-page-single',
-  'notes-page-single-tool-round',
-];
+/** The only requests that carry the page key: those that write parts of the guide, asked for again too. */
+const PAGE_WRITES: readonly string[] = ['notes-guide-parts', 'notes-guide-refresh'];
 const carriesPageKey = (rec: Record): boolean => Object.keys(rec.headers).includes('x-howdunnit-page');
 
 afterEach(() => vi.unstubAllGlobals());
@@ -57,6 +53,18 @@ type Record = { method: string; path: string; headers: { [name: string]: string 
 
 /** Headers a gateway can check by value; every other value is only noted as present. */
 const LITERAL_HEADERS = new Set(['anthropic-version', 'anthropic-beta']);
+const PAGE_HEADER = 'x-howdunnit-page';
+/** One page key or several separated by commas, each `new:` or `update:` and 32 hex digits; the digits are random. */
+const pageKeyForm = (value: string): string =>
+  value
+    .split(',')
+    .map((key) => key.replace(/^(new|update):[0-9a-f]{32}$/, '$1:<hex32>'))
+    .join(',');
+/** The record without how many keys its page header has, which follows the number of parts a call writes. */
+const anyKeyCount = (rec: Record): Record => {
+  const key = rec.headers[PAGE_HEADER]?.split(',')[0].replace(/^(new|update):/, '');
+  return key === undefined ? rec : { ...rec, headers: { ...rec.headers, [PAGE_HEADER]: key } };
+};
 /** The SDKs' own identification headers change with their versions and the machine; they are not part of the allowlist. */
 const SKIPPED = (name: string): boolean => name === 'user-agent' || name.startsWith('x-stainless-');
 
@@ -70,7 +78,8 @@ async function recordOf(input: RequestInfo | URL, init?: RequestInit): Promise<R
   const headers: { [name: string]: string } = {};
   for (const [name, value] of [...req.headers.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     if (name === 'x-api-key' || SKIPPED(name)) continue;
-    headers[name] = LITERAL_HEADERS.has(name) ? value : '<string>';
+    if (name === PAGE_HEADER) headers[name] = pageKeyForm(value);
+    else headers[name] = LITERAL_HEADERS.has(name) ? value : '<string>';
   }
   const text = req.method === 'GET' ? '' : await req.text();
   return {
@@ -129,15 +138,16 @@ const textStream = (): Response =>
     ['message_stop', { type: 'message_stop' }],
   ]);
 
-const message = (content: object[], stop: string): Response =>
+/** The same for a call that asks for no stream. */
+const textReply = (): Response =>
   new Response(
     JSON.stringify({
       id: 'm1',
       type: 'message',
       role: 'assistant',
       model: SONNET,
-      content,
-      stop_reason: stop,
+      content: [{ type: 'text', text: 'done' }],
+      stop_reason: 'end_turn',
       stop_sequence: null,
       usage: { input_tokens: 1, output_tokens: 1 },
     }),
@@ -159,7 +169,10 @@ function syntheticNotes(): Store {
   const s = new Store(':memory:');
   const t = new NoteTree(s);
   const base = { links: [], related: [], status: 'ok', model: 'm' };
-  t.put({ id: 'system', kind: 'system', parent: null, title: 'Overview', text: '## Purpose\nA job service.', ...base });
+  // An overview that lists its parts: it goes out as one block for the whole and one for each part.
+  const overview =
+    '# The whole system\n\nA job service.\n\n# The parts\n\n### Queue\nPeople say: jobs\nFiles: src/queue.ts';
+  t.put({ id: 'system', kind: 'system', parent: null, title: 'Overview', text: overview, ...base });
   t.put({
     id: 'p00',
     kind: 'feature',
@@ -181,6 +194,8 @@ function answerRequest(heard?: string[]): LlmRequest {
       maxTokens: HOSTED_ANSWER_MAX_TOKENS,
       nativeCitations: true,
       notes: {},
+      // As the app sends it: the overview, marked for the cache, then what was looked up, which is not.
+      found: { hits: [], passages: [], places: [], counts: '- "kw0": in one file', behind: () => [] },
       ...(heard ? { heard, written: true } : {}),
     }).request;
     if (!r) throw new Error('no request');
@@ -329,113 +344,75 @@ describe('the requests the account provider sends', () => {
     await snapshot('question', seen[0]);
   });
 
-  // Notes requests: the real stages (map, trace, page, system, settings, history) run over synthetic notes with a recording run hook, so
-  // each distinct tool set is the one the stage builds. Each recorded call is then sent through the real agent loop to the stubbed
-  // gateway: once, and once more after a tool round for the stages that have tools.
-  //
-  // runStage/runAgent callers and their tool sets (kind: caller -> tools):
-  //   planner:         stage-map.ts:195 runStage -> list_tree, read_range, search, find_symbol, callers, callees, submit_map (strict)
-  //   trace:           stage-page.ts:336 and stage-settings.ts:80 runStage -> the read tools, note (strict), done_tracing
-  //   page-single:     stage-page.ts:401/424 runStage -> the read tools, submit_page (strict)
-  //   page-write:      text-page.ts:140 runStage after a trace -> read_range, submit_page (strict)
-  //   system:          text-page.ts:140 runStage, no trace -> the read tools, submit_system (strict)
-  //   settings-write:  text-page.ts:140 runStage after a trace -> read_range, submit_settings (strict, an array of objects)
-  //   history:         stage-history.ts:50 deps.run -> no tools
-  // (the settings trace has the tool set of the trace, so it is not recorded twice.)
+  // Notes requests: a whole preparation runs over synthetic code and history with a recording run hook, so each call is
+  // the one its stage builds. Each recorded call is then sent through the real agent loop to the stubbed gateway.
   describe('notes builds', () => {
-    const NOTES_KINDS = [
-      'planner',
-      'trace',
-      'page-single',
-      'page-write',
-      'system',
-      'settings-write',
-      'mining',
-    ] as const;
-    const FIXTURE_OF: { [kind: string]: string } = {
-      planner: 'notes-map',
-      trace: 'notes-trace',
-      'page-single': 'notes-page-single',
-      'page-write': 'notes-page-write',
-      system: 'notes-system',
-      'settings-write': 'notes-settings-write',
+    const FIXTURE_OF: { [kind in GuideCall['kind']]: string } = {
+      files: 'notes-files',
+      opening: 'notes-guide-opening',
+      parts: 'notes-guide-parts',
+      chapters: 'notes-guide-chapters',
+      refresh: 'notes-guide-refresh',
       mining: 'history',
     };
-    // A tool round with a hand-in the stage's own tool accepts, so the second request carries a realistic tool_use block.
-    const ROUND: { [kind: string]: { name: string; input: object } } = {
-      trace: { name: 'note', input: { step: 's', note: 'n', file: 'src/a.ts', start: 1, end: 2 } },
-    };
 
-    /** The first run of each kind a whole build over synthetic notes makes, with the account provider as the notes provider. */
-    async function collectRuns(): Promise<{ [kind: string]: RunAgentOptions }> {
-      const runs: { [kind: string]: RunAgentOptions } = {};
-      // Two scripted agents: one takes a note while tracing (so a writing run follows), the other maps a settings file.
-      const agents = [scriptedNotesRun(0), stagedAgent({ map: { ...rawMap(), settingsFiles: ['src/app.ts'] } }).run];
-      for (const inner of agents) {
-        const store = newStore();
-        giveText(store);
-        seed(store, 1);
-        const deps = buildDeps(store, {
-          run: (o) => {
-            runs[kindOf(o)] ??= o;
-            return inner(o);
-          },
-          redact: noRedact,
-          llm: () => ({ provider: 'howdunnit', model: SONNET, apiKey: TOKEN, baseURL: HOST, pricing: 'unknown' }),
-          currentProvider: () => 'howdunnit',
-        });
-        try {
-          await buildNotes(deps);
-          await rebuildPage(deps, 'billing');
-        } finally {
-          store.close();
-        }
+    /**
+     * Every call of a preparation in which the first reply for parts leaves all but one out, so they are asked again, and of
+     * the one after a part's code changed.
+     */
+    async function collectCalls(): Promise<GuideCall[]> {
+      let shortened = false;
+      const agent = guideAgent({
+        reply: (c) => {
+          if (c.kind !== 'parts' || shortened) return undefined;
+          shortened = true;
+          return partText(c.titles[0]);
+        },
+      });
+      const store = codeStore();
+      seed(store, 1);
+      try {
+        const prepare = () =>
+          buildNotes(
+            buildDeps(store, {
+              run: agent.run,
+              redact: noRedact,
+              llm: () => ({ provider: 'howdunnit', model: SONNET, apiKey: TOKEN, baseURL: HOST, pricing: 'unknown' }),
+              currentProvider: () => 'howdunnit',
+            }),
+          );
+        expect((await prepare()).reason).toBe('finished');
+        outOfDate(store, 'queue');
+        expect((await prepare()).reason).toBe('finished');
+      } finally {
+        store.close();
       }
-      return runs;
+      return agent.calls;
     }
 
-    it("the settings writer's trace run sends no page key", async () => {
-      const o = (await collectRuns())['settings-trace'];
-      expect(o.headers?.['x-howdunnit-page']).toBeUndefined();
-      const seen = stubFetch(() => message([{ type: 'text', text: 'done' }], 'end_turn'));
-      await runAgent({ ...o, maxRetries: 0, signal: undefined });
-      expect(seen.length).toBeGreaterThan(0);
-      for (const r of seen) expect(carriesPageKey(r)).toBe(false);
-    });
-
     it('records every kind of notes request', async () => {
-      const runs = await collectRuns();
-      expect(Object.keys(runs).sort()).toEqual([...NOTES_KINDS, 'settings-trace'].sort());
-      for (const kind of NOTES_KINDS) {
-        const o = runs[kind];
+      const calls = await collectCalls();
+      expect(new Set(calls.map((c) => c.kind))).toEqual(new Set(Object.keys(FIXTURE_OF)));
+      // Two calls for the parts, and two more for those the first reply left out.
+      expect(calls.filter((c) => c.kind === 'parts')).toHaveLength(4);
+      const recorded = new Map<string, Record>();
+      for (const { kind, opts } of calls) {
         expect(MODEL).toBe(SONNET);
         // The stages hand the loop the account provider, whatever the vendor: this is the request it sends.
-        expect(o.provider).toBe('howdunnit');
-        const tools = Object.keys(o.tools);
-        const round = ROUND[kind] ?? { name: tools[tools.length - 1], input: {} };
-        // The tool reply is shaped like Sonnet 5.5's real one with tools given: it thinks by default (empty text, a signature; at
-        // times redacted), and its tool_use carries a caller. The next request sends all of these back, so the gateway must allow them.
-        const seen = stubFetch((n) =>
-          n === 0 && tools.length > 0
-            ? message(
-                [
-                  { type: 'thinking', thinking: '', signature: 'synthetic-signature' },
-                  { type: 'redacted_thinking', data: 'synthetic-redacted' },
-                  { type: 'tool_use', id: 'toolu_1', name: round.name, input: round.input, caller: { type: 'direct' } },
-                ],
-                'tool_use',
-              )
-            : message([{ type: 'text', text: 'done' }], 'end_turn'),
-        );
-        await runAgent({ ...o, maxRetries: 0, signal: undefined });
-        expect(seen).toHaveLength(tools.length > 0 ? 2 : 1);
+        expect(opts.provider).toBe('howdunnit');
+        const seen = stubFetch(opts.stream ? textStream : textReply);
+        // What belongs to the run of the preparation, which has ended, is left out.
+        await runAgent({ ...opts, maxRetries: 0, signal: undefined, onReply: undefined });
+        expect(seen).toHaveLength(1);
         expect(seen[0].path).toBe('/v1/messages');
         const name = FIXTURE_OF[kind];
         expect(carriesPageKey(seen[0]), name).toBe(PAGE_WRITES.includes(name));
-        await snapshot(name, seen[0]);
-        if (seen[1]) {
-          expect(carriesPageKey(seen[1]), `${name}-tool-round`).toBe(PAGE_WRITES.includes(`${name}-tool-round`));
-          await snapshot(`${name}-tool-round`, seen[1]);
+        // The first call of a kind is recorded; every later one has its shape, whatever the number of its page keys.
+        const first = recorded.get(name);
+        if (first) expect(anyKeyCount(seen[0]), name).toEqual(anyKeyCount(first));
+        else {
+          recorded.set(name, seen[0]);
+          await snapshot(name, seen[0]);
         }
       }
     });

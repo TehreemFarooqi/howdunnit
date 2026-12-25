@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { commitHeadLine, validBranchName } from './commit-branch';
+import { reachesAway } from './git-reach';
 import { pathKey } from './paths';
 import { chunkText } from './text';
 import type { NewDoc } from '../types';
@@ -9,22 +10,55 @@ import type { NewDoc } from '../types';
 const execFileAsync = promisify(execFile);
 
 // The project is untrusted input, and its own git config can name commands git runs
-// (core.fsmonitor on ls-files; gpg.program for signed commits when log.showSignature is on).
-export const SAFE_GIT = ['-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false'];
+// (core.fsmonitor on ls-files; gpg.program for signed commits when log.showSignature is on) and files anywhere on this
+// computer that git reads (mailmap.file, diff.orderFile). An empty order file is a name git cannot open.
+export const SAFE_GIT = [
+  '-c',
+  'core.fsmonitor=false',
+  '-c',
+  'log.showSignature=false',
+  '-c',
+  'mailmap.file=',
+  '-c',
+  'diff.orderFile=/dev/null',
+];
 
 /**
  * How every git call under a sync is made: the one place git is started. `input` is written to git's stdin. A sync takes it as
  * a dependency, so a test that is not about git can answer the calls itself and start nothing.
  */
-export type GitRunner = (
-  file: string,
-  args: string[],
-  options: { maxBuffer: number; input?: string },
-) => Promise<{ stdout: string }>;
+export type GitRunner = (file: string, args: string[], options: GitOptions) => Promise<{ stdout: string }>;
+
+interface GitOptions {
+  maxBuffer: number;
+  input?: string;
+  /** Set over the environment the app was started with. */
+  env?: Record<string, string>;
+  signal?: AbortSignal;
+  timeout?: number;
+}
+
+/**
+ * Git reads only what is on the disk, in every call: nothing a repository lacks is fetched. No lazy fetch, and no protocol
+ * allowed for a git too old to know that.
+ */
+const LOCAL_ONLY = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' };
 
 /** The runner production uses: starts git. A failure carries git's `stderr` and exit `code`. */
-export const runGit: GitRunner = (file, args, { maxBuffer, input }) => {
-  const call = execFileAsync(file, args, { maxBuffer, windowsHide: true });
+export const runGit: GitRunner = async (file, args, { maxBuffer, input, env, signal, timeout }) => {
+  // Such a folder is one without a git repository: git is not started in it.
+  const root = args.indexOf('-C') + 1;
+  if (process.platform === 'win32' && root > 0 && (await reachesAway(args[root], args.includes('--others')))) {
+    const why = 'the repository names a folder on another computer';
+    throw Object.assign(new Error(why), { stderr: why, code: 128 });
+  }
+  const call = execFileAsync(file, args, {
+    maxBuffer,
+    windowsHide: true,
+    signal,
+    timeout,
+    env: { ...process.env, ...LOCAL_ONLY, ...env },
+  });
   if (input !== undefined) {
     call.child.stdin?.on('error', () => undefined); // git may exit before reading everything; the failure is reported by the call
     call.child.stdin?.end(input);
@@ -44,6 +78,115 @@ async function gitPrefix(root: string, runner: GitRunner): Promise<string | unde
   } catch {
     return undefined;
   }
+}
+
+const COMMIT_ID = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+/** The most of one file's blame or of the names a range of commits changed: a file read whole is at most 1 MiB. */
+const BLAME_MAX_BUFFER = 16 * 1024 * 1024;
+/** A file whose history takes longer than this to read is left. */
+const BLAME_MS = 60_000;
+
+/** The commit checked out, or undefined where there is none: no repository, or one without a commit. */
+export async function gitHead(root: string, runner: GitRunner = runGit): Promise<string | undefined> {
+  try {
+    const { stdout } = await runner('git', [...SAFE_GIT, '-C', root, 'rev-parse', '--verify', '-q', 'HEAD'], {
+      ...SMALL,
+    });
+    const id = stdout.trim();
+    return COMMIT_ID.test(id) ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The files, relative to the project folder, that the commits between two heads changed, in either direction. Undefined
+ * when that cannot be read: `from` is no commit id, or the repository no longer holds it.
+ */
+export async function gitChangedBetween(
+  root: string,
+  from: string,
+  to: string,
+  runner: GitRunner = runGit,
+): Promise<Set<string> | undefined> {
+  if (!COMMIT_ID.test(from) || !COMMIT_ID.test(to)) return undefined;
+  const prefix = await gitPrefix(root, runner);
+  if (prefix === undefined) return undefined;
+  try {
+    const { stdout } = await runner(
+      'git',
+      [
+        ...SAFE_GIT,
+        '-C',
+        root,
+        'log',
+        '-z',
+        // Each merge against each of its parents, said in full: a bare "-m" means what the config says.
+        '--diff-merges=separate',
+        '--no-renames',
+        '--name-only',
+        '--format=',
+        `${from}...${to}`,
+        '--',
+        ...(prefix ? ['.'] : []),
+      ],
+      { maxBuffer: BLAME_MAX_BUFFER },
+    );
+    const out = new Set<string>();
+    for (const part of stdout.split('\0')) {
+      const path = part.replace(/^\n+/, '');
+      if (path.startsWith(prefix)) out.add(path.slice(prefix.length));
+    }
+    return out;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A line of a file at a commit, with the commit that last changed it. */
+export interface BlamedLine {
+  sha: string;
+  text: string;
+}
+
+/**
+ * The lines a file has at `head`, each with the commit that last changed it, without white space changes counting. The
+ * commit is read and not the working copy: for that git would run the filters the repository's config names.
+ */
+export async function gitBlame(
+  root: string,
+  head: string,
+  rel: string,
+  runner: GitRunner = runGit,
+  signal?: AbortSignal,
+): Promise<BlamedLine[]> {
+  if (!COMMIT_ID.test(head)) return [];
+  const { stdout } = await runner(
+    'git',
+    [
+      ...SAFE_GIT,
+      '--literal-pathspecs',
+      '-C',
+      root,
+      'blame',
+      '-w',
+      '--no-textconv',
+      // The lists of commits to leave out that the config names are not read; setting the option empty would not do it.
+      '--no-ignore-revs-file',
+      '--porcelain',
+      head,
+      '--',
+      rel,
+    ],
+    { maxBuffer: BLAME_MAX_BUFFER, signal, timeout: BLAME_MS },
+  );
+  const out: BlamedLine[] = [];
+  let sha = '';
+  for (const line of stdout.split('\n')) {
+    if (line.startsWith('\t')) out.push({ sha, text: line.slice(1).replace(/\r$/, '') });
+    else sha = /^([0-9a-f]{40}(?:[0-9a-f]{24})?) \d+ \d+/.exec(line)?.[1] ?? sha;
+  }
+  return out;
 }
 
 /** The most local branches read besides the checked-out one, so a repository with thousands of branches costs a bounded number of git calls. */

@@ -4,6 +4,8 @@ import { NoteTree } from '../../../../src/main/brain/understand/tree';
 import type { NotesService } from '../../../../src/main/services/notes/notes';
 import { OUT_OF_DATE, STILL_OUT_OF_DATE, type NotesDeps } from '../../../../src/main/services/notes/notes';
 import { buildNotes } from '../../../../src/main/services/notes/build/orchestrator';
+import { writtenBefore } from '../../../helpers/changed';
+import { anewReply } from '../../../helpers/guide-agent';
 import { rawSql } from '../../../helpers/raw-sql';
 import { dbPath, MODEL, FQ, FN, fixtureRun, setup, settled } from '../../../helpers/notes-service';
 
@@ -12,7 +14,9 @@ describe('refresh after indexing', () => {
   const Q = FQ;
   /** Every model call of the build, as kind:id (the mining pass is not counted). */
   const seen: string[] = [];
-  const refreshRun: NonNullable<NotesDeps['run']> = fixtureRun(seen);
+  const refreshRun: NonNullable<NotesDeps['run']> = fixtureRun(seen, {
+    reply: (c) => (c.kind === 'refresh' ? anewReply(c.message) : undefined),
+  });
 
   /** Finished notes over three topics, a and b with pages linking a file the next sync deletes. Consent on unless told otherwise. */
   async function seed(
@@ -42,6 +46,7 @@ describe('refresh after indexing', () => {
   const deleteNotesFile = (): void => {
     const s = new Store(dbPath);
     rawSql(s, 'INSERT OR REPLACE INTO file_changes (rel, change, at) VALUES (?, ?, 1)').run(N, 'deleted');
+    writtenBefore(s, N);
     s.close();
   };
   const statusOf = (id: string): string => {
@@ -73,12 +78,12 @@ describe('refresh after indexing', () => {
     expect(svc.status('p1').updating).toEqual({ done: 0, total: 2, files: [N] });
     release();
     await settled(svc);
-    // Two pages and the overview; each page is also traced first by a run that takes no note here.
-    expect(run.mock.calls.filter(([o]) => !('done_tracing' in o.tools))).toHaveLength(3);
-    expect(svc.status('p1').last).toMatchObject({ reason: 'finished', written: 3 });
+    // One call for the paragraphs of both parts, and nothing else: the deleted file is not gone through.
+    expect(run.mock.calls).toHaveLength(1);
+    expect(svc.status('p1').last).toMatchObject({ reason: 'finished', written: 2 });
     expect(svc.status('p1').updating).toBeUndefined();
     expect(['a', 'b', 'c', 'system'].map(statusOf)).toEqual(['ok', 'ok', 'ok', 'ok']);
-    expect(seen).toEqual(['page:a', 'page:b', 'system-final']); // the stale pages by importance, then the overview from the pages
+    expect(seen).toEqual(['page:a', 'page:b']); // the stale pages, by importance
   });
 
   it('autoStart false (connect Index only) marks stale notes but never starts a build, even with consent on', async () => {
@@ -161,6 +166,7 @@ describe('refresh after indexing', () => {
       expect(svc.status('p1').running).toBe(true);
       const s = new Store(dbPath);
       rawSql(s, 'INSERT OR REPLACE INTO file_changes (rel, change, at) VALUES (?, ?, 1)').run(Q, 'deleted'); // a change in c's file, new since the build began
+      writtenBefore(s, Q);
       s.close();
       expect(svc.onIndexed('p1', { autoStart: true })).toBeNull(); // deferred behind the build, with a start
       return { svc, entered, release };
@@ -272,7 +278,7 @@ describe('refresh after indexing', () => {
     await svc.build('p1');
     await settled(svc);
     expect(statusOf('c')).toBe('ok');
-    expect(seen).toEqual(['page:c', 'system-final']);
+    expect(seen).toEqual(['page:c']);
   });
 
   it('starts on its own only after a new change: leftover stale notes are not retried, and the status says what to press', async () => {
@@ -315,11 +321,12 @@ describe('refresh after indexing', () => {
     // c becomes newly stale (it links the changed file Q)
     const s2 = new Store(dbPath);
     rawSql(s2, 'INSERT OR REPLACE INTO file_changes (rel, change, at) VALUES (?, ?, 1)').run(Q, 'changed');
+    writtenBefore(s2, Q);
     s2.close();
     t.svc.onIndexed('p1', { autoStart: true });
     expect(t.svc.status('p1').running).toBe(true);
     await settled(t.svc);
-    expect(seen.slice(seenBefore)).toEqual(['page:a', 'page:b', 'page:c', 'system-final']);
+    expect(seen.slice(seenBefore).sort()).toEqual(['page:a', 'page:b', 'page:c']);
   });
 
   it('says the notes are still out of date when the consent covers history', async () => {
@@ -440,34 +447,34 @@ describe('refresh after indexing', () => {
       s.close();
     };
 
-    it('is reported until the planner has looked at it, and then not again, whatever it chose to cover', async () => {
+    it('is not reported again after a build when there is nothing in it to tell about', async () => {
       await seed();
       addFile(true);
       const first = setup().svc.onIndexed('p1', { autoStart: false });
       expect(first).toMatchObject({ changedFiles: 1, stalePages: 0, newImportantFiles: 1 });
-      // The change log was consumed by that pass; the file is still new to the map, so a later Catch up on changes still sees it.
+      // The change log was consumed by that pass; the file is still new to the guide, so a later Catch up on changes still sees it.
       expect(setup().svc.onIndexed('p1', { autoStart: false })).toMatchObject({
         changedFiles: 0,
         newImportantFiles: 1,
       });
-      // The planner is offered the file. Its answer here covers nothing new (the fixture hands in the same three topics), as when it chooses to leave a file out.
       const { svc } = setup();
       await svc.build('p1');
       await settled(svc);
-      const s = new Store(dbPath);
-      expect(JSON.parse(s.meta.get('map-seen')!)).toContain(NEW);
-      s.close();
+      expect(svc.status('p1').last).toMatchObject({ reason: 'nothing-to-do' });
       expect(setup().svc.onIndexed('p1', { autoStart: false })).toMatchObject({ newImportantFiles: 0 });
     });
 
     it('starts a build on its own when the index just gained the file', async () => {
       await seed();
       addFile(true);
-      const { svc } = setup({ run: refreshRun });
+      const run = vi.fn(refreshRun);
+      const { svc } = setup({ run });
       svc.onIndexed('p1', { autoStart: true });
       expect(svc.status('p1').running).toBe(true);
       await settled(svc);
-      expect(seen[0]).toBe('planner');
+      // The file was added to the file table alone, with nothing to go through: the build asks for nothing.
+      expect(run).not.toHaveBeenCalled();
+      expect(svc.status('p1').last).toMatchObject({ reason: 'nothing-to-do' });
     });
 
     it('does not start on its own for a file an earlier re-read already consumed: that waits for Catch up on changes', async () => {

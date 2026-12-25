@@ -11,6 +11,8 @@ export interface RecordedRequest {
   path: string;
   apiKey: string | undefined;
   body: string;
+  /** The connection it came in on: two requests with the same number shared one. */
+  connection: number | undefined;
 }
 
 export interface FakeAccountServer {
@@ -85,8 +87,8 @@ function send(res: ServerResponse, status: number, body: unknown): void {
 
 const sse = (event: string, data: unknown): string => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
-/** The streamed reply of the Messages API: one text block with a citation of the first block of the first document sent. */
-function streamAnswer(res: ServerResponse, citedTitle: string): void {
+/** The streamed reply of the Messages API: one text block with a citation of the first block of one document sent. */
+function streamAnswer(res: ServerResponse, cited: Cited): void {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
   res.write(
     sse('message_start', {
@@ -122,8 +124,8 @@ function streamAnswer(res: ServerResponse, citedTitle: string): void {
         citation: {
           type: 'content_block_location',
           cited_text: 'cited',
-          document_index: 0,
-          document_title: citedTitle,
+          document_index: cited.index,
+          document_title: cited.title,
           start_block_index: 0,
           end_block_index: 1,
         },
@@ -150,19 +152,31 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
-/** The title of the first document block in a Messages request body, or an empty string. */
-function firstDocumentTitle(body: string): string {
+interface Cited {
+  index: number;
+  title: string;
+}
+
+/**
+ * The document of a Messages request the reply cites: the passages of the guide, which name files, or else the first one
+ * sent (the overview, which is sent first and names none).
+ */
+function citedDocument(body: string): Cited {
   try {
     const messages = (JSON.parse(body) as { messages?: { content?: unknown }[] }).messages ?? [];
-    for (const m of messages) {
-      if (!Array.isArray(m.content)) continue;
-      const doc = (m.content as { type?: string; title?: string }[]).find((b) => b.type === 'document');
-      if (doc) return doc.title ?? '';
-    }
+    const documents = messages.flatMap((m) =>
+      Array.isArray(m.content)
+        ? (m.content as { type?: string; title?: string }[]).filter((b) => b.type === 'document')
+        : [],
+    );
+    const index = Math.max(
+      0,
+      documents.findIndex((d) => d.title === 'Explanations that fit the question'),
+    );
+    return { index, title: documents[index]?.title ?? '' };
   } catch {
-    // not JSON: nothing to cite
+    return { index: 0, title: '' }; // not JSON: nothing to cite
   }
-  return '';
 }
 
 /** The body of POST /app/feedback as the real server reads it: exactly seven fields, each within its limits. */
@@ -225,6 +239,7 @@ export async function startFakeAccountServer(
         path: url.pathname,
         apiKey: typeof apiKey === 'string' ? apiKey : undefined,
         body,
+        connection: req.socket.remotePort,
       });
       const authed = apiKey === token && !revoked;
 
@@ -313,7 +328,7 @@ export async function startFakeAccountServer(
       if (req.method === 'POST' && url.pathname === '/v1/messages') {
         if (!authed) return send(res, 401, { type: 'error', error: { type: 'authentication_error', message: 'no' } });
         if (messagesRefusal !== null) return send(res, 402, { type: 'error', error: { type: messagesRefusal } });
-        streamAnswer(res, firstDocumentTitle(body));
+        streamAnswer(res, citedDocument(body));
         return;
       }
       send(res, 404, { error: 'not found' });
@@ -322,6 +337,11 @@ export async function startFakeAccountServer(
       else res.end();
     });
   });
+
+  // The real server keeps an idle connection open for minutes and does not say so to the client. Node would say it (`Keep-Alive: timeout`);
+  // it leaves that out when the reply names its `connection` itself.
+  server.keepAliveTimeout = 60_000;
+  server.prependListener('request', (_req, res: ServerResponse) => res.setHeader('connection', 'keep-alive'));
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;

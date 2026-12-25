@@ -20,13 +20,13 @@ interface Price {
 
 const PRICES: Record<string, Price> = {
   // Anthropic. Haiku 5.5 bills $0.50 / $0.05 / $2.50 above 100K-token prompts and no role sends one: the question call, decision extraction
-  // (an episode is at most 24,000 characters) and the answer prompt are far below, and Haiku does not write pages. The writer of the notes is
-  // Sonnet, whose price has no long-prompt tier, and its code budget is 200,000 characters (about 60,000 tokens).
+  // (an episode is at most 24,000 characters), a batch of files and the answer prompt are far below, and Haiku does not write the notes. Their
+  // writer is Sonnet, whose price has no long-prompt tier.
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWrite1h: 0.2 },
   'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 },
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 },
-  // OpenAI. Above 272K input tokens the input price doubles; the largest prompt a role sends (the one a writer of the notes gets, about 60,000 tokens of
-  // code plus what it reads) is far below that, so the tier is not implemented. Cache writes (30 minutes) are billed for the gpt-6.x models listed.
+  // OpenAI. Above 272K input tokens the input price doubles; `promptChars` in openai-like.ts keeps the largest prompt, the one the writer of the
+  // notes gets, below that as long as a token is 2.8 characters or more, so the tier is not implemented. Cache writes (30 minutes) are billed for the gpt-6.x models listed.
   'gpt-6.2-sol': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   'gpt-6.1-terra': { input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25 },
   'gpt-6-luna': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },

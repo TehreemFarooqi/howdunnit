@@ -31,6 +31,7 @@ describe('provider capabilities', () => {
       strictTools: true,
       cachedAgentSteps: true,
       storeOptOut: false,
+      promptChars: expect.any(Number),
     });
     const toolUse = { openai: true, gemini: true, ollama: 'per-model', 'openai-compatible': 'per-model' } as const;
     for (const [id, tu] of Object.entries(toolUse)) {
@@ -42,6 +43,7 @@ describe('provider capabilities', () => {
         strictTools: false,
         cachedAgentSteps: false,
         storeOptOut: id === 'openai',
+        promptChars: expect.any(Number),
       });
     }
   });

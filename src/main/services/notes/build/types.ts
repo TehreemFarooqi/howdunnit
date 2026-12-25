@@ -1,5 +1,4 @@
 import type { Store } from '../../../brain/index/store';
-import type { MapDrop } from '../../../brain/understand/map';
 import type { MiningResult, KindCounts } from '../decision-mining';
 import type { NoteTree } from '../../../brain/understand/tree';
 import type { Embedder } from '../../../brain/embed/embedder';
@@ -7,7 +6,6 @@ import type { BuildStageName, BuildStageRow } from '../../../../shared/types';
 import type { AgentProvider, runAgent } from '../../llm/ai-sdk';
 import type { Pricing } from '../../llm/prices';
 import type { PlanRoom } from '../../../../shared/plan-room';
-import type { Limiter } from '../../limiter';
 import type { PageKeys } from './page-key';
 import type { Clock } from '../../temporary';
 
@@ -57,19 +55,6 @@ export interface StageStats {
   costUsd: number;
 }
 
-/**
- * What the app counted in the hand-ins of the pages a build stored, without asking a writer again, summed over the pages.
- * Nothing here is a loss of a sentence: a source that names no indexed file is not linked, a code block stays in the text.
- */
-export interface PageLosses {
-  /** Fenced code blocks in the prose of the pages. They stay in the text. */
-  codeBlocks: number;
-  /** Sources of the pages that named no indexed file. The pages are stored all the same. */
-  unresolvedSources: number;
-  /** Sources of the system page that named no indexed file. The page is stored all the same. */
-  systemUnresolved: number;
-}
-
 export interface BuildContext {
   store: Store;
   tree: NoteTree;
@@ -82,8 +67,6 @@ export interface BuildContext {
   spentUsd(): number;
   // Beyond the shared seam: what runStage needs to make a call, and a way to record a stop.
   llm: NotesLlm;
-  /** The model for page runs, when it differs from `llm.model`. Nothing in the app sets it. */
-  pageModel?: string;
   run: typeof runAgent;
   maxRetries?: number;
   /** Aborted when the build stops for any reason. */
@@ -94,10 +77,6 @@ export interface BuildContext {
   stopWith(reason: StopReason): void;
   /** Spend that belongs to no stage (the decision-mining pass), counted in the spend shown. */
   sunkUsd: number;
-  /** What the app did with the pages this build stored (see PageLosses). */
-  pageLosses: PageLosses;
-  /** The entries of the map the planner handed in that were left out, each with its reason (at most MAX_MAP_DROPPED). */
-  mapDropped: MapDrop[];
   /** Called after every step of every stage. */
   progress?: () => void;
   /** The category of the provider failure that ended the build with `error`, for a fixed message. Never the provider's text. */
@@ -106,8 +85,6 @@ export interface BuildContext {
   errorRetryAfterMs?: number;
   /** Time, waiting and jitter for the wait after a provider's temporary trouble. */
   clock: Clock;
-  /** How many model runs of the page stage go at once, over every page and every kind of run (tracing, writing, the single run): the size of the page pool, which is lowered when it is. */
-  pageRuns: Limiter;
   /** The random key of each topic page written in this build, for the account server's page count. */
   pageKeys: PageKeys;
 }
@@ -128,8 +105,6 @@ export interface RunDeps {
   maxRetries?: number;
   /** Test seam; the real time and timers by default. */
   clock?: Clock;
-  /** Development only: the model that writes the pages (the other runs keep the build's model). The app passes nothing. */
-  pageModel?: string;
 }
 
 export interface ContextInit {
@@ -138,8 +113,6 @@ export interface ContextInit {
   projectName: string;
   /** The values read at the start of the build: later reads that differ stop it. */
   start: { llm: NotesLlm; provider: string };
-  /** How many page runs may go at once at the start of the build (the size of the page pool). */
-  pageConcurrency?: number;
 }
 
 /** A page run's result with the category of the failure that ended it (for `error` only): read per run, never from a field the runs share. */
@@ -166,17 +139,13 @@ export interface BuildResult {
   coverage: { claimed: number; total: number } | null;
   /** One entry per stage that ran: wall-clock time, steps, tokens and estimated cost. */
   stages: StageStats[];
-  /** What the check still dropped or cut from the pages this build stored, after the writer had been told once. Zeros before a page was written. */
-  pageLosses: PageLosses;
-  /** The entries of the map the planner handed in that were left out, each with its reason (at most 50). Empty when the planner was not called. */
-  mapDropped: MapDrop[];
   /** Pieces of history the two passes left unread because of their bounds; the next build reads them. 0 when neither ran. */
   historyRemaining: number;
   /** Pieces of history left out of the passes because they keep failing (two failed tries under the same text and rules). 0 when neither ran. */
   historyLeftOut: number;
   /** The two passes' results added together (the decisions stage and the history stage); absent when neither ran. For the check scripts. */
   historyPass?: MiningResult;
-  /** Milliseconds from the start of the build to the moment the project is ready: the end of the system page, or when none is written the end of the pages stage. The rest of the history comes after it. A build that stopped earlier gives its own length. */
+  /** Milliseconds from the start of the build to the moment the project is ready: the guide and the files have ended. The rest of the history comes after it. A build that stopped earlier gives its own length. */
   msUntilReady: number;
   /** Milliseconds of the whole build, the history stage included. */
   msTotal: number;
@@ -205,7 +174,7 @@ export interface BuildProgress {
   reading?: { done: number; total: number };
   /** One row per stage that is expected or has started, in stage order, with counts and times. */
   rows: BuildStageRow[];
-  /** True from the moment the system page is stored, or the build has reached the ready point without writing one. */
+  /** True from the moment the build has reached the ready point: the guide and the files have ended. */
   ready: boolean;
   /** True when the provider's price is known, so `spentUsd` is a real figure. */
   priced: boolean;

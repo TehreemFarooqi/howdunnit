@@ -379,7 +379,8 @@ export class MeetingService {
     if (t.kind === 'end' && !wasFinal) this.feedContext(run, speaker, t.turnIndex);
     this.emitTranscript(run);
     if (speaker !== 'others') return; // automatic answers look only at what the other side says
-    if (t.kind === 'eager') run.questions.eager(t.turnIndex);
+    if (t.kind === 'update') run.questions.heard(t.turnIndex);
+    else if (t.kind === 'eager') run.questions.eager(t.turnIndex);
     else if (t.kind === 'resumed') run.questions.resumed(t.turnIndex);
     else if (t.kind === 'end' && !wasFinal) run.questions.finalTurn(t.turnIndex);
   }

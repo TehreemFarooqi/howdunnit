@@ -64,7 +64,7 @@ describe('the index layout version', () => {
     }
   });
 
-  it.each([2, 7, 99])('refuses an index stamped %i, which is not this layout, and leaves it as it was', (stamp) => {
+  it.each([1, 3, 99])('refuses an index stamped %i, which is not this layout, and leaves it as it was', (stamp) => {
     const f = join(scratch(), 'index.db');
     const s = new Store(f);
     s.meta.set('kept', '1');
@@ -131,15 +131,6 @@ describe('looking up a piece of history by its locator', () => {
 
   it('searches an index on the locator instead of reading every commit', () => {
     const f = join(scratch(), 'index.db');
-    new Store(f).close();
-    expect(plan(f)).toContain('locator=?');
-  });
-
-  it('gains that index when an index made without it opens', () => {
-    const f = join(scratch(), 'index.db');
-    new Store(f).close();
-    raw(f, 'DROP INDEX IF EXISTS docs_locator');
-    expect(plan(f)).not.toContain('locator=?');
     new Store(f).close();
     expect(plan(f)).toContain('locator=?');
   });

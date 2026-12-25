@@ -1,6 +1,5 @@
 import type { Store } from '../index/store';
-import { pageReadsKey } from './page-reads';
-import { pageNotesKey, pageRunKey } from './page-run';
+import { GUIDE_DUE_KEY, GUIDE_GONE_KEY, GUIDE_HELD_KEY, GUIDE_KEYS_KEY } from './guide/kept';
 import type { CatalogueEntry, NewNote, NoteNode } from '../model/note';
 
 // The notes tree: one `system` page (how the system works) with the pages of the functionalities and the settings page under it. Notes live in the project's index file, so deleting the index deletes them. Text here is already validated
@@ -87,8 +86,12 @@ export class NoteTree {
     return out;
   }
 
-  /** Insert or replace a node. `history` is stored as given; absent means []. `keepSnapshot` leaves the snapshot as it was. `writtenFrom` names the files the page was written from (page-reads.ts, `writtenFromOf`); they are snapshotted with the linked files. */
-  put(n: NewNote, now = Date.now(), opts: { keepSnapshot?: boolean; writtenFrom?: readonly string[] } = {}): void {
+  /** Insert or replace a node. `history` is stored as given; absent means []. `keepSnapshot` leaves the snapshot as it was. `writtenFrom` names the files the page was written from; they are snapshotted with the linked files. `hashes` gives the hash each file had when the text was written, where that is not now. */
+  put(
+    n: NewNote,
+    now = Date.now(),
+    opts: { keepSnapshot?: boolean; writtenFrom?: readonly string[]; hashes?: ReadonlyMap<string, string> } = {},
+  ): void {
     const { store } = this;
     store.atomically(() => {
       // The words people use for it in a meeting: the map's aliases of the page's topic, after what the page says itself in its own sections.
@@ -102,6 +105,7 @@ export class NoteTree {
         snapshotOf: opts.keepSnapshot
           ? null
           : [...new Set([...n.links.map((l) => l.path), ...(opts.writtenFrom ?? [])])],
+        ...(opts.hashes ? { hashes: opts.hashes } : {}),
       });
     });
   }
@@ -134,13 +138,13 @@ export class NoteTree {
       for (const c of this.children(cur)) queue.push(c.id);
     }
     this.store.atomically(() => {
-      for (const d of doomed) this.store.notes.removeOne(d, [pageReadsKey(d), pageRunKey(d), pageNotesKey(d)]);
+      for (const d of doomed) this.store.notes.removeOne(d);
     });
   }
 
   /** Remove every note. */
   clear(): void {
-    this.store.notes.clearAll([pageReadsKey(''), pageRunKey(''), pageNotesKey('')]);
+    this.store.notes.clearAll([GUIDE_HELD_KEY, GUIDE_DUE_KEY, GUIDE_KEYS_KEY, GUIDE_GONE_KEY]);
   }
 
   count(): number {

@@ -192,7 +192,7 @@ describe('cardView, rule by rule', () => {
   it('reading before a build: the four build rows wait under it, only when the event says a build follows', () => {
     const p = project({ indexing: true });
     const v = cardView(p, null, { projectId: 'p1', phase: 'git', thenBuild: true }, false, NOW);
-    expect(keys(v)).toEqual(['index:running', 'map:waiting', 'decisions:waiting', 'pages:waiting', 'system:waiting']);
+    expect(keys(v)).toEqual(['index:running', 'map:waiting', 'decisions:waiting', 'pages:waiting', 'files:waiting']);
     expect(v.stop).toBe('index');
     expect(cardView(p, null, { projectId: 'p1', phase: 'git' }, false, NOW).progress?.rows).toHaveLength(1);
   });
@@ -235,13 +235,13 @@ describe('cardView, rule by rule', () => {
 
   it('preparing with nothing reported yet: the four build rows wait', () => {
     const v = cardView(project(), status({ running: true, progress: null }), null, false, NOW);
-    expect(keys(v)).toEqual(['index:done', 'map:waiting', 'decisions:waiting', 'pages:waiting', 'system:waiting']);
+    expect(keys(v)).toEqual(['index:done', 'map:waiting', 'decisions:waiting', 'pages:waiting', 'files:waiting']);
     expect(v.stop).toBe('build');
   });
 
   it('ready and still running: Start meeting and Ask, no fix, one quiet line with the counts, Stop ends the build', () => {
     const rows = [
-      { name: 'system' as const, state: 'done' as const, ms: 40_000 },
+      { name: 'files' as const, state: 'done' as const, ms: 40_000 },
       { name: 'history' as const, state: 'running' as const, startedAt: NOW, done: 3, total: 8 },
     ];
     const v = cardView(
@@ -816,7 +816,7 @@ describe('cardView: a running build wins over a stale reading flag', () => {
       NOW,
     );
     expect(v).toMatchObject({ status: 'preparing', stop: 'build', startDisabled: true });
-    expect(keys(v)).toEqual(['index:done', 'map:waiting', 'decisions:waiting', 'pages:waiting', 'system:waiting']);
+    expect(keys(v)).toEqual(['index:done', 'map:waiting', 'decisions:waiting', 'pages:waiting', 'files:waiting']);
   });
   it('p.indexing true and a build that is ready with notes: ready and running with the build Stop', () => {
     const ready = status({
@@ -841,7 +841,7 @@ describe('cardView: a build that is ready but has no notes yet', () => {
   it('is the ordinary preparing card, with rows, an estimate and the build Stop', () => {
     const rows = [
       { name: 'map' as const, state: 'done' as const, ms: 50_000, topics: 3 },
-      { name: 'system' as const, state: 'running' as const, startedAt: NOW },
+      { name: 'files' as const, state: 'running' as const, startedAt: NOW },
     ];
     const v = cardView(
       project(),
@@ -855,7 +855,7 @@ describe('cardView: a build that is ready but has no notes yet', () => {
       NOW,
     );
     expect(v).toMatchObject({ status: 'preparing', stop: 'build', ask: false, background: null, start: 'none' });
-    expect(v.progress?.rows.map((x) => x.key)).toEqual(['index', 'map', 'system']);
+    expect(v.progress?.rows.map((x) => x.key)).toEqual(['index', 'map', 'files']);
     expect(v.progress?.left).not.toBeNull();
   });
 });

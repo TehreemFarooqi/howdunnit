@@ -49,6 +49,8 @@ import { onStartupFailure } from './startup-failure';
 import { terminateAllIndexing } from './services/project/indexer';
 import { settings } from './services/config/settings';
 import { warmSemantic } from './services/notes/semantic';
+import { lookups } from './services/lookup/lookups';
+import { indexPathFor } from './services/project/projects';
 import { preloadPreparation } from './services/notes/preparation-preload';
 
 // A packaged Linux app outside KDE uses the gnome keyring. An unpackaged launch does so only when
@@ -59,6 +61,10 @@ const passwordStore = linuxPasswordStore({
   env: process.env,
 });
 if (passwordStore) app.commandLine.appendSwitch('password-store', passwordStore);
+
+// The microphone list comes from enumerateDevices(), and Chromium looks at the cameras for it too, whatever the permission policy says.
+// In a Store package that makes Windows ask the person for camera access. With this switch Chromium lists no cameras.
+app.commandLine.appendSwitch('video-capture-use-virtual-devices-only');
 
 // A packaged Linux app that was started with the sandbox off stops here, before any window.
 // The dialog waits until the app is ready: showErrorBox before that does not appear on Linux.
@@ -186,11 +192,13 @@ app
     // slowed) and whenever the active project changes.
     let warmedFor = settings().get().activeProjectId;
     if (warmedFor !== null) setTimeout(() => warmSemantic(warmedFor), 2_000);
+    if (warmedFor !== null) setTimeout(() => void lookups.warm(indexPathFor(warmedFor!), 'active'), 2_000);
     settings().subscribe((s) => {
       syncMainWindowTheme(s.appearance.theme);
       if (s.activeProjectId === warmedFor) return;
       warmedFor = s.activeProjectId;
       if (warmedFor !== null) warmSemantic(warmedFor);
+      if (warmedFor !== null) void lookups.warm(indexPathFor(warmedFor), 'active');
     });
     // The theme "system" follows Windows.
     nativeTheme.on('updated', () => syncMainWindowTheme(settings().get().appearance.theme));

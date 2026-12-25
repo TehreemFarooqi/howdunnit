@@ -136,7 +136,7 @@ export function catchUpLine(
   if (!r.started) return r.changedFiles === 0 ? nothing : `Read ${changedFiles(r.changedFiles)}.`;
   const read = `Read ${changedFiles(r.changedFiles)}.`;
   if (n === null || n.running || n.last === null || !statusIsNew(n, click)) return read;
-  const pages = `Rewrote ${plural(n.last.written, 'page')}`;
+  const pages = `Updated ${plural(n.last.written, 'page')}`;
   return `${read} ${pages}${finishedWell(n) ? '' : ' before it stopped'}.`;
 }
 
@@ -336,7 +336,7 @@ function cardViewBase(
   if (n === null) return { ...base, status: 'loading', statusText: '', start: 'none', menu: NO_MENU };
   const menu = menuFor(p);
   if (n.running && n.progress?.ready === true && n.notes.length > 0) {
-    // The system page is stored: the project is ready while the rest of the history keeps being read.
+    // The guide and the files are in: the project is ready while the rest of the history keeps being read.
     return {
       ...base,
       status: 'ready',

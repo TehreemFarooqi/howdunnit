@@ -21,7 +21,7 @@ vi.mock('electron', () => ({
 import { askQuestion, type AskDeps, type AskSink } from '../../../../src/main/services/ask/ask';
 import { MSG_NOTHING_HEARD } from '../../../../src/main/services/meeting/meeting-types';
 import { runAnswer } from '../../../../src/main/services/ask/answer-runner';
-import { RULES_MEETING } from '../../../../src/main/brain/answer/prompt';
+import { LISTENERS, RULES_MEETING } from '../../../../src/main/brain/answer/prompt';
 
 let fx: Fixture;
 let dbPath: string;
@@ -95,7 +95,7 @@ function collect() {
 describe('a meeting question', () => {
   it('looks up the heard question, shows the model only the fenced speech, and resolves references from supplied blocks', async () => {
     const seen: LlmRequest[] = [];
-    const provider = stub('anthropic-like', 'Claimed in claimJobs.', { native: true, cite: ['S1'], seen });
+    const provider = stub('anthropic-like', 'Claimed in claimJobs.', { native: true, cite: ['S2'], seen });
     const c = collect();
     await askQuestion(
       {
@@ -113,10 +113,10 @@ describe('a meeting question', () => {
     expect(req.documents?.some((d) => d.kind === 'history')).toBe(true);
     expect(req.documents?.some((d) => d.kind === 'code')).toBe(false);
     expect(req.messages[0].content.startsWith(TRANSCRIPT_OPEN)).toBe(true);
-    expect(req.messages[0].content.endsWith(MEETING_QUESTION)).toBe(true);
+    expect(req.messages[0].content.endsWith(`${MEETING_QUESTION}\n${LISTENERS}`)).toBe(true);
     expect(req.system[0].text).toContain(RULES_MEETING);
     expect(req.system[0].text).not.toContain('CANARY-7F3A');
-    expect(c.out.done?.references.map((r) => r.blockId)).toEqual(['S1']);
+    expect(c.out.done?.references.map((r) => r.blockId)).toEqual(['S2']);
   });
 
   it('names the written-out question as the one to answer; a heard turn is asked for as before', async () => {
@@ -129,14 +129,14 @@ describe('a meeting question', () => {
     );
     const content = seen[0].messages[0].content as string;
     expect(content.startsWith(WRITTEN_OPEN)).toBe(true);
-    expect(content.endsWith(WRITTEN_QUESTION)).toBe(true);
+    expect(content.endsWith(`${WRITTEN_QUESTION}\n${LISTENERS}`)).toBe(true);
     expect(content).not.toContain(MEETING_QUESTION);
     seen.length = 0;
     await askQuestion(
       { projectId: 'p1', question: 'Where do we claim jobs from the queue?', heard, sink: collect().sink },
       makeDeps(stub('p', 'x', { seen })),
     );
-    expect((seen[0].messages[0].content as string).endsWith(MEETING_QUESTION)).toBe(true);
+    expect((seen[0].messages[0].content as string).endsWith(`${MEETING_QUESTION}\n${LISTENERS}`)).toBe(true);
   });
 
   it('removes labels from the streamed and the final text of a meeting answer, as for a typed one', async () => {
@@ -148,11 +148,11 @@ describe('a meeting question', () => {
         heard: ['Where do we claim jobs from the queue?'],
         sink: c.sink,
       },
-      makeDeps(stub('p', ['We claim them in the queue [S', '1].'], { native: false })),
+      makeDeps(stub('p', ['We claim them in the queue [S', '2].'], { native: false })),
     );
     expect(c.out.text).toBe('We claim them in the queue.');
     expect(c.out.done?.text).toBe('We claim them in the queue.');
-    expect(c.out.done?.references.map((r) => r.blockId)).toEqual(['S1']);
+    expect(c.out.done?.references.map((r) => r.blockId)).toEqual(['S2']);
   });
   it('answers NOT_FOUND locally, with no model call, when the heard words match nothing', async () => {
     const seen: LlmRequest[] = [];

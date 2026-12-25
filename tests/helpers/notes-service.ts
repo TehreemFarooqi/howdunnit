@@ -11,7 +11,7 @@ import { NotesService, type NotesDeps } from '../../src/main/services/notes/note
 import type { AgentProvider } from '../../src/main/services/llm/ai-sdk';
 import { estimateCost } from '../../src/main/services/llm/prices';
 import { createFixtureProject, type Fixture } from './fixture-project';
-import { link, stagedAgent } from './staged-agent';
+import { guideAgent, type GuidePartScript, type GuideScript } from './guide-agent';
 import { rawSql } from './raw-sql';
 
 export let fx: Fixture;
@@ -57,39 +57,34 @@ export const overview = [
 
 export const FQ = 'src/queue.ts';
 export const FN = 'src/notes.ts';
-/** The map of the fixture project: topics a and b (their pages link FQ and FN) and c (its page links FQ only). Importance 5, 4, 3. */
-export const fixtureMap = {
-  systemPicture: 'The system bills work, writes release notes and queues jobs.',
-  topics: [
-    {
-      id: 'a',
-      title: 'Billing',
-      summary: 'About a.',
-      importance: 5,
-      files: [{ path: 'src/billing.ts', role: 'entry' }],
+/** The parts of the guide of the fixture project: a and b (their text names FQ and FN) and c (FQ only). */
+export const fixtureParts: GuidePartScript[] = [
+  { title: 'A', file: 'src/billing.ts' },
+  { title: 'B', file: FN },
+  { title: 'C', file: FQ },
+];
+export const fixturePart = (title: string): string =>
+  `## ${title}\n\nThe ${title.toLowerCase()} work is done in \`${FQ}\`${title === 'C' ? '' : ` and \`${FN}\``}. It is done step by step.`;
+/**
+ * The stand-in for the model over the fixture project. It logs each call that writes a note: `opening`, `page:<id>` for each
+ * part asked for and `chapters`.
+ */
+export function fixtureRun(log: string[] = [], script: GuideScript = {}): NonNullable<NotesDeps['run']> {
+  return guideAgent({
+    parts: fixtureParts,
+    ...script,
+    reply: (c) => {
+      const said = script.reply?.(c);
+      if (said !== undefined) return said;
+      return c.kind === 'parts' ? c.titles.map(fixturePart).join('\n\n') : undefined;
     },
-    { id: 'b', title: 'Release notes', summary: 'About b.', importance: 4, files: [{ path: FN, role: 'entry' }] },
-    { id: 'c', title: 'Queue', summary: 'About c.', importance: 3, files: [{ path: FQ, role: 'entry' }] },
-  ],
-};
-export const fixturePage = (id: string): string =>
-  [
-    '# ' + id,
-    '## Summary',
-    `The ${id} topic. ${link(FQ, 1, 3)}${id === 'c' ? '' : ` ${link(FN, 1, 3)}`}`,
-    '## How it works',
-    `Steps. ${link(FQ, 2, 6)}`,
-  ].join('\n');
-export const fixtureOverview = {
-  text: ['# Example', '## Purpose', `A billing service. ${link(FQ, 1, 3)}`, '## Everyday words', 'billing'].join('\n'),
-};
-/** The staged build's stand-in for the agent loop, over the fixture project; it logs each model call as kind:id. */
-export function fixtureRun(log: string[] = []): NonNullable<NotesDeps['run']> {
-  return stagedAgent({
-    map: fixtureMap,
-    page: fixturePage,
-    system: () => fixtureOverview,
-    onCall: (c) => c.kind !== 'mining' && log.push(c.id ? `${c.kind}:${c.id}` : c.kind),
+    onCall: (c) => {
+      if (c.kind === 'parts') log.push(...c.titles.map((t) => `page:${t.toLowerCase()}`));
+      else if (c.kind === 'opening' || c.kind === 'chapters') log.push(c.kind);
+      // The parts a call asks to look at again, by the headings their paragraphs stand under.
+      else if (c.kind === 'refresh') log.push(...c.titles.map((t) => `page:${t.toLowerCase()}`));
+      return script.onCall?.(c);
+    },
   }).run;
 }
 export const goodRun: NonNullable<NotesDeps['run']> = fixtureRun();

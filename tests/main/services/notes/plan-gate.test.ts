@@ -59,6 +59,19 @@ describe('the plan gate', () => {
     t.close();
   });
 
+  it.each([
+    ['has counted lets it start with no room left', { counted: true }, null],
+    ['may never have seen needs room like a new one', {}, ACCOUNT_SENTENCES.new_pages_used],
+  ])('a part whose page the account %s', async (_, seen, said) => {
+    const t = setup({ plan: async () => room(0, 0, 5) });
+    storeRecord({ on: true, history: true });
+    const s = new Store(dbPath);
+    s.meta.set('guide-keys', JSON.stringify({ sorting: { key: `new:${'a'.repeat(32)}`, ...seen } }));
+    s.close();
+    expect(await t.svc.planGate('p1', { connecting: false })).toBe(said);
+    t.close();
+  });
+
   it('room for the work lets it start', async () => {
     const t = setup({ plan: async () => room(10, 10, 5) });
     expect(await t.svc.planGate('p1', { connecting: false })).toBeNull();

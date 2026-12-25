@@ -476,12 +476,6 @@ describe('the starting points of a functionality', () => {
       { topicId: 'a', rel: 'src/job.ts', role: 'entry', starts: ['runNightly', 'collect'] },
       { topicId: 'a', rel: 'src/x.ts', role: 'core' },
     ]);
-    s.topics.addTopicFiles([{ topicId: 'a', rel: 'src/y.ts', role: 'support' }]);
-    expect(s.topics.topicFiles('a').find((f) => f.rel === 'src/y.ts')).toEqual({
-      topicId: 'a',
-      rel: 'src/y.ts',
-      role: 'support',
-    });
     s.close();
   });
 });

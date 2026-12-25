@@ -258,7 +258,7 @@ describe('history supplement for a question that is not a why question', () => {
         });
       const hit = ask(s, q, notes);
       expect(hit.request).not.toBeNull();
-      expect(titles(hit)).toContain(`Commit ${SHA.slice(0, 7)}`);
+      expect(titles(hit)).toContain(notes ? "From the project's history" : `Commit ${SHA.slice(0, 7)}`);
       expect(hit.trace.historyHits).toBe(1);
     }
     expect(ask(s, 'zebra xylophone quartz').request).toBeNull();

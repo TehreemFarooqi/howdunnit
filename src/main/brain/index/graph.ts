@@ -7,11 +7,6 @@ import type { Store } from './store';
 
 export { goPackageFiles, pathIndex, type PathIndex };
 
-/** The languages whose imports `resolveImport` turns into edges. For every other language the index holds no import edges. */
-export const IMPORT_RESOLUTION_LANGS: ReadonlySet<string> = new Set(
-  (Object.keys(LANGUAGES) as GrammarId[]).filter((g) => LANGUAGES[g].resolveImport),
-);
-
 /** Project files a raw import spec points at. Best effort per language: unsure means no edge. */
 export function resolveImport(lang: string, fromRel: string, spec: string, ix: PathIndex): string[] {
   return Object.hasOwn(LANGUAGES, lang) ? (LANGUAGES[lang as GrammarId].resolveImport?.(fromRel, spec, ix) ?? []) : [];

@@ -4,6 +4,7 @@ import {
   RULES_LABELLED,
   RULES_NATIVE,
   buildAnswerRequest,
+  LISTENERS,
 } from '../../../../src/main/brain/answer/prompt';
 import type { Evidence } from '../../../../src/main/brain/retrieve/evidence';
 import { SPOKEN_TARGET } from '../../../../src/main/brain/answer/shape';
@@ -48,7 +49,7 @@ describe('Likely about line', () => {
   it('sits between the transcript and the shape line, with titles in order', () => {
     const r = build('where is x', { heard: ['hi', 'where is x'], likelyAbout: ['Claiming jobs', 'Billing'] });
     expect(afterFence(r.messages[0].content)).toBe(
-      `\n\n${SPOKEN_TARGET}\nLikely about: Claiming jobs; Billing\n${ANSWER_VOICE}\nAnswer shape: brief\n${MEETING_QUESTION}`,
+      `\n\n${SPOKEN_TARGET}\nLikely about: Claiming jobs; Billing\n${ANSWER_VOICE}\nAnswer shape: brief\n${MEETING_QUESTION}\n${LISTENERS}`,
     );
   });
 
@@ -64,7 +65,7 @@ describe('Likely about line', () => {
     const blank = build('q', { heard: ['hi'], likelyAbout: ['  ', '\n'] });
     for (const r of [none, empty, blank]) expect(r.messages[0].content).not.toContain('Likely about');
     expect(afterFence(none.messages[0].content)).toBe(
-      `\n\n${SPOKEN_TARGET}\n${ANSWER_VOICE}\nAnswer shape: brief\n${MEETING_QUESTION}`,
+      `\n\n${SPOKEN_TARGET}\n${ANSWER_VOICE}\nAnswer shape: brief\n${MEETING_QUESTION}\n${LISTENERS}`,
     );
   });
 
@@ -79,13 +80,13 @@ describe('Likely about line', () => {
     expect(titles).toHaveLength(2);
     for (const t of titles) expect(t.length).toBeLessThanOrEqual(80);
     expect(content.split('\n').filter((l) => l.startsWith('Answer shape: '))).toHaveLength(1);
-    expect(content.endsWith(MEETING_QUESTION)).toBe(true);
+    expect(content.endsWith(`${MEETING_QUESTION}\n${LISTENERS}`)).toBe(true);
   });
 
   it('leaves a typed question byte-identical even when titles are given', () => {
     const r = build('where is x', { likelyAbout: ['Alpha'] });
     expect(r.messages).toEqual([
-      { role: 'user', content: `${ANSWER_VOICE}\nAnswer shape: brief\nQuestion: where is x` },
+      { role: 'user', content: `${ANSWER_VOICE}\nAnswer shape: brief\nQuestion: where is x\n${LISTENERS}` },
     ]);
   });
 });

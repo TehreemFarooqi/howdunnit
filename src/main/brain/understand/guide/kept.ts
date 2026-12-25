@@ -1,0 +1,26 @@
+import type { Store } from '../../index/store';
+
+// What is kept in the index about a guide beside its notes. It is text about the project and records of that text, so it
+// goes when the notes are deleted.
+
+/** The first guide of a project is no note before a part of it is there: until then what came of it is kept under this. */
+export const GUIDE_HELD_KEY = 'guide-held';
+/** The parts and chapters the latest opening asks for that are not stored since. */
+export const GUIDE_DUE_KEY = 'guide-due';
+/** The account's page key of each part that is due: a preparation that goes on writes the same page, not another one. */
+export const GUIDE_KEYS_KEY = 'guide-keys';
+/**
+ * A key on record. It is counted once a reply to a call with it began or the account answered that call: until then the
+ * account may never have seen it.
+ */
+export interface KeptKey {
+  key: string;
+  counted?: true;
+}
+export const keptKeys = (store: Store): Record<string, KeptKey> =>
+  JSON.parse(store.meta.get(GUIDE_KEYS_KEY) ?? '{}') as Record<string, KeptKey>;
+/** The parts whose page the account has counted: they need no room of the plan. */
+export const countedParts = (store: Store): Set<string> =>
+  new Set(Object.entries(keptKeys(store)).flatMap(([id, k]) => (k.counted ? [id] : [])));
+/** The titles of the parts that left with their files and that the opening was not written again about. */
+export const GUIDE_GONE_KEY = 'guide-gone';

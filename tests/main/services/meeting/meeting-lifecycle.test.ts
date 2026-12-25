@@ -120,7 +120,7 @@ function rig() {
   ref.svc = svc;
   /** The two streams of the meeting started last: the other side (PC audio) and you (microphone). */
   const current = () => ({ others: streams.at(-2)!, you: streams.at(-1)! });
-  const say = (h: SttHandlers, turnIndex: number, text: string, kind: 'eager' | 'end' = 'end'): void =>
+  const say = (h: SttHandlers, turnIndex: number, text: string, kind: 'update' | 'eager' | 'end' = 'end'): void =>
     h.onTurn({ kind, turnIndex, text });
   return {
     svc,
@@ -257,6 +257,84 @@ describe('automatic answers look only at the other side', () => {
     r.tick(5000);
     r.say(m.others, 0, NEXT, 'eager');
     expect(r.calls).toHaveLength(1);
+  });
+});
+
+describe('a question mark in the words so far starts the work before the speech service signals the end', () => {
+  const WHOLE = `${ASKED}?`;
+  async function started() {
+    const r = rig();
+    await r.svc.start(OVERLAY);
+    return { r, m: r.current() };
+  }
+
+  it('the answer is started from it and shown when the turn ends with those words, from one question call', async () => {
+    const { r, m } = await started();
+    r.say(m.others, 0, ASKED, 'update');
+    expect(r.calls).toHaveLength(0); // no question mark yet
+    r.say(m.others, 0, WHOLE, 'update');
+    expect(r.calls).toHaveLength(1);
+    r.calls[0].settle(question(WHOLE));
+    await flush();
+    expect(r.answers).toHaveLength(1);
+    r.say(m.others, 0, WHOLE, 'update');
+    r.say(m.others, 0, WHOLE, 'eager');
+    expect(r.onAuto).not.toHaveBeenCalled();
+    r.say(m.others, 0, WHOLE);
+    expect(r.onAuto).toHaveBeenCalledOnce();
+    expect(r.calls).toHaveLength(1);
+    expect(r.answers).toHaveLength(1);
+    expect(r.answers[0].cancel).not.toHaveBeenCalled();
+  });
+
+  it('more words end it: the call is stopped, or the answer started from it is dropped', async () => {
+    const { r, m } = await started();
+    r.say(m.others, 0, WHOLE, 'update');
+    r.say(m.others, 0, `${WHOLE} I mean`, 'update');
+    expect(r.calls[0].signal.aborted).toBe(true);
+    r.say(m.others, 0, `${WHOLE} I mean in production?`, 'update');
+    r.calls[1].settle(question(WHOLE));
+    await flush();
+    expect(r.answers).toHaveLength(1);
+    r.say(m.others, 0, `${WHOLE} I mean in production? Because`, 'update');
+    expect(r.answers[0].cancel).toHaveBeenCalled();
+    expect(r.onAuto).not.toHaveBeenCalled();
+  });
+
+  it('the call for a turn that has ended goes on when the next turn holds a question mark', async () => {
+    const { r, m } = await started();
+    r.say(m.others, 0, ASKED);
+    r.say(m.others, 1, `${NEXT}?`, 'update');
+    expect(r.calls).toHaveLength(1);
+    r.calls[0].settle(question(WHOLE));
+    await flush();
+    expect(r.onAuto).toHaveBeenCalledOnce();
+  });
+
+  it('so does the call that was started before that turn ended', async () => {
+    const { r, m } = await started();
+    r.say(m.others, 0, WHOLE, 'update');
+    r.say(m.others, 0, WHOLE);
+    r.say(m.others, 1, `${NEXT}?`, 'update');
+    expect(r.calls).toHaveLength(1);
+    r.calls[0].settle(question(WHOLE));
+    await flush();
+    expect(r.onAuto).toHaveBeenCalledOnce();
+  });
+
+  it('words that come late, for a turn that has ended, start nothing', async () => {
+    const { r, m } = await started();
+    r.flags.auto = false;
+    r.say(m.others, 0, WHOLE);
+    r.flags.auto = true;
+    r.say(m.others, 0, WHOLE, 'update');
+    expect(r.calls).toHaveLength(0);
+  });
+
+  it('your own question starts nothing', async () => {
+    const { r, m } = await started();
+    r.say(m.you, 0, WHOLE, 'update');
+    expect(r.calls).toHaveLength(0);
   });
 });
 

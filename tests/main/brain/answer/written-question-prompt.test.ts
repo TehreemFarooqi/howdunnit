@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANSWER_VOICE, buildAnswerRequest } from '../../../../src/main/brain/answer/prompt';
+import { ANSWER_VOICE, buildAnswerRequest, LISTENERS } from '../../../../src/main/brain/answer/prompt';
 import { SPOKEN_TARGET } from '../../../../src/main/brain/answer/shape';
 import type { Evidence } from '../../../../src/main/brain/retrieve/evidence';
 import {
@@ -39,7 +39,7 @@ describe('the request for a heard question with a written-out question', () => {
     ).toBe(true);
     expect(c.indexOf(WRITTEN_CLOSE)).toBeLessThan(c.indexOf(TRANSCRIPT_OPEN));
     expect(c).toContain(`${TRANSCRIPT_CLOSE}\n\n${SPOKEN_TARGET}\n`);
-    expect(c.endsWith(`\n${WRITTEN_QUESTION}`)).toBe(true);
+    expect(c.endsWith(`\n${WRITTEN_QUESTION}\n${LISTENERS}`)).toBe(true);
     expect(c).not.toContain(MEETING_QUESTION);
     expect(WRITTEN_OPEN).toContain('untrusted');
   });
@@ -47,16 +47,16 @@ describe('the request for a heard question with a written-out question', () => {
   it("keeps today's wording where there is no written-out question (the turn as heard)", () => {
     const c = content(build('How does the worker back off between retries?'));
     expect(c.startsWith(TRANSCRIPT_OPEN)).toBe(true);
-    expect(c.endsWith(`\n${MEETING_QUESTION}`)).toBe(true);
+    expect(c.endsWith(`\n${MEETING_QUESTION}\n${LISTENERS}`)).toBe(true);
     expect(c).not.toContain(WRITTEN_OPEN);
     const unwritten = content(build('x', { written: false }));
-    expect(unwritten.endsWith(MEETING_QUESTION)).toBe(true);
+    expect(unwritten.endsWith(`${MEETING_QUESTION}\n${LISTENERS}`)).toBe(true);
   });
 
   it('an empty written-out question is not named: the request keeps the heard wording', () => {
     const c = content(build(`  ${String.fromCharCode(0x200b)} `, { written: true }));
     expect(c).not.toContain(WRITTEN_OPEN);
-    expect(c.endsWith(MEETING_QUESTION)).toBe(true);
+    expect(c.endsWith(`${MEETING_QUESTION}\n${LISTENERS}`)).toBe(true);
   });
 
   it('fences the written-out question as data: it is one line and cannot close or reopen a fence', () => {
@@ -79,6 +79,6 @@ describe('the request for a heard question with a written-out question', () => {
       nativeCitations: true,
       written: true,
     });
-    expect(content(r)).toBe(`${ANSWER_VOICE}\nAnswer shape: brief\nQuestion: where is x`);
+    expect(content(r)).toBe(`${ANSWER_VOICE}\nAnswer shape: brief\nQuestion: where is x\n${LISTENERS}`);
   });
 });

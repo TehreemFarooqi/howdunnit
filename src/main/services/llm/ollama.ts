@@ -41,6 +41,7 @@ export const ollamaProvider: LlmProvider<typeof ollamaSpec.id> = {
     strictTools: false,
     cachedAgentSteps: false,
     storeOptOut: false,
+    promptChars: 200_000,
   },
 
   async listModels(ctx): Promise<ModelInfo[]> {

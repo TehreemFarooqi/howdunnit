@@ -44,7 +44,7 @@ export interface ProviderCapabilities {
   streaming: boolean;
   /**
    * The provider can run the agent loop with tools. 'per-model' when it depends on the model (ollama, compatible endpoints).
-   * Informational today: nothing gates on it. Preparing a project always uses tool calls, so a provider must support them to prepare one.
+   * Informational today: nothing gates on it, and preparing a project uses no tool calls.
    */
   toolUse: boolean | 'per-model';
   /** The agent loop may declare strict tool schemas. */
@@ -58,6 +58,8 @@ export interface ProviderCapabilities {
    * another vendor has no effect.
    */
   storeOptOut: boolean;
+  /** How many characters of project text one preparation request may carry. Unstated is read as the least of the providers'. */
+  promptChars?: number;
 }
 
 /** A vendor. `Id` is its provider id, so the registry can require one vendor under each id. */

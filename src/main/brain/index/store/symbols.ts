@@ -54,30 +54,6 @@ export class SymbolRepo {
     }));
   }
 
-  /**
-   * The symbols a name points at, with their ids and kinds, in one query: those spelt exactly as `name` when any is, else those whose
-   * lower-cased name without `_` and `$` equals `norm`. Headings and keys are not symbols here.
-   */
-  symbolRefsNamed(name: string, norm: string, limit: number): SymbolRef[] {
-    const cols =
-      "SELECT id, file_id, name, kind, start_line, end_line FROM symbols WHERE kind NOT IN ('heading', 'key')";
-    const rows = (sql: string, key: string): Record<string, unknown>[] =>
-      this.core.st(`${cols} AND ${sql} ORDER BY file_id, start_line LIMIT ?`).all(key, limit) as Record<
-        string,
-        unknown
-      >[];
-    let found = rows('name = ?', name);
-    if (found.length === 0) found = rows('norm = ?', norm);
-    return found.map((r) => ({
-      id: Number(r.id),
-      fileId: Number(r.file_id),
-      name: String(r.name),
-      kind: r.kind as SymbolKind,
-      startLine: Number(r.start_line),
-      endLine: Number(r.end_line),
-    }));
-  }
-
   symbolsOfFile(id: number): SymbolRow[] {
     return (
       this.core
@@ -106,21 +82,6 @@ export class SymbolRepo {
       startLine: Number(r.start_line),
       endLine: Number(r.end_line),
       depth: Number(r.depth),
-    }));
-  }
-
-  /** The symbols of one file with their ids. */
-  symbolRefsOfFile(fileId: number): Omit<SymbolRef, 'fileId'>[] {
-    return (
-      this.core
-        .st('SELECT id, name, kind, start_line, end_line FROM symbols WHERE file_id = ? ORDER BY start_line, id')
-        .all(fileId) as Record<string, unknown>[]
-    ).map((r) => ({
-      id: Number(r.id),
-      name: String(r.name),
-      kind: r.kind as SymbolKind,
-      startLine: Number(r.start_line),
-      endLine: Number(r.end_line),
     }));
   }
 

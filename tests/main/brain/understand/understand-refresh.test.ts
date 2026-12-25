@@ -6,7 +6,6 @@ import { Store } from '../../../../src/main/brain/index/store';
 import type { NewDoc } from '../../../../src/main/brain/types';
 import { isSeedClass } from '../../../../src/main/brain/understand/seed-files';
 import { markStaleNotes } from '../../../../src/main/brain/understand/refresh';
-import { handedOf, readOf, savePageReads, writtenFromOf } from '../../../../src/main/brain/understand/page-reads';
 import { NoteTree } from '../../../../src/main/brain/understand/tree';
 import type { NewNote, NoteLink } from '../../../../src/main/brain/model/note';
 import type { HistoryLink } from '../../../../src/main/brain/model/note';
@@ -279,38 +278,6 @@ describe('a page is current while the files it was written from are unchanged', 
     addFile('lib/retry.ts', 'h-retry-2');
     expect(markStaleNotes(store, NOW).stale).toEqual([{ id: 'queue', because: ['lib/retry.ts changed'] }]);
     expect(status('queue')).toBe('stale');
-  });
-
-  it('is not stale when a file that was only a search hit changed', () => {
-    retry();
-    const reads = [
-      readOf('search', { query: 'retry' }, 'lib/retry.ts:3 retry()'),
-      readOf('read_range', { path: 'src/queue.ts' }, 'src/queue.ts lines 1-5 of 9 total'),
-    ];
-    put('queue', ['src/queue.ts'], {}, writtenFromOf(reads));
-    addFile('lib/retry.ts', 'h-retry-2');
-    expect(markStaleNotes(store, NOW).stale).toEqual([]);
-  });
-
-  it('counts the handed files and the read files, each once, and nothing else', () => {
-    const reads = [
-      handedOf({ file: 'src/queue.ts', from: 1, to: 5 }),
-      readOf('read_range', {}, 'lib/retry.ts lines 1-5 of 9'),
-      readOf('read_range', {}, 'lib/retry.ts lines 6-9 of 9'),
-      readOf('find_symbol', {}, 'src/worker.ts:2 retry'),
-    ];
-    expect(writtenFromOf(reads)).toEqual(['src/queue.ts', 'lib/retry.ts']);
-  });
-
-  it('judges a page by its snapshot alone, so its reading record is not consulted', () => {
-    retry();
-    put('queue', ['src/queue.ts']);
-    savePageReads(store, 'queue', [readOf('read_range', {}, 'lib/retry.ts lines 1-5 of 9')]);
-    log('lib/retry.ts', 'changed');
-    expect(markStaleNotes(store, NOW).stale).toEqual([]);
-    expect(tree.snapshot('queue').map((s) => s.rel)).toEqual(['src/queue.ts']);
-    log('src/queue.ts', 'changed');
-    expect(markStaleNotes(store, NOW).stale.map((s) => s.id)).toEqual(['queue']);
   });
 
   it('is not dropped when only a file it read is gone, and is stale', () => {

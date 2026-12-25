@@ -22,6 +22,11 @@ export class PageKeys {
     private readonly random: () => string = () => randomBytes(16).toString('hex'),
   ) {}
 
+  /** The key an earlier build made for a page that was not stored. */
+  keep(topicId: string, value: string): void {
+    if (!this.made.has(topicId)) this.made.set(topicId, value);
+  }
+
   headersFor(topicId: string, hasStoredPage: boolean): Record<string, string> | undefined {
     if (!this.on) return undefined;
     let value = this.made.get(topicId);
@@ -31,5 +36,11 @@ export class PageKeys {
       this.made.set(topicId, value);
     }
     return { [PAGE_HEADER]: value };
+  }
+
+  /** The header of one request that writes several pages: the key of each, separated by commas. */
+  headersForAll(pages: ReadonlyArray<{ id: string; stored: boolean }>): Record<string, string> | undefined {
+    const keys = pages.flatMap((p) => this.headersFor(p.id, p.stored)?.[PAGE_HEADER] ?? []);
+    return keys.length > 0 ? { [PAGE_HEADER]: keys.join(',') } : undefined;
   }
 }

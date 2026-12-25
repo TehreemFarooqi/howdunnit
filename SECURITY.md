@@ -8,7 +8,7 @@ Describe the problem and how to reproduce it with a synthetic project. Do not in
 
 ## Supported versions
 
-The latest 0.4.x release.
+The latest 0.5.x release.
 
 ## What to report
 

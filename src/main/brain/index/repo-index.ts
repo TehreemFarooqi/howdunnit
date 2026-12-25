@@ -1,7 +1,9 @@
 import { splitCamel } from '../model/text';
 import { chunkFile } from './chunks';
-import { extractFacts, type FileFacts } from './facts';
-import { redactTexts } from './redact';
+import { extractFacts, roleOf, type FileFacts } from './facts';
+import { cutCode, piecesOf, type Span } from './pieces/cut';
+import { pieceKind } from './pieces/product';
+import { isSettingsFile, redactTexts } from './redact';
 import type { RepoFile } from './repo';
 import { redactedTextHash, type Store } from './store';
 
@@ -35,7 +37,7 @@ export function symbolTokensOf(facts: FileFacts): string {
 }
 
 /**
- * One repo file into the index: redact first (`redactPatterns` keeps line breaks), then facts and chunks. The chunk
+ * One repo file into the index: redact first (`redactPatterns` keeps line breaks), then facts, chunks and pieces. The chunk
  * headings, every symbol name and every import spec then go through the secretlint pass together (the lines are not redacted again: see below), on their original
  * case, so a credential in a heading, an identifier or a module name is redacted before it is stored, searched,
  * mapped or sent; lower-casing for search happens after that, never before (a lower-cased key is no longer recognised).
@@ -44,14 +46,21 @@ export function symbolTokensOf(facts: FileFacts): string {
 export async function indexRepoFile(store: Store, f: RepoFile, text: string): Promise<string | null> {
   // The whole file goes through the full redaction first (patterns, then secretlint; line breaks are kept), so facts and
   // chunks are built from clean text: a name cut short or stripped of underscores by the extractor cannot keep part of a key.
-  const clean = (await redactTexts([text.replace(/^\uFEFF/, '')]))[0];
+  const clean = (await redactTexts([text.replace(/^\uFEFF/, '')], isSettingsFile(f.rel)))[0];
   const lines = clean.split(/\r?\n/);
   if (!lines.some((l) => l.trim() !== '')) {
     store.docs.deleteSource(f.abs);
     store.fileTable.deleteFileIndex(f.abs);
     return null;
   }
-  const facts = await extractFacts(f.rel, clean);
+  const count = lines.length - (lines[lines.length - 1] === '' ? 1 : 0); // the empty piece after a trailing newline is not a line
+  const fileLines = lines.slice(0, count);
+  // Pieces are cut from the whole redacted text, so a secret cannot be split between two of them.
+  const kind = pieceKind(f.rel, roleOf(f.rel), clean);
+  let spans: Span[] | undefined;
+  const facts = await extractFacts(f.rel, clean, (root) => {
+    if (kind !== null) spans = cutCode(f.rel, fileLines, root);
+  });
   const chunks = chunkFile(f.rel, clean, f.abs, f.mtimeMs, facts);
   // The lines of a chunk were redacted with the whole file and are stored exactly as they were parsed: the comment positions in `facts` belong
   // to those lines, so a second pass over them could move a column. The second pass is made on what the first did not see: the chunk's
@@ -114,7 +123,8 @@ export async function indexRepoFile(store: Store, f: RepoFile, text: string): Pr
     lang: facts.lang,
     role: facts.role,
     method: facts.method,
-    lines: lines.length - (lines[lines.length - 1] === '' ? 1 : 0), // the empty piece after a trailing newline is not a line
+    lines: count,
+    pieces: kind === null ? [] : piecesOf(f.rel, fileLines, kind, symbols, spans),
     pathTokens: pathTokens(f.rel),
     symbolTokens: symbolTokensOf({ ...facts, symbols }),
     symbols,

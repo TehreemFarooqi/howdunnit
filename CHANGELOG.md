@@ -4,15 +4,33 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25 · Answers from the code
+
+Howdunnit now reads exact facts out of your code before any question is asked, and an answer rests on the lines of code that fit the question as well as on the project notes.
+
 ### Changed
 
-- **Store build: the Howdunnit account is the only way to answer.** It has no key fields, no provider list and no "Use your own API keys" button, and meetings always listen through the account. Answers are on the account from the first start: there is no "Use Howdunnit account for answers" button or confirmation to switch to it, and the build takes no own key (every key write, connection test and model list for another provider is refused). A failed answer or notes build says so in the account's words, never naming a provider, key or model. The GitHub build is unchanged.
-- **Store build: plans are bought on the website.** The plan step has one button that opens the pricing page in your browser, where you buy a plan with the same account, and then waits for the payment. Settings shows **Manage account**, which opens the account page on the website, in place of **Manage billing**. Usage meters stay in Settings.
+- **Projects have to be connected again.** A project prepared with an earlier version cannot be opened: its card says **Reading did not finish**. Remove it, then connect its folder and prepare it again.
+- **The project notes are written from the code itself.** A program reads exact facts out of the code and settings, a small model writes a sentence about each place that decides something, and the notes model writes the notes in a few calls. The model does not need to support tool calls.
+- **Answers rest on the code, not only on the notes.** The lines of code and settings that fit a question now go to your provider with it, redacted like the rest of the project, so an answer can name exact values. The prepare sheet and the screen before a meeting say so.
+- **Catch up on changes rewrites by paragraph.** Only the paragraphs that rest on changed files are written again; the rest of the notes stay word for word. When more than two paragraphs in five are out of date, the notes are written anew.
+- **What is left out of a project.** Files whose names say that they hold passwords, keys or tokens are never read, and a password written in a settings file is redacted.
+- **Spoken questions are worked on sooner.** In a meeting the work starts at the question mark in what is being said, not only when the speech service signals that the turn is ending. The answer is still shown only when the turn ends with the same words.
 - **Deepgram does not keep meeting audio for training.** Every meeting audio stream opts out of Deepgram's Model Improvement Program, so Deepgram keeps the audio only as long as it takes to transcribe it.
 
 ### Fixed
 
+- **A question at the end of a long turn is heard.** When someone talked for a while and asked at the end, the step that writes the question out in full got only the first 400 characters of what they said, so the question could be missing. It now gets the end of the turn, the same part the check for a question reads.
+- **A clear question is not skipped as easily.** When the check had already found that a turn asks something, the same step was still told that it could reply that nothing was asked, and then no automatic answer came. It may now do that only for social talk.
 - **History left unread is read again.** When the app closed while a preparation was reading the project's history, or a preparation stopped at its limit of history for one build, the card said Ready and the rest of the history was never read. The card now says **Ready, history left** with how many pieces are left, and **Continue preparing** or **Catch up on changes** reads them.
+- **The app no longer lists cameras.** Listing the microphones listed the cameras as well, although the app never uses one.
+
+### Known limitations
+
+- Text documents such as a README or a runbook are not read, so information found only there can be missed.
+- A repository is read as it is on the disk. History or files that a partial clone lacks are not fetched, so they are not in the index.
+- On Windows, a project whose repository uses a folder on another computer is not indexed, and the app says that git could not read the repository. A project that itself lies on a share is read as before.
+- The packages are built on your computer and are unsigned.
 
 ## [0.4.0] - 2026-12-19 · Linux and macOS
 

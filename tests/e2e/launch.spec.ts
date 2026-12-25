@@ -103,6 +103,7 @@ async function checkPage(
   const media = await page.evaluate(async () => {
     const devices = await navigator.mediaDevices.enumerateDevices();
     const hasAudioInput = devices.some((d) => d.kind === 'audioinput');
+    const cameras = devices.filter((d) => d.kind === 'videoinput').length;
     const result = await navigator.mediaDevices.getUserMedia({ audio: true }).then(
       () => 'granted',
       (e: Error) => e.name,
@@ -112,7 +113,13 @@ async function checkPage(
         (p) => p.state,
         (e: Error) => `query failed: ${e.name}`,
       );
-    return { hasAudioInput, result, microphone: await state('microphone'), camera: await state('camera') };
+    return {
+      hasAudioInput,
+      cameras,
+      result,
+      microphone: await state('microphone'),
+      camera: await state('camera'),
+    };
   });
   if (o.microphoneDenied) {
     // Opening the microphone is refused. The permission STATE reads granted on purpose: it is the check that makes Chromium
@@ -121,6 +128,9 @@ async function checkPage(
     expect(media.microphone).toBe('granted');
   }
   expect(media.camera).toBe('denied');
+  // Listing the devices must not reach the cameras: in a Store package Windows asks the person for camera access when it does. The
+  // test build gives Chromium a made-up camera, so this fails on any machine where the app lets Chromium look for cameras.
+  expect(media.cameras).toBe(0);
 
   // 5. Navigation and window.open are blocked.
   const before = page.url();

@@ -22,7 +22,8 @@ vi.mock('../../../../../src/main/brain/understand/page-why', async (orig) => {
   };
 });
 import { buildNotes } from '../../../../../src/main/services/notes/build/orchestrator';
-import { buildDeps, newStore, seedMap, stagedAgent } from '../../../../helpers/staged-agent';
+import { buildDeps, newStore, seedMap } from '../../../../helpers/staged-agent';
+import { guideAgent } from '../../../../helpers/guide-agent';
 afterEach(() => {
   h.mine = null;
   h.why = null;
@@ -38,7 +39,7 @@ it.each([
   const s = newStore();
   try {
     seedMap(s);
-    await buildNotes(buildDeps(s, { run: stagedAgent().run }));
+    await buildNotes(buildDeps(s, { run: guideAgent().run }));
     expect(error).toHaveBeenCalledWith(line);
   } finally {
     s.close();

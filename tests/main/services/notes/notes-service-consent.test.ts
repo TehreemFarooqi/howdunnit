@@ -9,12 +9,12 @@ import { readBuildRecord } from '../../../../src/main/services/notes/build-recor
 import { buildNotes } from '../../../../src/main/services/notes/build/orchestrator';
 import { settingsPatchSchema, sanitizeStoredSettings } from '../../../../src/shared/settings-schema';
 import { DEFAULT_SETTINGS } from '../../../../src/shared/constants';
+import { writtenBefore } from '../../../helpers/changed';
 import { rawSql } from '../../../helpers/raw-sql';
 import {
   dbPath,
   MODEL,
   usage,
-  overview,
   FN,
   fixtureRun,
   goodRun,
@@ -217,28 +217,34 @@ describe('consent', () => {
     expect(svc.status('p1').staleNote).toBeNull();
   });
 
-  it('stop ends a running build as cancelled and keeps the agreements and pages; a second build continues', async () => {
-    const inner = fixtureRun();
-    let pages = 0;
-    let finished = 0;
-    let reached!: () => void;
-    const thirdPage = new Promise<void>((r) => (reached = r));
-    // All three pages start at once (the default pool is four). The third hangs only once the first two are written,
-    // so the stop keeps them.
-    const run: NonNullable<NotesDeps['run']> = async (opts) => {
-      if (opts.tools.submit_page && ++pages === 3) {
-        while (finished < 2) await new Promise((r) => setTimeout(r, 5));
+  /** A run whose first call for part c hangs, after parts a and b are stored, until the build is stopped. */
+  const hangingAtC = (reached: () => void): NonNullable<NotesDeps['run']> => {
+    let hung = false;
+    return fixtureRun([], {
+      onCall: async (c) => {
+        if (hung || c.kind !== 'parts' || !c.titles.includes('C')) return;
+        hung = true;
+        await vi.waitFor(() => {
+          const s = new Store(dbPath);
+          const stored = [new NoteTree(s).node('a'), new NoteTree(s).node('b')];
+          s.close();
+          expect(stored.every(Boolean)).toBe(true);
+        });
         reached();
         await new Promise<void>((_, reject) =>
-          opts.signal?.addEventListener('abort', () =>
+          c.opts.signal?.addEventListener('abort', () =>
             reject(new DOMException('The agent run was aborted.', 'AbortError')),
           ),
         );
-      }
-      const out = await inner(opts);
-      if (opts.tools.submit_page) finished++;
-      return out;
-    };
+      },
+    });
+  };
+
+  it('stop ends a running build as cancelled and keeps the agreements and pages; a second build continues', async () => {
+    let reached!: () => void;
+    const thirdPage = new Promise<void>((r) => (reached = r));
+    // The third part is asked for in its own call, which hangs once the first two are stored, so the stop keeps them.
+    const run = hangingAtC(() => reached());
     const { svc } = setup({ run });
     svc.grantConsent('p1');
     await svc.build('p1');
@@ -262,25 +268,9 @@ describe('consent', () => {
 
   /** A build that stops during the third page, after two pages are written, so the notes are partly written. */
   const stoppedAtThirdPage = async (): Promise<{ svc: NotesService; close: () => void }> => {
-    const inner = fixtureRun();
-    let pages = 0;
-    let finished = 0;
     let reached!: () => void;
     const thirdPage = new Promise<void>((r) => (reached = r));
-    const run: NonNullable<NotesDeps['run']> = async (opts) => {
-      if (opts.tools.submit_page && ++pages === 3) {
-        while (finished < 2) await new Promise((r) => setTimeout(r, 5));
-        reached();
-        await new Promise<void>((_, reject) =>
-          opts.signal?.addEventListener('abort', () =>
-            reject(new DOMException('The agent run was aborted.', 'AbortError')),
-          ),
-        );
-      }
-      const out = await inner(opts);
-      if (opts.tools.submit_page) finished++;
-      return out;
-    };
+    const run = hangingAtC(() => reached());
     const first = setup({ run });
     first.svc.grantConsent('p1');
     await first.svc.build('p1');
@@ -438,13 +428,7 @@ describe('consent', () => {
     const gate = new Promise<void>((r) => (release = r));
     const run: NonNullable<NotesDeps['run']> = async (opts) => {
       await gate;
-      const sub = opts.tools.submit_note;
-      const out = await sub.execute(
-        sub.inputSchema.parse({ kind: 'system', id: 'system', title: 'A', text: overview, related: ['queue'] }),
-        { signal: opts.signal },
-      );
-      opts.onStep?.({ stepNumber: 0, text: '', toolCalls: [{ toolName: 'x', input: {} }], usage });
-      return { text: JSON.stringify(out), toolCalls: [], usage, stoppedAtStepLimit: false };
+      return goodRun(opts);
     };
     const { svc } = setup({ run });
     svc.grantConsent('p1');
@@ -662,6 +646,7 @@ describe('the agreement does not name a provider', () => {
       rawSql(s, 'DELETE FROM meta WHERE key = ?').run('notes-stale-because');
       s.meta.set('notes-consent', JSON.stringify({ history: true, ...consent }));
       rawSql(s, 'INSERT OR REPLACE INTO file_changes (rel, change, at) VALUES (?, ?, 1)').run(FN, 'deleted');
+      writtenBefore(s, FN);
     } finally {
       s.close();
     }

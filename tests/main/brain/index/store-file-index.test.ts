@@ -67,6 +67,14 @@ describe('file index', () => {
     s.close();
   });
 
+  it('gives one indexed file, and none of an empty index', () => {
+    const s = new Store(':memory:');
+    expect(s.fileTable.anyFile()).toBeUndefined();
+    s.fileTable.replaceFileIndex(input('C:\\p\\a.ts', 'a.ts'));
+    expect(s.fileTable.anyFile()).toEqual({ path: 'C:\\p\\a.ts', rel: 'a.ts' });
+    s.close();
+  });
+
   it('indexes docs line ranges from the locator', () => {
     const s = new Store(':memory:');
     s.docs.replaceSource('C:\\p\\a.ts', [
