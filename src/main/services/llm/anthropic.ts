@@ -5,6 +5,7 @@ import { anthropicSpec } from '../../../shared/provider-specs/anthropic';
 import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
 import type { LlmEvent, LlmRequest, ModelInfo, SourceDocument, StreamEnd, VerifyResult } from '../../../shared/types';
 import { HOSTS } from './hosts';
+import { failOnLongWait } from './long-wait';
 import { liveFetch } from './no-redirect-fetch';
 import { totalInputTokens } from './prices';
 import {
@@ -37,7 +38,8 @@ export async function createAnthropicClient(
     baseURL: opts.baseURL,
     logLevel: 'off',
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
-    ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    // Looked up per call when none is given, so a replaced global fetch (a test, a proxy shim) is the one used.
+    fetch: failOnLongWait(opts.fetch ?? ((input, init) => fetch(input, init))),
     // This SDK version sends the key as `Authorization: Bearer`. The account's gateway reads `x-api-key`, as the AI SDK sends it.
     ...(opts.keyAsXApiKey ? { defaultHeaders: { 'x-api-key': apiKey, Authorization: null } } : {}),
   });

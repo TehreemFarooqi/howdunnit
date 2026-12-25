@@ -5,6 +5,7 @@ import type { CloudProviderId } from '../../../shared/providers';
 import type { LlmEvent, LlmRequest, ModelInfo, StreamEnd, VerifyResult } from '../../../shared/types';
 import { EmptyAnswerError } from './errors';
 import { PROVIDER_HOSTS } from './hosts';
+import { failOnLongWait } from './long-wait';
 import {
   ConnectionClosedError,
   joinSystem,
@@ -31,6 +32,7 @@ export async function createOpenAiClient(
   const common = {
     apiKey: ctx.apiKey ?? 'not-needed',
     logLevel: 'off' as const,
+    fetch: failOnLongWait((input, init) => fetch(input, init)),
     ...(ctx.maxRetries !== undefined ? { maxRetries: ctx.maxRetries } : {}),
   };
   // A compatible provider with no address is refused before the SDK is loaded.
