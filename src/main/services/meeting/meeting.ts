@@ -176,7 +176,7 @@ export class MeetingService {
             this.teardown('error', MSG_SPEECH_DISCONNECTED);
           },
           refused: (reason) => this.teardown('error', LISTEN_SENTENCES[reason]),
-          unreachable: () => this.teardown('error', run.openFailed),
+          keyRefused: () => this.teardown('error', `${speechName} refused the key. Check it in Settings.`),
         },
         note.microphone,
       ),
@@ -349,7 +349,9 @@ export class MeetingService {
         this.deps.recordLatency(ms, trigger);
       },
       noteAnswer: (a) => {
-        if (gen === this.generation) this.noteAnswer(a);
+        if (gen !== this.generation) return;
+        run?.clearProblems();
+        this.noteAnswer(a);
       },
       failed: (p) => {
         if (gen === this.generation) run?.noteProblem(p);

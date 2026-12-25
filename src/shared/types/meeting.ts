@@ -40,6 +40,8 @@ export interface MeetingStatus {
   answerNotices?: string[];
   /** Only while listening, and only true: the PC audio's speech stream was lost and is being opened again. Nothing of it is heard meanwhile. */
   reconnecting?: boolean;
+  /** The microphone's speech stream was lost and is being opened again. */
+  micReconnecting?: boolean;
   /** Only while starting or listening: the PC's audio is switched on in this meeting (the bar's control; true until it is pressed). */
   pcOn?: boolean;
   /** Only while starting or listening: the PC's audio could not be captured, or its speech stream is not open. Pressing the control again tries once more. */

@@ -13,10 +13,12 @@ interface Stream {
 }
 
 /** A meeting whose speech service can be taken down and brought back: while `down`, every open fails with it. */
-async function rig(o: { mic?: boolean } = {}) {
+async function rig(o: { mic?: boolean; passes?: boolean; keyRefused?: boolean } = {}) {
   const streams: Stream[] = [];
   const service = { down: null as Error | null, tries: [] as SourceName[] };
   const t = setup({ takeAgreement: () => note({ microphone: o.mic === true }) });
+  const keyCheck = vi.fn(async () => o.keyRefused === true);
+  Object.assign(t.deps.sttProvider(), { keyRefused: keyCheck, ...(o.passes ? { usesPasses: true } : {}) });
   t.open.mockImplementation((async (h: SttHandlers, source: SourceName) => {
     service.tries.push(source);
     if (service.down) throw service.down;
@@ -31,7 +33,7 @@ async function rig(o: { mic?: boolean } = {}) {
     service.tries = [];
     last(source).h.onClose('error');
   };
-  return { ...t, streams, service, last, lose };
+  return { ...t, streams, service, last, lose, keyCheck };
 }
 
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -124,14 +126,16 @@ describe('a lost connection to the speech service', () => {
     const t = await rig({ mic: true });
     t.lose('mic');
     await wait(0);
-    expect(t.svc.status()).toMatchObject({ state: 'listening', micUnavailable: true });
+    expect(t.svc.status()).toMatchObject({ state: 'listening', micReconnecting: true, micUnavailable: false });
     expect(t.svc.status().reconnecting).toBeUndefined();
     t.service.down = null;
     await wait(3_000);
     expect(t.svc.status()).toMatchObject({ microphone: true, micUnavailable: false });
+    expect(t.svc.status().micReconnecting).toBeUndefined();
     t.lose('mic');
     await wait(RECONNECT_LIMIT_MS * 2);
     expect(t.svc.status()).toMatchObject({ state: 'listening', micUnavailable: true });
+    expect(t.svc.status().micReconnecting).toBeUndefined();
   });
 });
 
@@ -149,5 +153,118 @@ describe('a reopened stream that is lost before its open has resolved', () => {
     expect(t.svc.status().reconnecting).toBeUndefined();
     await wait(RECONNECT_LIMIT_MS * 2);
     expect(t.svc.status().state).toBe('listening');
+  });
+});
+
+describe('a lost stream of the account, where each try uses a pass', () => {
+  it('is tried at most four times in the minute, with growing pauses', async () => {
+    const t = await rig({ passes: true });
+    t.lose('pc');
+    const at: number[] = [];
+    for (let s = 0; s < 60; s++) {
+      await wait(s === 0 ? 0 : 1_000);
+      while (at.length < t.service.tries.length) at.push(s);
+    }
+    expect(at.length).toBeLessThanOrEqual(4);
+    const pauses = at.slice(1).map((x, i) => x - at[i]!);
+    expect(pauses).toEqual([...pauses].sort((a, b) => a - b));
+  });
+
+  it('that keeps coming back leaves passes of the hour for another meeting', async () => {
+    const t = await rig({ passes: true });
+    t.service.tries = [];
+    for (let i = 0; i < 25 && t.svc.status().state === 'listening'; i++) {
+      t.last('pc').session.sendAudio.mockReturnValue(false);
+      t.svc.acceptAudio(OVERLAY, frame(), 'others');
+      for (let s = 0; s < 14; s++) {
+        await wait(10_000);
+        t.svc.acceptAudio(OVERLAY, frame(), 'others');
+      }
+    }
+    expect(t.service.tries.length).toBeLessThanOrEqual(10);
+  });
+});
+
+describe('a press while the speech service is away', () => {
+  it.each(['pc', 'mic'] as const)('%s off and on starts the minute again instead of ending', async (source) => {
+    const t = await rig({ mic: true });
+    t.lose(source);
+    await wait(5_000);
+    t.svc.setSource(OVERLAY, source, false);
+    t.svc.setSource(OVERLAY, source, true);
+    await wait(3_000);
+    expect(t.svc.status().state).toBe('listening');
+    expect(t.svc.status()[source === 'pc' ? 'reconnecting' : 'micReconnecting']).toBe(true);
+    t.service.down = null;
+    await wait(20_000);
+    expect(t.svc.status()).toMatchObject({ state: 'listening', microphone: true, micUnavailable: false });
+    expect(t.svc.status().reconnecting).toBeUndefined();
+  });
+});
+
+describe('a computer that slept', () => {
+  const HOUR = 3_600_000;
+  const slept = () => vi.setSystemTime(Date.now() + HOUR);
+  const ended = { state: 'error', message: MSG_SPEECH_DISCONNECTED };
+
+  it('does not go on listening when the loss is noticed after it', async () => {
+    const t = await rig({ mic: true });
+    slept();
+    t.lose('pc');
+    await wait(0);
+    expect(t.svc.status()).toEqual(ended);
+    expect(t.service.tries).toEqual([]);
+  });
+
+  it('also when sound arrives before the loss is noticed', async () => {
+    const t = await rig();
+    slept();
+    t.svc.acceptAudio(OVERLAY, frame(), 'others');
+    await wait(2_000);
+    t.lose('pc');
+    await wait(0);
+    expect(t.svc.status()).toEqual(ended);
+  });
+
+  it('also while it was already reconnecting', async () => {
+    const t = await rig();
+    t.lose('pc');
+    await wait(500);
+    slept();
+    t.service.down = null;
+    t.service.tries = [];
+    await wait(20_000);
+    expect(t.svc.status()).toEqual(ended);
+    expect(t.service.tries).toEqual([]);
+  });
+
+  it('is not taken for one that was paused for a long time', async () => {
+    const t = await rig();
+    t.svc.setSource(OVERLAY, 'pc', false);
+    slept();
+    t.svc.setSource(OVERLAY, 'pc', true);
+    await wait(0);
+    t.lose('pc');
+    await wait(0);
+    expect(t.svc.status().reconnecting).toBe(true);
+  });
+});
+
+describe('the own key refused while a lost stream is opened again', () => {
+  it('is checked once and ends the meeting with the sentence for the key', async () => {
+    const t = await rig({ keyRefused: true });
+    t.lose('pc');
+    await wait(3_000);
+    expect(t.svc.status().state).toBe('error');
+    expect(t.svc.status().message).toMatch(/refused the key.*Settings/);
+    expect(t.keyCheck).toHaveBeenCalledOnce();
+  });
+
+  it('a key that works lets the tries go on', async () => {
+    const t = await rig();
+    t.lose('pc');
+    await wait(20_000);
+    expect(t.svc.status()).toMatchObject({ state: 'listening', reconnecting: true });
+    expect(t.keyCheck).toHaveBeenCalledOnce();
   });
 });

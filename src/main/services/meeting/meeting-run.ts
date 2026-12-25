@@ -22,7 +22,7 @@ export interface RunInit {
   topicSearch?: MeetingDeps['topicSearch'];
   /** The topics changed without new speech: an update that waited for matching by meaning. */
   onTopicsMoved(): void;
-  /** There is a new cause the person has to act on. */
+  /** The causes the person has to act on changed. */
   onProblem?(): void;
   /** This meeting is the current one and listening. */
   listening(): boolean;
@@ -113,11 +113,18 @@ export class MeetingRun {
         listening: () => init.listening(),
         autoHolds: () => this.autoHolds(),
         problem: (p) => this.noteProblem(p),
+        works: () => this.clearProblems(),
       },
       init.deps,
     );
     this.answerKey = new AnswerKey(
-      { project: this.project, tail: this.tail, questions: this.questions, listening: () => init.listening() },
+      {
+        project: this.project,
+        tail: this.tail,
+        questions: this.questions,
+        listening: () => init.listening(),
+        works: () => this.clearProblems(),
+      },
       init.deps.questionCall,
     );
   }
@@ -126,6 +133,13 @@ export class MeetingRun {
   noteProblem(p: Problem): void {
     if (!this.listening() || this.problems.has(p.cause)) return;
     this.problems.set(p.cause, p.message);
+    this.onProblem?.();
+  }
+
+  /** A question check or an answer got through: what stood in the way does not any more. */
+  clearProblems(): void {
+    if (this.problems.size === 0) return;
+    this.problems.clear();
     this.onProblem?.();
   }
 

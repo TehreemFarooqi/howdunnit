@@ -136,3 +136,63 @@ describe('an automatic answer that cannot be given', () => {
     ]);
   });
 });
+
+describe('the line for a cause', () => {
+  it('goes with the next question check that succeeds, and is said again if the cause comes back', async () => {
+    let broken = true;
+    const t = meeting('anthropic', status(401), {
+      questionCall: (_call, signal) =>
+        askQuestionCall(
+          {
+            target: () => ({ providerId: 'anthropic', model: 'm' }),
+            getProvider: () =>
+              broken
+                ? failing(status(401))
+                : ({
+                    capabilities: {},
+                    stream: async function* () {
+                      yield { type: 'delta', text: 'SKIP' };
+                    },
+                  } as unknown as LlmProvider),
+            contextFor: () => ({ apiKey: 'k' }),
+          },
+          { projectName: 'Orders', turns: [{ speaker: 'others', text: 'x' }], answered: [] },
+          signal,
+        ),
+    });
+    await twoQuestions(t);
+    expect(t.svc.status().answerNotices).toHaveLength(1);
+    broken = false;
+    t.handlers().onTurn({ kind: 'end', turnIndex: 2, text: 'Where do the invoices get written?' });
+    await flush();
+    expect(t.svc.status().answerNotices).toBeUndefined();
+    expect(t.states.at(-1)?.answerNotices).toBeUndefined();
+  });
+
+  it('goes with the next answer that finishes', async () => {
+    const t = meeting('anthropic', status(402));
+    await twoQuestions(t);
+    expect(t.svc.status().answerNotices).toHaveLength(1);
+    t.svc.beginAsk().noteAnswer({ coverage: null, topicIds: [], text: 'a', notFound: false });
+    expect(t.svc.status().answerNotices).toBeUndefined();
+  });
+
+  it.each([
+    ['too large', 'anthropic', status(413)],
+    ['too large for the account', 'howdunnit', status(413)],
+    ['not reached at an own address', 'ollama', () => new TypeError('fetch failed')],
+  ])('is shown for a request %s', async (_name, provider, error) => {
+    const t = meeting(provider, error);
+    await twoQuestions(t);
+    expect(t.svc.status().answerNotices).toHaveLength(1);
+  });
+
+  it.each(['account_pending', 'model_not_allowed', 'request_not_allowed'] as const)(
+    'is not shown for %s',
+    async (reason) => {
+      const t = meeting('howdunnit', () => new AccountRefusal(reason));
+      await twoQuestions(t);
+      expect(t.svc.status().answerNotices).toBeUndefined();
+    },
+  );
+});

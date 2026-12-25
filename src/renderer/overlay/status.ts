@@ -24,7 +24,7 @@ export function stateWord(m: MeetingStatus, ownMeetingSeen: boolean, failed: Cap
   if (!ownMeetingSeen) return 'Connecting…';
   switch (m.state) {
     case 'listening':
-      if (m.reconnecting === true) return 'Reconnecting…';
+      if (m.reconnecting === true || (m.micReconnecting === true && !capturing(m, failed))) return 'Reconnecting…';
       return capturing(m, failed) ? 'Listening' : 'Paused';
     case 'error':
       return 'Listening stopped';
@@ -45,7 +45,7 @@ export type SourceState = 'on' | 'off' | 'unavailable' | 'starting';
 /** Whether any audio is being heard now: the meeting listens and at least one source is on and has its stream. Drives the listening dot and the state word. */
 export function capturing(m: MeetingStatus, failed: CaptureFailed): boolean {
   const pc = m.reconnecting !== true && sourceState(m, failed, 'pc') === 'on';
-  return pc || sourceState(m, failed, 'mic') === 'on';
+  return pc || (m.micReconnecting !== true && sourceState(m, failed, 'mic') === 'on');
 }
 
 export function sourceState(m: MeetingStatus, failed: CaptureFailed, name: SourceName): SourceState {
@@ -76,14 +76,16 @@ export function noticeSentence(code: MeetingNoticeCode): string {
 /** The notice lines that come from main's state itself, as sentences. */
 export function stateNotices(m: MeetingStatus): string[] {
   const out = m.answerNotices ?? [];
-  if (m.reconnecting !== true) return out;
-  // The microphone has its own stream: while that is open, only the PC audio goes unheard.
-  const mic = m.micOn === true && m.micUnavailable !== true;
-  return [mic ? RECONNECTING_PC_NOT_HEARD : RECONNECTING_NOTHING_HEARD, ...out];
+  if (m.reconnecting !== true && m.micReconnecting !== true) return out;
+  // Each source has its own stream: while the other is open, only this one goes unheard.
+  const pc = m.reconnecting !== true && m.pcOn !== false && m.pcUnavailable !== true;
+  const mic = m.micReconnecting !== true && m.micOn === true && m.micUnavailable !== true;
+  return [pc ? RECONNECTING_MIC_NOT_HEARD : mic ? RECONNECTING_PC_NOT_HEARD : RECONNECTING_NOTHING_HEARD, ...out];
 }
 
 export const RECONNECTING_NOTHING_HEARD = 'Reconnecting to the speech service. Nothing is being heard.';
 const RECONNECTING_PC_NOT_HEARD = 'Reconnecting to the speech service. The other side is not being heard.';
+const RECONNECTING_MIC_NOT_HEARD = 'Reconnecting to the speech service. Your microphone is not being heard.';
 
 export const AUTO_PAUSED_LINE = 'Auto answer paused: the AI provider changed. Press Answer.';
 

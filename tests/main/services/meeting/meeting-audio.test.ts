@@ -15,7 +15,7 @@ function rig(wantMic = false) {
     cut: vi.fn(),
     changed: vi.fn(),
     disconnected: vi.fn(),
-    unreachable: vi.fn(),
+    keyRefused: vi.fn(),
     refused: vi.fn(),
   };
   const opened: SttHandlers[] = [];
@@ -166,7 +166,6 @@ describe('listening through the account', () => {
       await flush();
       expect(r.audio.facts(false).micUnavailable).toBe(true);
       expect(r.host.refused).not.toHaveBeenCalled();
-      expect(r.host.unreachable).not.toHaveBeenCalled();
     });
 
     it('the microphone, because listening is paused: the meeting ends with that code', async () => {
@@ -188,7 +187,6 @@ describe('listening through the account', () => {
       r.audio.setOn('pc', true);
       await flush();
       expect(r.host.refused).toHaveBeenCalledExactlyOnceWith('rate_limited');
-      expect(r.host.unreachable).not.toHaveBeenCalled();
     });
   });
 

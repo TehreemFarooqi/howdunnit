@@ -22,6 +22,17 @@ export const deepgramProvider: SttProvider = {
     });
   },
 
+  async keyRefused(): Promise<boolean> {
+    const key = getSecret(DEEPGRAM.id);
+    if (!key) return false;
+    try {
+      const res = await fetch(`${DEEPGRAM_API}/v1/auth/token`, { headers: { Authorization: `Token ${key}` } });
+      return [401, 402, 403].includes(res.status);
+    } catch {
+      return false; // not reached: nothing is known about the key
+    }
+  },
+
   open(handlers) {
     const key = getSecret(DEEPGRAM.id);
     if (!key) return Promise.reject(new Error('no-key'));

@@ -58,6 +58,8 @@ export interface DetectorHost {
   autoHolds(): boolean;
   /** A question check failed for a cause the person has to act on. */
   problem?(p: Problem): void;
+  /** A question check got through. */
+  works?(): void;
 }
 
 export type DetectorDeps = Pick<
@@ -209,7 +211,8 @@ export class QuestionDetector {
       );
       const done = (out: QuestionCallOutcome): void => {
         // Said even when a newer turn has replaced this call: the next check would fail the same way.
-        if (!out.ok && out.problem) this.host.problem?.(out.problem);
+        if (out.ok) this.host.works?.();
+        else if (out.problem) this.host.problem?.(out.problem);
         if (work) this.earlyQuestionWritten(work, out);
         else this.questionWritten(mine, { speaker: 'others', index: turnIndex }, out);
       };

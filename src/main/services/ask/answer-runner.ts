@@ -17,6 +17,8 @@ import {
   type AccountReason,
 } from '../../../shared/account-reasons';
 import { isAccountProviderId, specOf } from '../../../shared/providers';
+import { ollamaSpec } from '../../../shared/provider-specs/ollama';
+import { NO_MEMORY_SENTENCE } from '../llm/memory-sentence';
 import type { AnswerTrace } from '../../brain/answer/pipeline';
 import { providerContext } from '../config/provider-context';
 import { settings } from '../config/settings';
@@ -221,6 +223,8 @@ const SENTENCES: Record<ErrorCategory, (name: string, ownAddress: boolean, after
 function sentence(providerId: string, category: ErrorCategory, inMeeting: boolean): string {
   const spec = specOf(providerId);
   const after = inMeeting ? ' after the meeting ends' : '';
+  // Ollama cuts a long request short rather than refusing it, so from it `too large` means the computer's memory.
+  if (providerId === ollamaSpec.id && category === 'too large') return `${NO_MEMORY_SENTENCE}${after}.`;
   return SENTENCES[category](spec?.displayName ?? providerId, spec?.kind === 'address', after);
 }
 
@@ -238,20 +242,31 @@ function describeError(providerId: string, classified: ClassifiedError, inMeetin
   return sentence(providerId, category, inMeeting);
 }
 
-const PERSON_MUST_ACT: ReadonlySet<ErrorCategory> = new Set(['auth', 'no credit', 'spend limit', 'model']);
+const PERSON_MUST_ACT: ReadonlySet<ErrorCategory> = new Set(['auth', 'no credit', 'spend limit', 'model', 'too large']);
+/** The account's reasons that pass by themselves or leave the person nothing to do. */
+const NOTHING_TO_DO: ReadonlySet<AccountReason> = new Set([
+  'rate_limited',
+  'account_pending',
+  'model_not_allowed',
+  'request_not_allowed',
+]);
 
 /**
- * The problem an error is, or null when it passes by itself (busy, a limit, the network, a time-out) or there is nothing for the person to
- * do. The account's own reasons count, except its per-minute limit; its other categories only ever say to try again.
+ * The problem an error is, or null when it passes by itself (busy, a limit, a time-out, the network on the way to a hosted provider) or
+ * there is nothing for the person to do. A server at the person's own address that cannot be reached is theirs to start.
  */
 export function problemOf(classified: ClassifiedError, providerId: string, inMeeting = false): Problem | null {
   let cause: string;
   if (classified.category === 'account') {
-    if (classified.reason === 'rate_limited') return null;
+    if (NOTHING_TO_DO.has(classified.reason)) return null;
     cause = `account:${classified.reason}`;
   } else {
-    if (isAccountProviderId(providerId) || !PERSON_MUST_ACT.has(classified.category)) return null;
-    cause = classified.category;
+    const { category } = classified;
+    const mustAct = isAccountProviderId(providerId)
+      ? category === 'too large' // its other categories only ever say to try again
+      : PERSON_MUST_ACT.has(category) || (category === 'network' && specOf(providerId)?.kind === 'address');
+    if (!mustAct) return null;
+    cause = category;
   }
   return { cause, message: describeError(providerId, classified, inMeeting) };
 }

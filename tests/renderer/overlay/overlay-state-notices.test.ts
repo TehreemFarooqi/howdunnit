@@ -66,3 +66,22 @@ describe('a PC audio stream that is being opened again', () => {
     expect(useOverlayStore.getState().noticeSeq).toBe(1);
   });
 });
+
+describe('a microphone stream that is being opened again', () => {
+  const lost: MeetingStatus = { ...listening, micReconnecting: true, pcOn: true, micOn: true };
+
+  it('is said, and the microphone is not called unavailable', () => {
+    const v = view(lost);
+    expect(v.notices).toHaveLength(1);
+    expect(v.notices[0]).toMatch(/^Reconnecting .*microphone/);
+    expect(v.mic.state).toBe('on');
+    expect(v.stateWord).toBe('Listening');
+  });
+
+  it('alone, nothing is heard and the bar does not say it is listening or paused', () => {
+    const v = view({ ...lost, pcOn: false });
+    expect(v.notices).toEqual([RECONNECTING_NOTHING_HEARD]);
+    expect(v.capturing).toBe(false);
+    expect(v.stateWord).toBe('Reconnecting…');
+  });
+});
