@@ -22,6 +22,12 @@ const flat = (status: number, body: unknown, message = 'refused') =>
 const ECHO = "if err.code == 'content_filter': raise  # insufficient_quota PerDay prompt is too long";
 
 const CASES: Array<[string, unknown, string]> = [
+  ['a body whose error is the sentence', flat(400, { error: 'prompt is too long: 210000 tokens' }), 'too large'],
+  [
+    'a body whose detail is the sentence',
+    flat(400, { detail: "This model's maximum context length is 4096" }),
+    'too large',
+  ],
   ['a Google key that is not valid', reply(400, { details: [{ reason: 'API_KEY_INVALID' }] }), 'auth'],
   ['OpenAI credit used up', code(429, 'credit_balance_exhausted'), 'no credit'],
   ['Google billing or country', reply(400, { status: 'FAILED_PRECONDITION' }), 'no credit'],

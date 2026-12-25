@@ -114,7 +114,7 @@ export const COMPATIBLE_STYLE: OpenAiStyle = {
  * Some compatible servers end normally with `eos`, `eos_token`, `end_turn` or `stop_sequence`: those count as `stop`.
  * Anything else (`tool_calls` or `function_call` in a text answer, a value only some server sends) is not a clear normal end, so it is `length`.
  */
-const NORMAL_ENDS: ReadonlySet<string> = new Set(['stop', 'eos', 'eos_token', 'end_turn', 'stop_sequence']);
+export const NORMAL_ENDS: ReadonlySet<string> = new Set(['stop', 'eos', 'eos_token', 'end_turn', 'stop_sequence']);
 
 export function openAiEnd(finishReason: string): StreamEnd {
   if (NORMAL_ENDS.has(finishReason)) return 'complete';

@@ -8,7 +8,7 @@ import { AnswerRefusedError } from '../../../../../src/main/services/llm/provide
 import { buildNotes, ERROR_TEXT } from '../../../../../src/main/services/notes/build/orchestrator';
 import { CHAPTERS } from '../../../../../src/main/services/notes/build/stage-guide';
 import { indexedProject } from '../../../../helpers/guide';
-import { chaptersText, guideAgent, type GuideCall } from '../../../../helpers/guide-agent';
+import { chaptersText, guideAgent, openingText, type GuideCall } from '../../../../helpers/guide-agent';
 import { buildDeps } from '../../../../helpers/staged-agent';
 
 // What a preparation does with what the provider's safety rules will not let it write.
@@ -276,6 +276,49 @@ describe('changed paragraphs that are declined', () => {
     const next = await prepare(billingRefresh, status);
     expect(next.agent.of('refresh').map((c) => c.titles)).toEqual([['Shipping']]);
     expect(next.seen).toEqual({ billing: 'stale', shipping: 'ok' });
+  });
+
+  it('are no longer called declined once a file of theirs changes, though not written yet', async () => {
+    await changed('src/billing.py');
+    await prepare(refresh);
+    project.write('src/billing.py', code(3));
+    await project.sync();
+    read((s) => markStaleNotes(s));
+    const store = new Store(project.dbPath);
+    try {
+      // The reply answers nothing, so the page stays out of date for that reason.
+      const agent = guideAgent({ parts: PARTS, reply: (c) => (c.kind === 'refresh' ? null : undefined) });
+      const out = await buildNotes(buildDeps(store, { run: agent.run }));
+      expect(store.notes.get('billing')!.status).toBe('stale');
+      expect(out.message).not.toMatch(/declined/);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('the opening is asked about again once a part has left the project', async () => {
+    const WHOLE = '## The whole system';
+    const opening = (c: GuideCall) => c.kind === 'refresh' && c.message.includes(WHOLE);
+    const agent = guideAgent({
+      parts: PARTS,
+      reply: (c) =>
+        c.kind === 'opening'
+          ? openingText(PARTS).replace('queued and billed.', 'queued in `src/shipper.py`.')
+          : undefined,
+    });
+    const store = new Store(project.dbPath);
+    await buildNotes(buildDeps(store, { run: agent.run }));
+    store.close();
+    project.write('src/shipper.py', code(2));
+    await project.sync();
+    read((s) => markStaleNotes(s));
+    expect((await prepare(opening)).agent.calls.some(opening)).toBe(true);
+    expect((await prepare(opening)).agent.calls.some(opening)).toBe(false);
+
+    project.remove('src/billing.py');
+    await project.sync();
+    read((s) => markStaleNotes(s));
+    expect((await prepare()).agent.calls.some(opening)).toBe(true);
   });
 
   it('are off the record with deleted notes', async () => {

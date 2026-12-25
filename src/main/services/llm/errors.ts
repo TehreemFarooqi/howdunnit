@@ -173,6 +173,8 @@ function readBody(said: Said, value: unknown, passedOn = false): void {
   const body: unknown = Array.isArray(value) ? value[0] : value;
   if (!isBody(body)) return;
   const response = isBody(body.response) ? body.response : undefined;
+  // Some compatible servers give the sentence itself as `error` or `detail`.
+  for (const v of [body.error, body.detail]) if (typeof v === 'string') said.messages.push(v);
   for (const part of [body, body.error, response?.error]) {
     if (!isBody(part)) continue;
     const { code, type, status, message, details, metadata } = part;

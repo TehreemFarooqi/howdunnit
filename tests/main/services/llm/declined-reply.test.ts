@@ -119,6 +119,13 @@ describe('a reply that did not end normally', () => {
   it.each<[string, () => Response, Partial<RunAgentOptions>]>([
     ['unstreamed', completion('stop'), {}],
     ['streamed', streamed('stop'), { stream: true }],
+    // What compatible servers call a normal end; the library has no name for any of these.
+    ...['eos', 'eos_token', 'end_turn', 'stop_sequence'].flatMap(
+      (word): Array<[string, () => Response, Partial<RunAgentOptions>]> => [
+        [`unstreamed, ${word}`, completion(word), {}],
+        [`streamed, ${word}`, streamed(word), { stream: true }],
+      ],
+    ),
   ])('is not one that ended normally: %s', async (_name, respond, more) => {
     vi.stubGlobal(
       'fetch',

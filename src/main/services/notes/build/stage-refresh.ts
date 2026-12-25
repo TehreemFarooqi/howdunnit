@@ -246,6 +246,9 @@ function dropPart(ctx: BuildContext, page: Page): void {
     store.topics.setTopicState(id, { status: 'dropped' });
     clearStaleReasons(store, id);
     noLongerDue(ctx, { parts: [id], chapters: [] });
+    // The opening may be written about a part that left, so a refusal to write it again no longer stands.
+    const { system: _, ...others } = unrewritten(store);
+    store.meta.set(GUIDE_UNREWRITTEN_KEY, JSON.stringify(others));
     const system = tree.node('system');
     if (!system) return;
     const text = withoutEntry(system.text, title);
@@ -288,8 +291,12 @@ function refusedAsItIs(store: Store, id: string, hash: (rel: string, was: string
 }
 
 /** How many pages are out of date because the provider declined to write them again. */
-export const declinedOutOfDate = (ctx: BuildContext): number =>
-  Object.keys(unrewritten(ctx.store)).filter((id) => ctx.tree.node(id)?.status === 'stale').length;
+export function declinedOutOfDate({ store, tree }: Pick<BuildContext, 'store' | 'tree'>): number {
+  const hash = guide.hashNow(store);
+  return Object.keys(unrewritten(store)).filter(
+    (id) => tree.node(id)?.status === 'stale' && refusedAsItIs(store, id, hash),
+  ).length;
+}
 
 /**
  * Puts what a call about one page, or about the new files, was declined on record. The page keeps its text and stays out

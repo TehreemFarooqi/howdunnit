@@ -20,6 +20,7 @@ import { isAccountProviderId, type ProviderId } from '../../../shared/providers'
 import { GEMINI_REFUSED } from './gemini';
 import { PROVIDER_HOSTS } from './hosts';
 import { noRedirectFetch } from './no-redirect-fetch';
+import { NORMAL_ENDS } from './openai-like';
 import { AnswerRefusedError, ConnectionClosedError, STREAM_ENDED_EARLY, type ProviderCapabilities } from './provider';
 import { makeUsage } from './prices';
 import { strictJsonSchema } from './strict-schema';
@@ -360,7 +361,9 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
     usage: toUsage(opts.provider, opts.model, result.totalUsage),
     stoppedAtStepLimit: result.finishReason === 'tool-calls' && result.steps.length >= opts.maxSteps,
     // A run that ends on a tool call stopped at its step limit, which is said above.
-    ...(result.finishReason !== 'stop' && result.finishReason !== 'tool-calls' ? { cutShort: true as const } : {}),
+    ...(isWhole(result.finishReason, result.rawFinishReason) || result.finishReason === 'tool-calls'
+      ? {}
+      : { cutShort: true as const }),
   };
 }
 
@@ -370,6 +373,10 @@ const declined = (): Error => new AnswerRefusedError('The provider declined the 
 /** The library's name for a filtered reply, and the Gemini endings it has no name for that answers also take as a refusal. */
 const isDeclined = (finish: string, raw: string | undefined): boolean =>
   finish === 'content-filter' || GEMINI_REFUSED.has(raw ?? '');
+
+/** A normal end, by the library's name for it or by a word only compatible servers use, which it calls `other`. */
+const isWhole = (finish: string, raw: string | undefined): boolean =>
+  finish === 'stop' || (finish === 'other' && NORMAL_ENDS.has(raw ?? ''));
 
 const droppedStream = (): Error =>
   Object.assign(new ConnectionClosedError(STREAM_ENDED_EARLY), { code: 'UND_ERR_SOCKET' });
@@ -407,6 +414,6 @@ async function readStreamed(
     toolCalls: [],
     usage: toUsage(opts.provider, opts.model, await reply.totalUsage),
     stoppedAtStepLimit: false,
-    ...(finish !== 'stop' ? { cutShort: true as const } : {}),
+    ...(isWhole(finish, raw) ? {} : { cutShort: true as const }),
   };
 }
