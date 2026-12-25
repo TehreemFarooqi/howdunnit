@@ -488,7 +488,7 @@ describe('writing the guide', () => {
     const r = await build(p.dbPath, {
       run: async (o) => {
         sizes.push(o.instructions!.length);
-        if (asked(o).kind !== 'opening' && o.instructions!.length > 600_000) throw refusal(400);
+        if (asked(o).kind !== 'opening' && o.instructions!.length > 600_000) throw refusal(413);
         return writer(o);
       },
     });
@@ -517,7 +517,7 @@ describe('writing the guide', () => {
     let refused = 0;
     const r = await build(p.dbPath, {
       run: async (o) => {
-        if (asked(o).kind === 'opening' && ++refused <= 3) throw refusal(refused < 3 ? 429 : 400);
+        if (asked(o).kind === 'opening' && ++refused <= 3) throw refusal(refused < 3 ? 429 : 413);
         return writer(o);
       },
     });

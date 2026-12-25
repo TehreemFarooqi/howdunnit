@@ -14,7 +14,13 @@ import {
   writtenHash,
   type Resting,
 } from '../../../brain/understand/guide/anchors';
-import { GUIDE_DUE_KEY, GUIDE_GONE_KEY, GUIDE_KEYS_KEY, keptKeys } from '../../../brain/understand/guide/kept';
+import {
+  GUIDE_DUE_KEY,
+  GUIDE_GONE_KEY,
+  GUIDE_KEYS_KEY,
+  GUIDE_ROOM_KEY,
+  keptKeys,
+} from '../../../brain/understand/guide/kept';
 import * as guide from '../../../brain/understand/guide/notes';
 import { factSubject, factTexts, isFactKey } from '../../../brain/understand/guide/fact-anchors';
 import { heldPath } from '../../../brain/understand/guide/citations';
@@ -46,8 +52,6 @@ const DEFAULT_CHARS = 200_000;
 /** A room is never halved below this, nor more often than HALVINGS. */
 const LEAST_CHARS = 125_000;
 const HALVINGS = 2;
-/** A room a request was too large for, halved: kept for its provider and model, so a later run asks within it at once. */
-const ROOM_KEY = 'guide-room';
 /** What a call may write, and the most read of a reply. */
 export const OUTPUT_TOKENS = 48_000;
 export const REPLY_CHARS = 200_000;
@@ -65,8 +69,8 @@ export interface Room {
   chars: number;
   halvings: number;
   /**
-   * The room as the refusals for size alone would have left it, or undefined when there was none. A passing rate limit is
-   * no reason to give later runs less.
+   * The room as the refusals of the request itself would have left it, or undefined when there was none. A passing rate
+   * limit is no reason to give later runs less.
    */
   forSize?: number;
   /** The room the run began with. */
@@ -77,28 +81,34 @@ export const canHalve = (room: Room): boolean => room.halvings < HALVINGS && roo
 
 const half = (chars: number): number => Math.max(LEAST_CHARS, Math.floor(chars / 2));
 
-export function halve(room: Room, tooLarge: boolean): void {
+export function halve(room: Room, forSize: boolean): void {
   room.chars = half(room.chars);
   room.halvings++;
-  if (tooLarge) room.forSize = half(room.forSize ?? room.start);
+  if (forSize) room.forSize = half(room.forSize ?? room.start);
 }
 
 /** Called once a call with this room was answered. */
 export function keepRoom(ctx: BuildContext, room: Room): void {
-  if (room.forSize !== undefined) ctx.store.meta.set(ROOM_KEY, `${ctx.llm.provider} ${ctx.llm.model}\n${room.forSize}`);
+  if (room.forSize !== undefined)
+    ctx.store.meta.set(GUIDE_ROOM_KEY, `${ctx.llm.provider} ${ctx.llm.model}\n${room.forSize}`);
 }
 
 export function roomOf(ctx: BuildContext): Room {
   const stated = getLlmProvider(ctx.llm.provider).capabilities.promptChars ?? DEFAULT_CHARS;
-  const kept = /^([^\n]*)\n(\d+)$/.exec(ctx.store.meta.get(ROOM_KEY) ?? '');
+  const kept = /^([^\n]*)\n(\d+)$/.exec(ctx.store.meta.get(GUIDE_ROOM_KEY) ?? '');
   const chars = kept && kept[1] === `${ctx.llm.provider} ${ctx.llm.model}` ? Math.min(stated, Number(kept[2])) : stated;
   return { chars, halvings: 0, start: chars };
 }
 
-/** True when the provider refused the request itself, as it does one that is too large: no key, quota or account reason. */
-export function refusedAsTooLarge(ctx: BuildContext, err: unknown): boolean {
-  const { category, status } = classifyAgentError(err, ctx.llm.provider);
-  return category === 'provider error' && (status === 400 || status === 413);
+/**
+ * What to do with a request the provider did not take: send it again as it is, ask with less, or neither. A size the
+ * provider names is believed at once. A refusal with no cause may be passing, so the request is sent once more; `again`
+ * says that it was, and that this is the second refusal of the very same request.
+ */
+export function afterRefusal(ctx: BuildContext, err: unknown, room: Room, again: boolean): 'again' | 'less' | null {
+  const { category } = classifyAgentError(err, ctx.llm.provider);
+  if (category === 'request refused' && !again) return 'again';
+  return (category === 'request refused' || category === 'too large') && canHalve(room) ? 'less' : null;
 }
 
 interface Due {
@@ -1044,28 +1054,33 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
           ),
         );
         let r: Awaited<ReturnType<typeof runStage>>;
-        try {
-          r = await runStage(ctx, {
-            name: 'refresh',
-            ...(page.headers ? { headers: page.headers, onReply: page.replied } : {}),
-            instructions: refreshSystem(group.code, renderFacts(group.facts).text),
-            message: refreshMessage(ask),
-            maxOutputTokens: OUTPUT_TOKENS,
-            stream: true,
-            cache: false, // every call holds other code
-          });
-        } catch (err) {
-          page.failed(err);
-          const end = endOfRun(ctx, err);
-          if (end) return { result: end };
-          if (refusedAsTooLarge(ctx, err) && canHalve(room)) {
-            refused = true;
-            return { result: 'failed' };
+        for (let again = false; ; again = true) {
+          try {
+            r = await runStage(ctx, {
+              name: 'refresh',
+              ...(page.headers ? { headers: page.headers, onReply: page.replied } : {}),
+              instructions: refreshSystem(group.code, renderFacts(group.facts).text),
+              message: refreshMessage(ask),
+              maxOutputTokens: OUTPUT_TOKENS,
+              stream: true,
+              cache: false, // every call holds other code
+            });
+            break;
+          } catch (err) {
+            page.failed(err);
+            const end = endOfRun(ctx, err);
+            if (end) return { result: end };
+            const next = afterRefusal(ctx, err, room, again);
+            if (next === 'again') continue;
+            if (next === 'less') {
+              refused = true;
+              return { result: 'failed' };
+            }
+            let category: string | undefined;
+            let retryAfter: number | undefined;
+            failRun(ctx, err, '[guide] refresh', (c, after) => ([category, retryAfter] = [c, after]));
+            return { result: 'error', category, retryAfterMs: retryAfter };
           }
-          let category: string | undefined;
-          let retryAfter: number | undefined;
-          failRun(ctx, err, '[guide] refresh', (c, after) => ([category, retryAfter] = [c, after]));
-          return { result: 'error', category, retryAfterMs: retryAfter };
         }
         if (r.stop) return { result: r.stop };
         keepRoom(ctx, room);

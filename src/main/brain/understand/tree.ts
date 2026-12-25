@@ -1,5 +1,5 @@
 import type { Store } from '../index/store';
-import { GUIDE_DUE_KEY, GUIDE_GONE_KEY, GUIDE_HELD_KEY, GUIDE_KEYS_KEY } from './guide/kept';
+import { GUIDE_DUE_KEY, GUIDE_GONE_KEY, GUIDE_HELD_KEY, GUIDE_KEYS_KEY, GUIDE_ROOM_KEY } from './guide/kept';
 import type { CatalogueEntry, NewNote, NoteNode } from '../model/note';
 
 // The notes tree: one `system` page (how the system works) with the pages of the functionalities and the settings page under it. Notes live in the project's index file, so deleting the index deletes them. Text here is already validated
@@ -144,7 +144,7 @@ export class NoteTree {
 
   /** Remove every note. */
   clear(): void {
-    this.store.notes.clearAll([GUIDE_HELD_KEY, GUIDE_DUE_KEY, GUIDE_KEYS_KEY, GUIDE_GONE_KEY]);
+    this.store.notes.clearAll([GUIDE_HELD_KEY, GUIDE_DUE_KEY, GUIDE_KEYS_KEY, GUIDE_GONE_KEY, GUIDE_ROOM_KEY]);
   }
 
   count(): number {

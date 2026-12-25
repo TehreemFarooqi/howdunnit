@@ -192,10 +192,10 @@ describe('the opening when the provider fails', () => {
     expect(waited).toBeGreaterThanOrEqual(10 * 60_000);
   });
 
-  it('ends at once on a bad request', async () => {
+  it('ends on a bad request without waiting', async () => {
     const { out, clock } = await opening(Infinity, () => refused(400));
     expect(out.reason).toBe('error');
-    expect(out.message).toBe('The AI provider returned an error. Try again.');
+    expect(out.message).toBe(ERROR_TEXT['request refused']);
     expect(clock.slept).toEqual([]);
   });
 

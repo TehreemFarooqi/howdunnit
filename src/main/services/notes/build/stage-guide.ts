@@ -43,6 +43,7 @@ import { PAGE_HEADER, hasLivePage } from './page-key';
 import { runPool, type PoolJob } from './pool';
 import { allFacts, breathe } from './stage-files';
 import {
+  afterRefusal,
   asksOfOpening,
   canHalve,
   halve,
@@ -50,7 +51,6 @@ import {
   mostlyStale,
   noLongerDue,
   OUTPUT_TOKENS,
-  refusedAsTooLarge,
   REPLY_CHARS,
   roomOf,
   runRefresh,
@@ -477,8 +477,8 @@ function holds(text: string, opening: Opening): boolean {
 }
 
 /**
- * The opening, under the room rules: a request refused as too large, or twice for its rate, is asked again with half the room.
- * A reply that was cut short is asked for once more.
+ * The opening, under the room rules: a request refused as too large, twice with no cause, or twice for its rate, is asked
+ * again with half the room. A reply that was cut short is asked for once more.
  */
 async function writeOpening(
   ctx: BuildContext,
@@ -490,6 +490,7 @@ async function writeOpening(
   let read = await systemWithin(ctx, room.chars, facts);
   let refusals = 0;
   let cuts = 0;
+  let again = false;
   const out = await retryTemporary(ctx, async (): Promise<'written' | 'failed' | StopReason> => {
     for (;;) {
       let r: Awaited<ReturnType<typeof runStage>>;
@@ -498,12 +499,17 @@ async function writeOpening(
       } catch (err) {
         const end = endOfRun(ctx, err);
         if (end) return end;
-        const tooLarge = refusedAsTooLarge(ctx, err);
+        const next = afterRefusal(ctx, err, room, again);
+        if (next === 'again') {
+          again = true;
+          continue;
+        }
         const rated = classifyAgentError(err, llm.provider).category === 'rate limit' && ++refusals >= 2;
-        if ((tooLarge || rated) && canHalve(room)) {
-          halve(room, tooLarge);
+        if (next === 'less' || (rated && canHalve(room))) {
+          halve(room, next === 'less');
           read = await systemWithin(ctx, room.chars, facts);
           refusals = 0;
+          again = false;
           continue;
         }
         return failRun(ctx, err, '[guide] opening');
@@ -553,20 +559,25 @@ function job(
     async run(): Promise<PageOutcome> {
       let r: Awaited<ReturnType<typeof runStage>>;
       const page = paged?.();
-      try {
-        r = await call(g, message, 'guide', page);
-      } catch (err) {
-        page?.failed(err);
-        const end = endOfRun(ctx, err);
-        if (end) return { result: end };
-        if (refusedAsTooLarge(ctx, err) && canHalve(room)) {
-          tooLarge();
-          return { result: 'failed' };
+      for (let again = false; ; again = true) {
+        try {
+          r = await call(g, message, 'guide', page);
+          break;
+        } catch (err) {
+          page?.failed(err);
+          const end = endOfRun(ctx, err);
+          if (end) return { result: end };
+          const next = afterRefusal(ctx, err, room, again);
+          if (next === 'again') continue;
+          if (next === 'less') {
+            tooLarge();
+            return { result: 'failed' };
+          }
+          let category: string | undefined;
+          let retryAfter: number | undefined;
+          failRun(ctx, err, '[guide] call', (c, after) => ([category, retryAfter] = [c, after]));
+          return { result: 'error', category, retryAfterMs: retryAfter };
         }
-        let category: string | undefined;
-        let retryAfter: number | undefined;
-        failRun(ctx, err, '[guide] call', (c, after) => ([category, retryAfter] = [c, after]));
-        return { result: 'error', category, retryAfterMs: retryAfter };
       }
       if (r.stop) return { result: r.stop };
       keepRoom(ctx, room);

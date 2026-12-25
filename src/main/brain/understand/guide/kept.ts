@@ -7,6 +7,8 @@ import type { Store } from '../../index/store';
 export const GUIDE_HELD_KEY = 'guide-held';
 /** The parts and chapters the latest opening asks for that are not stored since. */
 export const GUIDE_DUE_KEY = 'guide-due';
+/** A room for code that requests were refused at, halved: kept so that a later run asks within it at once. */
+export const GUIDE_ROOM_KEY = 'guide-room';
 /** The account's page key of each part that is due: a preparation that goes on writes the same page, not another one. */
 export const GUIDE_KEYS_KEY = 'guide-keys';
 /**
