@@ -360,6 +360,68 @@ describe('ClaudeCodeSource.parse', () => {
     expect(actions[2].text).toContain('.env');
   });
 
+  /** One tool call with its result, and the text stored of it. */
+  const action = async (name: string, input: Record<string, unknown>, result: string): Promise<string> => {
+    const { docs } = await parse(
+      file([
+        rec({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'x1', name, input }] } }),
+        rec({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'x1', content: result }] } }),
+      ]),
+    );
+    return docs
+      .filter((d) => d.kind === 'action')
+      .map((d) => d.text)
+      .join('\n');
+  };
+
+  it.each([
+    ['a command that names it in quotes, with blanks', 'Bash', { command: 'cat "my passwords.txt"' }],
+    ['a command whose quoted name is one only when whole', 'Bash', { command: 'cat "secrets backup.csv"' }],
+    ['a command that names it', 'Bash', { command: 'type notes\\db-credentials.yaml' }],
+    ['a command that reads an environment file', 'Bash', { command: 'cat deploy/prod.env' }],
+    ['a read of it', 'Read', { file_path: 'C:\\work\\example\\password' }],
+    ['a search that shows its lines', 'Grep', { pattern: 'db' }],
+    ['a search of a file with blanks in its name', 'Grep', { pattern: 'x' }],
+    ['a file of another revision', 'Bash', { command: 'git show HEAD:prod.tfvars' }],
+    ['an environment file of another revision', 'Bash', { command: 'git show HEAD~1:.env' }],
+    ['a key of another revision', 'Bash', { command: 'git show main:config/server.pem' }],
+    ['a list of passwords of another revision', 'Bash', { command: 'git show HEAD:passwords.txt' }],
+    ['a file copied from another machine', 'Bash', { command: 'scp host:/etc/app/prod.env .' }],
+    ['a hidden file with no other ending', 'Bash', { command: 'cat .secrets' }],
+    ['a hidden file whose name begins with the word', 'Bash', { command: 'cat .passwd-s3fs' }],
+    ['another hidden file with no other ending', 'PowerShell', { command: 'Get-Content .credentials' }],
+    ['a file named like the environment of a program', 'Bash', { command: 'cat .aws/process.env' }],
+  ])('keeps the content of a file of passwords out of %s', async (what, name, input) => {
+    const line = what.includes('blanks in its name') ? 'my logins.csv:4:maple' : 'docs/logins.md:4:maple';
+    const text = await action(name, input, what.startsWith('a search') ? line : 'maple');
+    expect(text).not.toContain('maple');
+  });
+
+  it.each([
+    ['names a secret of a cluster', 'Bash', { command: 'kubectl get secrets -n maple' }, 'maple-tls Opaque'],
+    ['reads a setting of a program', 'Bash', { command: 'node -p process.env.api_url' }, 'maple'],
+    ['prints code that reads one', 'Bash', { command: 'npm test' }, 'const a = process.env.API_TOKEN; // maple'],
+    ['searches for a word', 'Bash', { command: 'grep -rn passwords src' }, 'src/a.ts:4:maple'],
+    ['commits with a message about them', 'Bash', { command: 'git commit -m "rotate the credentials"' }, 'maple'],
+    ['prints a sentence that ends in the word', 'Bash', { command: 'npm test' }, 'maple resets passwords'],
+    ['prints a label', 'Bash', { command: 'npm test' }, 'Error: missing credentials: maple'],
+    ['reads a folder of that name', 'Grep', { pattern: 'x', path: 'src/logins' }, 'src/logins/a.ts:4:maple'],
+    ['reads the environment in a program', 'Bash', { command: 'grep -rn process.env src' }, 'src/a.ts:4:maple'],
+    ['prints a line of code that ends so', 'Bash', { command: 'npm test' }, 'maple = import.meta.env'],
+    ['prints a commit subject', 'Bash', { command: 'git log --format=%s' }, 'docs: maple in logins.md'],
+  ])('keeps the output of a call that %s', async (_what, name, input, result) => {
+    expect(await action(name, input, result)).toContain('maple');
+  });
+
+  it.each([
+    'HEAD:prod.tfvars:1:maple',
+    'origin/main:deploy/.env:3:maple',
+    '  .secrets\nmaple',
+    'File: config/db-credentials.yaml\nmaple',
+  ])('leaves out output that shows %s', async (line) => {
+    expect(await action('Bash', { command: 'npm test' }, line)).not.toContain('maple');
+  });
+
   it('keeps secret-file content out of shell commands, search results and folder listings', async () => {
     const hook = ['https://hooks.example.test/', 'T0/B0/abcdefXYZ'].join('');
     const { docs } = await parse(
@@ -680,5 +742,96 @@ describe('POSIX tool paths', () => {
     expect(texts.join('\n')).not.toContain('OTHER-LOCALHOST');
     expect(texts.join('\n')).not.toContain('OTHER-HOST');
     expect(texts[2]).toContain('INSIDE-LOCALHOST');
+  });
+});
+
+describe('ClaudeCodeSource: what a session shows of a file of settings', () => {
+  // Words with no digit and no quotes: only the rules for a file of settings take them.
+  const word = ['hunter', 'hunter'].join('');
+
+  /** The stored text of one tool call and its result. */
+  const stored = async (name: string, input: Record<string, unknown>, result: string): Promise<string> => {
+    const { docs } = await new ClaudeCodeSource(tempDir('cc-settings-')).parse(
+      file([
+        rec({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 's1', name, input }] } }),
+        rec({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 's1', content: result }] } }),
+      ]),
+      [P],
+    );
+    return docs.find((d) => d.kind === 'action')!.text;
+  };
+
+  it('redacts a file that was read, behind either form of line number', async () => {
+    for (const [first, second] of [
+      ['     1\t', '     2\t'],
+      ['1→', '2→'],
+    ]) {
+      const text = await stored(
+        'Read',
+        { file_path: `${P}\\config\\app.yml` },
+        `${first}password: ${word}\n${second}SESSION_SECRET=${word}`,
+      );
+      expect(text).toContain(`${first}password: [REDACTED:assignment]`);
+      expect(text).toContain(`${second}SESSION_SECRET=[REDACTED:assignment]`);
+      expect(text).not.toContain(word);
+    }
+  });
+
+  it('redacts what was written or edited into it', async () => {
+    const path = `${P}\\config\\app.yml`;
+    const written = await stored('Write', { file_path: path, content: `password: ${word}` }, 'File written');
+    const edited = await stored(
+      'Edit',
+      { file_path: path, old_string: `password: ${word}`, new_string: `password: ${word}` },
+      `     1\tpassword: ${word}`,
+    );
+    for (const text of [written, edited]) {
+      expect(text).toContain('password: [REDACTED:assignment]');
+      expect(text).not.toContain(word);
+    }
+  });
+
+  it('redacts the output of a command that names such a file', async () => {
+    for (const command of [
+      'cat config/app.yml',
+      'type "my config/app.yml"',
+      'sed -n 1,20p config/app.yml',
+      'Get-Content app.yml, notes.txt',
+      'echo `cat app.yml`',
+    ]) {
+      const text = await stored('Bash', { command }, `db_pwd: ${word}`);
+      expect(text).toContain('→ db_pwd: [REDACTED:assignment]');
+    }
+    expect(await stored('Bash', { command: 'cat src/auth.ts' }, `db_pwd: ${word}`)).toContain(`→ db_pwd: ${word}`);
+  });
+
+  it('redacts what a search prints of one such file, behind its line number', async () => {
+    const shown = `3:SESSION_SECRET=${word}\n4-db_pwd: ${word}`;
+    const text = await stored('Grep', { path: `${P}\\config\\app.properties`, pattern: 'x' }, shown);
+    expect(text).toContain('→ 3:SESSION_SECRET=[REDACTED:assignment]\n4-db_pwd: [REDACTED:assignment]');
+  });
+
+  it('redacts the lines a search over several files prints of such a file, and no others', async () => {
+    const code = [`src/auth.ts:7:db_pwd: ${word}`, `src/auth.ts-8-// app.yml: db_pwd: ${word}`];
+    const settings = ['config/app.yml:12:', 'config/app.yml-13-', 'config/app.yml:', `${P}\\config\\app.yml:14:`];
+    const shown = [...settings.map((head) => `${head}db_pwd: ${word}`), ...code].join('\n');
+    const text = await stored('Grep', { pattern: 'password' }, shown);
+    const expected = [...settings.map((head) => `${head}db_pwd: [REDACTED:assignment]`), ...code].join('\n');
+    expect(text.split('→ ')[1]).toBe(expected);
+  });
+
+  it('puts a line’s own leading number or dash back as it was', async () => {
+    const shown = '8080: web\n- 8081:web\n2026-12-01: start\n12:\n-1-\nconfig/app.yml:\n\t9\t\n';
+    for (const file_path of [`${P}\\config\\app.yml`, `${P}\\notes.txt`])
+      expect((await stored('Read', { file_path }, shown)).split('→ ')[1]).toBe(shown);
+  });
+
+  it('leaves a code file as it was', async () => {
+    const path = `${P}\\src\\auth.ts`;
+    const shown = `     1\tconst login = { password: ${word} };`;
+    expect(await stored('Read', { file_path: path }, shown)).toBe(`Read\nfile: ${path}\n→ ${shown}`);
+    expect(await stored('Write', { file_path: path, content: `password: ${word}` }, 'File written')).toBe(
+      `Write\nfile: ${path}\npassword: ${word}\n→ File written`,
+    );
   });
 });

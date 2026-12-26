@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import { MeetingService, type MeetingDeps } from '../../src/main/services/meeting/meeting';
+import { RECONNECT_LIMIT_MS } from '../../src/main/services/meeting/meeting-audio';
 import type { SttHandlers, SttProvider, SttSession } from '../../src/main/services/stt/provider';
 import { type MeetingAgreement } from '../../src/main/services/meeting/meeting-agreement';
 import type { MeetingStatus, MeetingTranscript } from '../../src/shared/types';
@@ -19,6 +20,17 @@ export const note = (over: Partial<MeetingAgreement> = {}): MeetingAgreement => 
   destination: '',
   ...over,
 });
+
+/** The speech service goes away and stays away: the stream reports its close, and the whole time for opening it again passes. */
+export function goneForGood(stream: unknown, reason: 'closed' | 'error' = 'error'): void {
+  vi.useFakeTimers();
+  try {
+    (stream as SttHandlers).onClose(reason);
+    vi.advanceTimersByTime(RECONNECT_LIMIT_MS);
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 export function setup(over: Partial<MeetingDeps> = {}, openImpl?: (h: SttHandlers) => Promise<SttSession>) {
   const states: MeetingStatus[] = [];

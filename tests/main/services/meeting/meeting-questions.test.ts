@@ -38,6 +38,32 @@ describe('the question call of automatic answers', () => {
     expect(final.requests[0]).toMatchObject({ projectId: 'p1', mode: 'ask', mustAnswer: false, answered: [] });
   });
 
+  it('shows no card for a turn the rules call an ask when the call skips it, at the end of the turn or before', async () => {
+    for (const kind of ['end', 'eager'] as const) {
+      const tail = new TranscriptTail();
+      tail.apply({ kind, turnIndex: 0, text: 'What did you cook for dinner last night' }, 'others', 0);
+      const requests: QuestionCallRequest[] = [];
+      let cards = 0;
+      let answers = 0;
+      const det = new QuestionDetector(
+        { project: 'p1', tail, listening: () => true, autoHolds: () => true },
+        {
+          questionCall: async (r) => (requests.push(r), { ok: true, result: { kind: 'skip' } }),
+          autoAnswer: () => true,
+          now: () => 0,
+          windowChars: () => 4000,
+          onAutoQuestion: () => void cards++,
+          startEarlyAnswer: () => (answers++, null),
+        },
+      );
+      if (kind === 'eager') det.eager(0);
+      else det.finalTurn(0);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(requests[0]).toMatchObject({ mode: 'ask' });
+      expect([cards, answers]).toEqual([0, 0]);
+    }
+  });
+
   it('starts nothing when automatic answers may not run now', () => {
     const tail = new TranscriptTail();
     tail.apply({ kind: 'end', turnIndex: 0, text: 'How does the worker retry a failed job' }, 'others', 0);

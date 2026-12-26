@@ -339,7 +339,7 @@ describe('answer:question (the heard question reaches the bar before the answer)
         ask: vi.fn() as never,
         cancelRunning: vi.fn(),
       }),
-    ).rejects.toThrow(MSG_NOTHING_HEARD);
+    ).resolves.toEqual({ kind: 'error', message: MSG_NOTHING_HEARD, reason: 'nothing-heard' });
     expect(events).toEqual([]);
     // A typed ask goes through streamAsk (ask:start), which never sends it.
     const { streamAsk } = await import('../../../src/main/services/ask/ask-stream');

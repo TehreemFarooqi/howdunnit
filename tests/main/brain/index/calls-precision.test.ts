@@ -1,10 +1,11 @@
 import { tempDir } from '../../../helpers/temp';
+import { callEdges, type CallEdgeRow } from '../../../helpers/call-edges';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { resolveCalls } from '../../../../src/main/brain/index/calls';
 import { extractFacts } from '../../../../src/main/brain/index/facts';
-import { Store, type CallEdgeRow } from '../../../../src/main/brain/index/store';
+import { Store } from '../../../../src/main/brain/index/store';
 import { regexUses } from '../../../../src/main/brain/index/uses-regex';
 import { regexSymbols } from '../../../../src/main/brain/index/symbols-regex';
 import { REGEX_BACKTRACK_CEILING_MS } from '../../../helpers/regex-ceiling';
@@ -42,11 +43,7 @@ async function build(
   }
   resolveCalls(store);
   const edges = (from: string, to?: string): CallEdgeRow[] => {
-    const out: CallEdgeRow[] = [];
-    for (const r of store.fileTable.fileIndexRows())
-      for (const s of store.symbols.symbolRefsOfFile(r.id))
-        for (const e of store.calls.callsFrom(s.id)) if (e.srcName === from && (!to || e.dstName === to)) out.push(e);
-    return out;
+    return callEdges(store).filter((e) => e.srcName === from && (!to || e.dstName === to));
   };
   return { store, edges };
 }

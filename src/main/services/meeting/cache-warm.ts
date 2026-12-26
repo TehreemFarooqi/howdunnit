@@ -4,8 +4,8 @@ import type { LlmEvent, LlmRequest } from '../../../shared/types';
 import type { ProviderCapabilities } from '../llm/provider';
 
 // The request that loads the answering provider's prompt cache when a meeting starts, so that the first question of the meeting does not pay
-// for a cold cache. It sends the project notes that the project's agreement already covers (the answer rules and all the notes, or only
-// their system page) and nothing that was heard: no speech exists yet, and none is ever put in it. It shows nothing and changes nothing: any failure
+// for a cold cache. It sends what of the project notes every question sends first and the project's agreement already covers (the
+// answer rules and the overview) and nothing that was heard: no speech exists yet, and none is ever put in it. It shows nothing and changes nothing: any failure
 // ends it silently. It is made once per meeting, by the service, after the agreement.
 
 export interface WarmDeps {

@@ -1,5 +1,5 @@
-import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import type { GitRunner } from '../../src/main/brain/index/git';
 
 /** What a fake repository answers. Anything not given answers with nothing, as an empty repository would. */
@@ -46,6 +46,18 @@ export function filesUnder(dir: string, sub = ''): string[] {
 /** A fake repository over a folder on disk: it lists every file there is, as of each listing, with no ignore rules and no attributes. */
 export const fakeGitOver = (dir: string): FakeGit => fakeGit({ files: () => filesUnder(dir) });
 
+/** What `git worktree add` leaves on disk for each listed folder that is there: without it, none counts as a worktree. */
+function linkWorktrees(root: string, listing: string): void {
+  for (const line of listing.split(/\r?\n/)) {
+    const top = line.slice('worktree '.length).trim();
+    if (!line.startsWith('worktree ') || resolve(top) === resolve(root)) continue;
+    if (!existsSync(top) || existsSync(join(top, '.git'))) continue;
+    const admin = join(root, '.git', 'worktrees', basename(top));
+    mkdirSync(admin, { recursive: true });
+    writeFileSync(join(top, '.git'), `gitdir: ${admin}\n`);
+  }
+}
+
 /**
  * A git runner for tests that are not about git: it records each call and answers from `repo`, or, with no repo, fails the
  * way git does in a folder that is not a repository. It runs nothing, so no git needs to be installed.
@@ -58,13 +70,17 @@ export function fakeGit(repo?: FakeRepo): FakeGit {
     if (!repo) throw notARepo();
     switch (rest[0]) {
       case 'rev-parse':
+        if (rest.includes('--git-common-dir')) return { stdout: '.git\n' };
         return { stdout: `${repo.prefix ?? ''}\n` };
       case 'ls-files':
         return { stdout: (typeof repo.files === 'function' ? repo.files() : repo.files).map((f) => `${f}\0`).join('') };
       case 'log':
         return { stdout: (rest.includes('--name-only') ? repo.fileLog : repo.commitLog) ?? '' };
-      case 'worktree':
-        return { stdout: (typeof repo.worktrees === 'function' ? repo.worktrees() : repo.worktrees) ?? '' };
+      case 'worktree': {
+        const listing = (typeof repo.worktrees === 'function' ? repo.worktrees() : repo.worktrees) ?? '';
+        linkWorktrees(args[args.indexOf('-C') + 1], listing);
+        return { stdout: listing };
+      }
       default:
         // for-each-ref, check-attr: nothing to report.
         return { stdout: '' };

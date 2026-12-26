@@ -26,10 +26,11 @@ vi.mock('electron', () => ({
   BrowserWindow: class {},
 }));
 
-import { askQuestion, type AskDeps, type AskSink } from '../../../../src/main/services/ask/ask';
+import { MSG_UNKNOWN_PROJECT, askQuestion, type AskDeps, type AskSink } from '../../../../src/main/services/ask/ask';
 import { topicSearchForProject } from '../../../../src/main/services/meeting/conversation-search';
 import { runAnswer } from '../../../../src/main/services/ask/answer-runner';
 import { PREPARE_FIRST } from '../../../../src/main/services/project/consent-text';
+import type { Found } from '../../../../src/main/brain/answer/given';
 import { setup } from '../../../helpers/meeting-service';
 
 let fx: Fixture;
@@ -110,6 +111,7 @@ function run(
   heard?: string[],
   question = Q,
   workingContext?: string[],
+  over: Partial<AskDeps> = {},
 ): Promise<{ refs: Reference[]; done: AnswerDone | null; error: string | null }> {
   const out = { refs: [] as Reference[], done: null as AnswerDone | null, error: null as string | null };
   const sink: AskSink = {
@@ -133,6 +135,7 @@ function run(
         stallMs: 15_000,
         stallCheckMs: 3_000,
       }),
+    ...over,
   };
   return askQuestion(
     { projectId: 'p1', question, sink, ...(heard ? { heard } : {}), ...(workingContext ? { workingContext } : {}) },
@@ -141,6 +144,40 @@ function run(
 }
 
 const noteDocs = (r: LlmRequest) => (r.documents ?? []).filter((d) => d.kind === 'note');
+const titles = (r: LlmRequest) => (r.documents ?? []).map((d) => d.title);
+const OVERVIEW = expect.stringMatching(/^Overview of /);
+const EXPLAINED = 'Explanations that fit the question';
+const HISTORY = "From the project's history";
+
+/** What a lookup of the project would give: one explanation and one piece of code. */
+const found = (): Found => ({
+  hits: [
+    {
+      rel: 'src/queue.ts',
+      l0: 1,
+      l1: 3,
+      kind: 'code',
+      names: [],
+      scope: '',
+      text: 'claimNextJob()',
+      score: 1,
+      why: 'direct',
+    },
+  ],
+  passages: [
+    {
+      noteId: 'claiming',
+      chapter: 'Claiming jobs',
+      head: 'Claiming jobs',
+      text: 'Workers claim.',
+      order: 0,
+      files: [],
+    },
+  ],
+  places: [],
+  counts: '',
+  behind: () => [],
+});
 
 describe('notes in typed answers: the provider rule', () => {
   it('sends the notes when consent is on and the answering provider is the consented one', async () => {
@@ -148,7 +185,7 @@ describe('notes in typed answers: the provider rule', () => {
     const seen: LlmRequest[] = [];
     await run(stub('anthropic', { seen }));
     expect(seen).toHaveLength(1);
-    expect(noteDocs(seen[0]).map((d) => d.title)).toEqual(['Project note: Overview', 'Project note: Claiming jobs']);
+    expect(noteDocs(seen[0]).map((d) => d.title)).toEqual([OVERVIEW]);
     expect(seen[0].documents![0].kind).toBe('note');
   });
 
@@ -163,7 +200,7 @@ describe('notes in typed answers: the provider rule', () => {
     seed({ consent: { on: true } });
     const seen: LlmRequest[] = [];
     await run(stub('openai', { seen }));
-    expect(noteDocs(seen[0]).length).toBe(2);
+    expect(noteDocs(seen[0]).length).toBe(1);
   });
 
   it('refuses a question, with no model call, when consent is off or missing', async () => {
@@ -189,9 +226,11 @@ describe('notes in typed answers: requests and references', () => {
     }
   });
 
-  it('a native citation of a note block becomes a note reference', async () => {
+  const looked = { lookup: async () => found() };
+
+  it('a native citation of an explanation becomes a note reference', async () => {
     seed({ consent: { on: true } });
-    const out = await run(stub('anthropic', { cite: ['S2'] }));
+    const out = await run(stub('anthropic', { cite: ['S2'] }), undefined, Q, undefined, looked);
     expect(out.done?.references).toEqual([
       { kind: 'note', blockId: 'S2', noteId: 'claiming', title: 'Claiming jobs', updatedAt: Date.UTC(2026, 10, 2) },
     ]);
@@ -200,7 +239,8 @@ describe('notes in typed answers: requests and references', () => {
 
   it('a labelled [S#] on a note block becomes a note reference for providers without native citations', async () => {
     seed({ consent: { on: true } });
-    const out = await run(stub('anthropic', { native: false, text: 'Workers claim jobs [S2].' }));
+    const provider = stub('anthropic', { native: false, text: 'Workers claim jobs [S2].' });
+    const out = await run(provider, undefined, Q, undefined, looked);
     expect(out.done?.references.map((r) => r.kind)).toEqual(['note']);
   });
 
@@ -208,7 +248,7 @@ describe('notes in typed answers: requests and references', () => {
     seed({ consent: { on: true } });
     const seen: LlmRequest[] = [];
     await run(stub('anthropic', { seen }), [Q]);
-    expect(noteDocs(seen[0]).length).toBe(2);
+    expect(noteDocs(seen[0]).length).toBe(1);
     expect(seen[0].messages[0].content).toContain('MEETING TRANSCRIPT');
     expect(seen[0].system[0].text).toContain(RULES_MEETING);
   });
@@ -221,7 +261,8 @@ describe('history lane and total request builder', () => {
     await run(stub('anthropic', { seen }), undefined, 'Why do we claim jobs from the queue?');
     const docs = seen[0].documents!;
     expect(docs.some((d) => d.kind === 'note')).toBe(true);
-    expect(docs.some((d) => d.kind === 'history' && d.title.includes(fx.historyTitle))).toBe(true);
+    const past = docs.find((d) => d.title === HISTORY)!;
+    expect(past.blocks.some((b) => b.text.includes(fx.historyTitle))).toBe(true);
   });
 
   it('a question that is not a why question gets history only as a supplement, after every other document', async () => {
@@ -233,7 +274,7 @@ describe('history lane and total request builder', () => {
     if (firstHistory >= 0) expect(kinds.slice(firstHistory).every((k) => k === 'history')).toBe(true);
   });
 
-  it('a question only a note covers is answered with that note by whichever provider answers', async () => {
+  it('a question only a note covers is put to whichever provider answers', async () => {
     seed({ consent: { on: true } });
     const s = new Store(dbPath);
     new NoteTree(s).attachChild('system', {
@@ -248,9 +289,24 @@ describe('history lane and total request builder', () => {
     });
     s.close();
     const seen: LlmRequest[] = [];
-    const out = await run(stub('openai', { seen }), undefined, 'frobnicate widgets');
+    const lookup = async (): Promise<Found> => ({
+      ...found(),
+      hits: [],
+      passages: [
+        {
+          noteId: 'frob',
+          chapter: 'Frobnication',
+          head: 'Frobnication',
+          text: 'Frobnicate the widgets.',
+          order: 0,
+          files: [],
+        },
+      ],
+    });
+    const out = await run(stub('openai', { seen }), undefined, 'frobnicate widgets', undefined, { lookup });
     expect(seen).toHaveLength(1);
-    expect(noteDocs(seen[0]).map((d) => d.title)).toContain('Project note: Frobnication');
+    expect(noteDocs(seen[0]).map((d) => d.title)).toEqual([OVERVIEW, EXPLAINED]);
+    expect(JSON.stringify(noteDocs(seen[0]))).toContain('Frobnicate the widgets.');
     expect(out.done?.notFound).toBeNull();
   });
 
@@ -293,37 +349,14 @@ describe('working context in meeting answers', () => {
     s.close();
   }
 
-  it('does not move the working-context notes: id order, overview first', async () => {
+  it('sends the same overview first whatever the working context (stable for prompt caching)', async () => {
     seedTwo({ on: true });
     const seen: LlmRequest[] = [];
-    await run(stub('anthropic', { seen }), ['we talk about claiming'], Q, ['billing']);
-    expect(noteDocs(seen[0]).map((d) => d.title)).toEqual([
-      'Project note: Overview',
-      'Project note: Billing invoices',
-      'Project note: Claiming jobs',
-    ]);
-  });
-
-  it('keeps the same notes in the same order whatever the working context (stable for prompt caching)', async () => {
-    seedTwo({ on: true });
-    const seen: LlmRequest[] = [];
-    await run(stub('anthropic', { seen }), ['we talk about claiming'], Q, ['claiming']);
-    expect(noteDocs(seen[0]).map((d) => d.title)).toEqual([
-      'Project note: Overview',
-      'Project note: Billing invoices',
-      'Project note: Claiming jobs',
-    ]);
-  });
-
-  it('without a working context the notes are the same: all of them (typed answers)', async () => {
-    seedTwo({ on: true });
-    const seen: LlmRequest[] = [];
-    await run(stub('anthropic', { seen }));
-    expect(noteDocs(seen[0]).map((d) => d.title)).toEqual([
-      'Project note: Overview',
-      'Project note: Billing invoices',
-      'Project note: Claiming jobs',
-    ]);
+    for (const context of [undefined, ['billing'], ['claiming']])
+      await run(stub('anthropic', { seen }), ['we talk about claiming'], Q, context);
+    expect(seen).toHaveLength(3);
+    for (const r of seen) expect(r.documents![0]).toEqual(seen[0].documents![0]);
+    expect(seen[0].documents![0].cacheable).toBe(true);
   });
 
   it('no consent means no working context reaches any provider: the question is refused', async () => {
@@ -469,5 +502,72 @@ describe('the meeting working context at answer time', () => {
     svc.stop();
     expect(found.length).toBeGreaterThan(0);
     expect(net).not.toHaveBeenCalled();
+  });
+});
+
+describe('what is looked up for a question', () => {
+  it('goes with the question, with the heard turns as what was said before', async () => {
+    seed({ consent: { on: true } });
+    const seen: LlmRequest[] = [];
+    const lookup = vi.fn(async () => found());
+    await run(stub('anthropic', { seen }), ['Others: the queue', `Others: ${Q}`], Q, undefined, { lookup });
+    expect(lookup).toHaveBeenCalledWith(
+      dbPath,
+      expect.anything(),
+      { question: Q, turns: ['Others: the queue', `Others: ${Q}`] },
+      undefined,
+    );
+    expect(titles(seen[0]).slice(0, 3)).toEqual([OVERVIEW, EXPLAINED, 'Code and settings']);
+  });
+
+  it('answers from the overview and the history when nothing could be looked up', async () => {
+    seed({ consent: { on: true } });
+    for (const lookup of [async () => null, async () => Promise.reject(new Error('x'))]) {
+      const seen: LlmRequest[] = [];
+      await run(stub('anthropic', { seen }), undefined, 'why do we claim jobs from the queue', undefined, { lookup });
+      expect(titles(seen[0])).toEqual([OVERVIEW, HISTORY]);
+    }
+  });
+
+  it('is not asked for without the agreement', async () => {
+    seed({ consent: { on: false } });
+    const lookup = vi.fn(async () => found());
+    await run(stub('anthropic'), undefined, Q, undefined, { lookup });
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the agreement, the project or its index goes while the question waits', async () => {
+    const gone: Array<[(deps: { removed: boolean }) => void, string]> = [
+      [() => seed({ consent: { on: false } }), PREPARE_FIRST],
+      [(d) => (d.removed = true), MSG_UNKNOWN_PROJECT],
+    ];
+    for (const [take, said] of gone) {
+      seed({ consent: { on: true } });
+      const state = { removed: false };
+      const seen: LlmRequest[] = [];
+      const out = await run(stub('anthropic', { seen }), undefined, Q, undefined, {
+        project: () => (state.removed ? undefined : { path: fx.project }),
+        lookup: async () => {
+          take(state);
+          return found();
+        },
+      });
+      expect(out.error).toBe(said);
+      expect(seen).toEqual([]);
+    }
+  });
+
+  it('starts nothing when the question was cancelled while it waited', async () => {
+    seed({ consent: { on: true } });
+    let cancels = 0;
+    const seen: LlmRequest[] = [];
+    const out = await run(stub('anthropic', { seen }), undefined, Q, undefined, {
+      cancelCount: () => cancels,
+      lookup: async () => {
+        cancels++;
+        return found();
+      },
+    });
+    expect([out.done, out.error, seen.length]).toEqual([null, null, 0]);
   });
 });

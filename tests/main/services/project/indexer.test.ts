@@ -73,6 +73,13 @@ describe('startIndex', () => {
     expect(indexer.isIndexing('abc123')).toBe(false);
   });
 
+  it('marks a message the person can act on, so that it reaches them', async () => {
+    const w = new FakeWorker();
+    const { result } = await start(w);
+    w.emit('message', { type: 'error', message: 'what to do', actionable: true });
+    await expect(result).rejects.toMatchObject({ name: 'IndexProblemError', message: 'what to do' });
+  });
+
   it('can be cancelled', async () => {
     const w = new FakeWorker();
     const { indexer, result } = await start(w);

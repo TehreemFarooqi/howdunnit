@@ -31,6 +31,10 @@ export interface SttProvider {
   /** The vendor as a sentence names it ("Add a Deepgram key first."); displayName is the row in the provider list. */
   readonly name: string;
   readonly needsApiKey: boolean;
+  /** Each open uses one of the account's passes of an hour. */
+  readonly usesPasses?: boolean;
+  /** Whether the service refuses the stored key. A socket that did not open does not say why; this asks. */
+  keyRefused?(): Promise<boolean>;
   verify(): Promise<VerifyResult>;
   /** Resolves when the session is ready for audio; rejects (with a message that names no key) when it cannot be opened. `stream` says which source it is for. */
   open(handlers: SttHandlers, stream?: SourceName): Promise<SttSession>;

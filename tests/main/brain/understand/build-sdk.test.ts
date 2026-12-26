@@ -1,105 +1,103 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NoteTree } from '../../../../src/main/brain/understand/tree';
-import { buildNotes, MAX_STEP_OUTPUT_TOKENS } from '../../../../src/main/services/notes/build/orchestrator';
+import { buildNotes } from '../../../../src/main/services/notes/build/orchestrator';
 import { estimateCost } from '../../../../src/main/services/llm/prices';
-import {
-  MODEL,
-  buildDeps,
-  newStore,
-  systemFormOf,
-  systemText,
-  formOf,
-  pageText,
-  seedMap,
-} from '../../../helpers/staged-agent';
+import { MODEL, buildDeps } from '../../../helpers/staged-agent';
+import { PARTS, chaptersText, codeStore, openingText, partText, sentencesFor } from '../../../helpers/guide-agent';
 
 // The staged build with the real agent loop and the real Anthropic provider, against a stubbed fetch: no network. The
-// stub answers each request by the tools it offers: a tool round first (one list_tree look or the submit), then the end.
+// stub answers each request from what it asks for, as a stream where the request asks for one.
 afterEach(() => vi.unstubAllGlobals());
 
-function reply(content: unknown[], usage: { input_tokens: number; output_tokens: number }, stop: string): Response {
-  const body = {
+function reply(text: string, model: string, usage: [number, number], stream: boolean): Response {
+  const message = {
     id: 'msg_1',
     type: 'message',
     role: 'assistant',
-    model: MODEL,
-    content,
-    stop_reason: stop,
+    model,
+    content: [] as unknown[],
+    stop_reason: null as string | null,
     stop_sequence: null,
-    usage,
+    usage: { input_tokens: usage[0], output_tokens: 1 },
   };
-  return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  if (!stream) {
+    const body = {
+      ...message,
+      content: [{ type: 'text', text }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: usage[0], output_tokens: usage[1] },
+    };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+  const events = [
+    { type: 'message_start', message },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+    { type: 'content_block_stop', index: 0 },
+    {
+      type: 'message_delta',
+      delta: { stop_reason: 'end_turn', stop_sequence: null },
+      usage: { output_tokens: usage[1] },
+    },
+    { type: 'message_stop' },
+  ];
+  return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(''), {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  });
+}
+
+/** The text of the last message of a request. */
+function asked(messages: Array<{ content: unknown }>): string {
+  const last = messages.at(-1)!.content;
+  return typeof last === 'string' ? last : (last as Array<{ text?: string }>).map((c) => c.text ?? '').join('');
+}
+
+function answerTo(message: string): string {
+  if (/^=== file \d+: /m.test(message)) return sentencesFor(message);
+  if (message.startsWith('Write the opening')) return openingText(PARTS);
+  const named = /Now write these parts of the guide: (.+)\. The other parts/.exec(message)?.[1];
+  if (named) return [...named.matchAll(/"([^"]+)"/g)].map((m) => partText(m[1])).join('\n\n');
+  return chaptersText();
 }
 
 describe('buildNotes with the real agent loop and a stubbed fetch', () => {
   it('runs every stage through the provider seam: stores pages, sends max_tokens, no temperature, counts usage', async () => {
-    const usages: Array<[number, number]> = [];
+    const costs: number[] = [];
     const fetchSpy = vi.fn(async (_url: string, init: { body: string }) => {
-      const body = JSON.parse(init.body) as { tools: { name: string }[]; messages: { content: unknown }[] };
-      const names = body.tools.map((t) => t.name);
-      const last = body.messages.at(-1)!.content;
-      const answered = Array.isArray(last) && last.some((c: { type?: string }) => c.type === 'tool_result');
-      const text = JSON.stringify(body.messages[0].content);
-      const id = /Id: ([a-z]+)/.exec(text)?.[1] ?? 'x';
-      let content: unknown[];
-      let usage: [number, number];
-      let stop = 'tool_use';
-      if (answered) {
-        content = [{ type: 'text', text: 'Done.' }];
-        usage = [4300, 10];
-        stop = 'end_turn';
-      } else if (names.includes('submit_system')) {
-        content = [{ type: 'tool_use', id: 't1', name: 'submit_system', input: systemFormOf(systemText('sdk')) }];
-        usage = [3500, 300];
-      } else if (names.includes('done_tracing')) {
-        // The tracing run of a page takes no note, so the page is written by the single run that follows.
-        content = [{ type: 'tool_use', id: 't3', name: 'done_tracing', input: {} }];
-        usage = [4000, 100];
-      } else {
-        content = [{ type: 'tool_use', id: 't2', name: 'submit_page', input: formOf(pageText(id)) }];
-        usage = [4000, 200];
-      }
-      usages.push(usage);
-      return reply(content, { input_tokens: usage[0], output_tokens: usage[1] }, stop);
+      const body = JSON.parse(init.body) as { model: string; stream?: boolean; messages: { content: unknown }[] };
+      const usage: [number, number] = [4000, 200];
+      costs.push(estimateCost(body.model, ...usage)!);
+      return reply(answerTo(asked(body.messages)), body.model, usage, body.stream === true);
     });
     vi.stubGlobal('fetch', fetchSpy);
-    const store = newStore();
+    const store = codeStore();
     try {
-      seedMap(store);
       const r = await buildNotes(buildDeps(store));
       expect(r.reason).toBe('finished');
-      expect(r.written.sort()).toEqual(['app', 'billing', 'deploy', 'extra', 'queue', 'system']);
-      expect(new NoteTree(store).node('queue')!.links).toEqual([
-        { path: 'src/queue.ts', start: 1, end: 3, section: '## How it goes' },
-        { path: 'src/queue.ts', start: 2, end: 6, section: '## How it goes' },
-      ]);
-      const expected = usages.reduce((a, [x, y]) => a + estimateCost(MODEL, x, y)!, 0);
-      expect(r.spentUsd).toBeCloseTo(expected, 10);
-      expect(r.steps).toBe(22); // five pages (a tracing run and the single run, two steps each) and the overview, two steps
-      expect(r.stages.map((s) => s.name)).toEqual(['pages', 'system']);
-      expect(fetchSpy.mock.calls.length).toBe(22);
-      for (const call of fetchSpy.mock.calls) {
-        const body = JSON.parse(String(call[1].body)) as Record<string, unknown>;
-        expect(body.max_tokens).toBe(MAX_STEP_OUTPUT_TOKENS);
-        for (const k of ['temperature', 'top_p', 'top_k']) expect(body).not.toHaveProperty(k);
+      expect(r.written.sort()).toEqual(['app', 'billing', 'deploy', 'extra', 'queue', 'settings', 'system']);
+      expect(new NoteTree(store).node('queue')!.links.map((l) => l.path)).toContain('src/queue.ts');
+      expect(store.entries.someUnread()).toBe(false);
+      expect(r.spentUsd).toBeCloseTo(
+        costs.reduce((a, b) => a + b, 0),
+        10,
+      );
+      expect(r.steps).toBe(fetchSpy.mock.calls.length);
+      const bodies = fetchSpy.mock.calls.map((call) => {
         expect(String(call[0])).toMatch(/^https:\/\/api\.anthropic\.com\//);
-      }
-      const pageRequest = JSON.parse(String(fetchSpy.mock.calls[2][1].body)) as { tools: { name: string }[] };
-      expect(pageRequest.tools.map((t) => t.name).sort()).toEqual([
-        'callees',
-        'callers',
-        'find_symbol',
-        'list_tree',
-        'read_range',
-        'search',
-        'submit_page',
-      ]);
-      // Every request carries the cache marks: the system block and the last message, at most four breakpoints.
-      for (const call of fetchSpy.mock.calls.slice(0, 4)) {
-        const b = JSON.parse(String(call[1].body)) as {
+        return JSON.parse(String(call[1].body)) as Record<string, unknown> & {
           system: Record<string, unknown>[];
           messages: { content: unknown }[];
         };
+      });
+      for (const body of bodies) {
+        expect(body.max_tokens).toBeGreaterThan(0);
+        for (const k of ['temperature', 'top_p', 'top_k', 'tools']) expect(body).not.toHaveProperty(k);
+      }
+      // The calls of the guide share its cache marks: the system block and the last message, at most four breakpoints.
+      const guide = bodies.filter((b) => b.model === MODEL);
+      expect(guide).toHaveLength(4); // the opening, the parts in two calls and the closing chapters
+      for (const b of guide) {
         expect(b.system.at(-1)!.cache_control).toEqual({ type: 'ephemeral' });
         const last = b.messages.at(-1)!.content;
         expect((Array.isArray(last) ? last.at(-1) : last) as Record<string, unknown>).toHaveProperty('cache_control', {

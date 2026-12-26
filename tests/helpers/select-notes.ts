@@ -4,7 +4,6 @@ import { type SelectContext, type Selection } from '../../src/main/brain/retriev
 import { sectionKey } from '../../src/main/brain/retrieve/semantic';
 import type { Decision } from '../../src/main/brain/understand/decisions';
 import type { Topic, TopicEdge } from '../../src/main/brain/model/topic';
-import { pageRunKey } from '../../src/main/brain/understand/page-run';
 import { NoteTree } from '../../src/main/brain/understand/tree';
 import type { NewNote } from '../../src/main/brain/model/note';
 import { decisionRecord } from './decision-mining';
@@ -44,7 +43,7 @@ export const IDS = ['queue', 'billing', 'auth', 'search'] as const;
 export const TITLES = ['Job queue', 'Billing runs', 'Sign in', 'Search index'];
 export const ALIASES = [['the backlog'], ['invoicing'], ['login'], ['finder']];
 
-/** Four topic pages and a decision; `pad` makes each section that many lines long. Each page has a run record with a 35,000-character limit, so these long pages are sent as written. */
+/** Four topic pages and a decision; `pad` makes each section that many lines long. */
 export function projectNotes(pad: number): Store {
   const s = new Store(':memory:');
   open.push(s);
@@ -74,7 +73,6 @@ export function projectNotes(pad: number): Store {
   put({ id: 'auth', title: TITLES[2], text: `## Summary\nSign in uses a one time code.\n${filler('auth')}` });
   put({ id: 'search', title: TITLES[3], text: `## Summary\nThe search index lists files.\n${filler('search')}` });
   const edges: TopicEdge[] = [{ src: 'queue', dst: 'billing', kind: 'related' }];
-  for (const id of IDS) s.meta.set(pageRunKey(id), JSON.stringify({ pageLimit: 35_000 }));
   s.topics.replaceMap(
     IDS.map((id, i) => topic(id, TITLES[i], 4 - i, ALIASES[i])),
     [],
@@ -157,7 +155,7 @@ export function stepsNotes(): Store {
 
 /**
  * Notes over the budget with two very long sections that cannot both fit, and smaller sections ranked after them. Each page
- * has a run record with a 35,000-character limit, so the long pages are sent as written.
+ * is cut at the page limit of 20,000 characters.
  */
 export function overBudgetNotes(): Store {
   const s = new Store(':memory:');
@@ -183,12 +181,12 @@ export function overBudgetNotes(): Store {
   put(
     'bravo',
     'Payments',
-    `## Big\nPayments post to the ledger.\n${lines('big', 420)}\n\n## Tail\nRefunds post to the ledger too.\n${lines('tail', 20)}`,
+    `## Big\nPayments post to the ledger.\n${lines('big', 240)}\n\n## Tail\nRefunds post to the ledger too.\n${lines('tail', 20)}`,
   );
   put(
     'exports',
     'Exports',
-    `## Export one\nExports read the ledger.\n${lines('old', 40)}\n\n## Export two\nExports are zipped.\n${lines('zip', 40)}`,
+    `## Export one\nExports read the ledger.\n${lines('old', 135)}\n\n## Export two\nExports are zipped.\n${lines('zip', 135)}`,
   );
   put('quiet', 'Settings', `## Options\nSettings hold the currency.\n${lines('opt', 30)}`);
   s.topics.replaceMap(
@@ -201,7 +199,5 @@ export function overBudgetNotes(): Store {
     [],
     [{ src: 'alpha', dst: 'exports', kind: 'related' }],
   );
-  for (const id of ['alpha', 'bravo', 'exports', 'quiet'])
-    s.meta.set(pageRunKey(id), JSON.stringify({ pageLimit: 35_000 }));
   return s;
 }

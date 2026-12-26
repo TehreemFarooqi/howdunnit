@@ -178,6 +178,45 @@ test.describe('keyboard focus is visible in both themes', () => {
     });
   }
 
+  test('a button that goes grey or goes away leaves the keyboard somewhere useful', async () => {
+    test.setTimeout(120_000);
+    // The fake model holds each answer open after its first piece, so it can be cancelled.
+    const { app, main, cleanup } = await bootMeetingApp('silent', 'howdunnit-e2e-focus-kept-', {
+      HOWDUNNIT_E2E_ANSWER_GATE: '1',
+    });
+    try {
+      await showProject(main);
+      const card = main.getByTestId('project-card');
+      // Pressed with the keyboard, the button is greyed out while it works: the card's heading takes the focus.
+      const catchUp = card.getByRole('button', { name: 'Catch up on changes' });
+      await catchUp.focus();
+      await main.keyboard.press('Enter');
+      await expect(card.getByRole('heading')).toBeFocused();
+
+      await showAsk(main);
+      const input = main.getByTestId('ask-input');
+      await input.fill('Where do we claim jobs from the queue?');
+      await input.press('Enter');
+      const cancel = main.getByRole('button', { name: 'Cancel answer' });
+      await cancel.focus();
+      await main.keyboard.press('Enter');
+      await expect(cancel).toHaveCount(0);
+      await expect(input).toBeFocused();
+
+      // An answer that ends by itself takes Cancel with it: the field gets the focus then too.
+      await input.press('Enter');
+      await cancel.focus();
+      await app.evaluate(() =>
+        (globalThis as unknown as { __howdunnitE2E: { releaseAll(): void } }).__howdunnitE2E.releaseAll(),
+      );
+      await expect(cancel).toHaveCount(0);
+      await expect(input).toBeFocused();
+    } finally {
+      await app.close();
+      cleanup();
+    }
+  });
+
   test('a control that shows its own state with a shadow keeps it while it has focus', async () => {
     test.setTimeout(120_000);
     const { app, main, cleanup } = await bootMeetingApp('silent', 'howdunnit-e2e-focus-own-');

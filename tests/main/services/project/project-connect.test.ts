@@ -9,6 +9,8 @@ import {
   MSG_FOLDER_UNREADABLE,
 } from '../../../../src/main/services/project/project-connect';
 import { MEETING_RUNNING, PROVIDER_CHANGED_WHILE_READING } from '../../../../src/main/services/project/consent-text';
+import { IndexProblemError } from '../../../../src/main/ipc/user-facing-error';
+import type { CoverageSummary } from '../../../../src/shared/types';
 
 function deps(over: Partial<ConnectDeps> = {}) {
   const calls: string[] = [];
@@ -335,5 +337,28 @@ describe('the plan gate before reading', () => {
     const { d } = deps({ planGate: vi.fn(async () => null) });
     await prep(new ProjectConnect(d));
     expect(d.index).toHaveBeenCalled();
+  });
+});
+
+describe('a reading that could not read the code', () => {
+  it('says why, and agrees to and builds nothing', async () => {
+    const summary = { codeProblem: 'why the code was not read' } as CoverageSummary;
+    const { d } = deps({ index: vi.fn(async () => summary) });
+    const c = new ProjectConnect(d);
+    await prep(c);
+    await c.whenIdle();
+    expect(d.report).toHaveBeenCalledWith('p1', summary.codeProblem);
+    expect(d.grantConsent).not.toHaveBeenCalled();
+    expect(d.build).not.toHaveBeenCalled();
+  });
+});
+
+describe('a reading that failed for a reason the person can act on', () => {
+  it('gives the reason the read gave', async () => {
+    const { d } = deps({ index: vi.fn(async () => Promise.reject(new IndexProblemError('what to do about it'))) });
+    const c = new ProjectConnect(d);
+    await prep(c);
+    await c.whenIdle();
+    expect(d.report).toHaveBeenCalledWith('p1', 'what to do about it');
   });
 });

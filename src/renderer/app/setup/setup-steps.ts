@@ -1,3 +1,4 @@
+import { accountAvailable } from '../../../shared/flavour';
 import { computerWord } from '../../../shared/platform';
 import type { SetupAccountStatus } from '../settings/account-flow';
 
@@ -13,8 +14,9 @@ export function firstStep(accountListed: boolean): SetupStep {
 export const PANEL_CLOSED = { intent: undefined, account: 'signed-out' } as const;
 
 /** The one-sentence lead under the first screen's heading. macOS says this Mac. */
-export function welcomeLead(platform: string): string {
-  return `Answers about your project, in your meetings. Your code is read on this ${computerWord(platform)}; only redacted parts are sent.`;
+export function welcomeLead(platform: string, account: boolean = accountAvailable()): string {
+  const to = account ? 'your Howdunnit account' : 'the AI provider you choose';
+  return `Answers about your project, in your meetings. Your code is read on this ${computerWord(platform)} and sent to ${to}, with keys and passwords removed where they are recognised.`;
 }
 
 /** The first screen of both builds: the heading, and the one-sentence lead under it. */

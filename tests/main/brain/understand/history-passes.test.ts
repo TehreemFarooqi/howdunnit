@@ -24,7 +24,8 @@ import type { RunAgentOptions, RunAgentResult } from '../../../../src/main/servi
 import { buildNotes, HISTORY_BUSY } from '../../../../src/main/services/notes/build/orchestrator';
 import { planPagesMessage } from '../../../../src/main/services/notes/build/messages';
 import type { BuildProgress, NotesBuildDeps } from '../../../../src/main/services/notes/build/types';
-import { buildDeps, newStore, seedMap, stagedAgent } from '../../../helpers/staged-agent';
+import { buildDeps, newStore, seedMap } from '../../../helpers/staged-agent';
+import { guideAgent } from '../../../helpers/guide-agent';
 import { estimateCost } from '../../../../src/main/services/llm/prices';
 import { EXTRACT_MODELS } from '../../../../src/shared/models';
 
@@ -268,14 +269,13 @@ describe('the two passes of a build', () => {
       onMining?: (kind: Episode['kind']) => void;
       recordFor?: (kind: Episode['kind']) => boolean;
       commitRecords?: boolean;
-      afterWriter?: (name: string) => void;
     } = {},
   ): Rig {
-    const inner = stagedAgent(over.stepCost === undefined ? {} : { stepCost: over.stepCost });
+    const inner = guideAgent(over.stepCost === undefined ? {} : { stepCost: over.stepCost });
     const order: string[] = [];
     const mining: Rig['mining'] = [];
     const run: Rig['run'] = async (opts: RunAgentOptions): Promise<RunAgentResult> => {
-      if (Object.keys(opts.tools).length === 0) {
+      if (opts.instructions === MINING_INSTRUCTIONS) {
         const message = String(opts.messages[0].content);
         const kind = kindOfMessage(message);
         order.push(`mining:${kind}`);
@@ -308,12 +308,9 @@ describe('the two passes of a build', () => {
           stoppedAtStepLimit: false,
         };
       }
-      // The tracing run of a page takes no note and leaves no record; the single run that follows it is the page's call.
-      if ('done_tracing' in opts.tools) return inner.run(opts);
-      const before = inner.calls.length;
       const r = await inner.run(opts);
-      order.push(inner.kinds()[before]);
-      over.afterWriter?.(inner.kinds()[before]);
+      const name = inner.kinds().at(-1)!;
+      order.push(name);
       return r;
     };
     return { order, mining, run };
@@ -322,7 +319,6 @@ describe('the two passes of a build', () => {
   let store: Store;
   beforeEach(() => {
     store = newStore();
-    seedMap(store);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
   afterEach(() => {
@@ -334,6 +330,7 @@ describe('the two passes of a build', () => {
     buildDeps(store, { run: r.run, redact: async (t) => t, consent: () => ({ on: true }), ...over });
 
   it('reads code and commit pieces before the pages, conversations and notes after the project is ready', async () => {
+    seedMap(store); // the comments of a file count once a topic rests on it
     addCodeFile(store, 'src/queue.ts', COMMENT(1));
     addCommits(store, 2);
     addSession(store, 's1', T);
@@ -348,20 +345,11 @@ describe('the two passes of a build', () => {
     expect(later).toHaveLength(2);
     expect(r.mining.map((m) => m.message)).toEqual([...first, ...later]);
     const names = r.order.map((o) => (o.startsWith('mining:') ? 'mining' : o));
-    expect(names).toEqual([
-      'mining',
-      'mining',
-      'mining',
-      'page:app',
-      'page:queue',
-      'page:billing',
-      'page:deploy',
-      'page:extra',
-      'system-final',
-      'mining',
-      'mining',
-    ]);
-    expect(res.stages.map((s) => s.name)).toEqual(['decisions', 'pages', 'system', 'history']);
+    // The opening first; code and commits are read beside the parts and chapters; conversations and notes come last.
+    expect(names[0]).toBe('opening');
+    expect(names.slice(1, -2).sort()).toEqual(['chapters', 'mining', 'mining', 'mining', 'parts', 'parts']);
+    expect(names.slice(-2)).toEqual(['mining', 'mining']);
+    expect(res.stages.map((s) => s.name).sort()).toEqual(['decisions', 'history', 'map', 'pages']);
     expect(res.stages.find((s) => s.name === 'decisions')!.steps).toBe(3);
     expect(res.stages.find((s) => s.name === 'history')!.steps).toBe(2);
     expect(res.historyRemaining).toBe(0);
@@ -409,13 +397,11 @@ describe('the two passes of a build', () => {
     const attached = store.topics.decisionTopicIds();
     for (const d of store.decisions.all()) expect([...(attached.get(d.id) ?? [])]).toContain('queue');
     // Every page and the overview were written once, before the second pass, and none is out of date after it.
-    const pageCalls = r.order.filter((o) => o.startsWith('page:'));
-    expect(pageCalls.slice().sort()).toEqual(['page:app', 'page:billing', 'page:deploy', 'page:extra', 'page:queue']);
-    expect(r.order.filter((o) => o === 'system-final')).toHaveLength(1);
+    expect(r.order.filter((o) => !o.startsWith('mining:')).sort()).toEqual(['chapters', 'opening', 'parts', 'parts']);
     const tree = new NoteTree(store);
     for (const n of tree.catalogue()) expect(n.status).toBe('ok');
     for (const t of store.topics.all()) expect(t.status).toBe('written');
-    expect(res.written.slice().sort()).toEqual(['app', 'billing', 'deploy', 'extra', 'queue', 'system']);
+    expect(res.written.slice().sort()).toEqual(['app', 'billing', 'deploy', 'extra', 'queue', 'settings', 'system']);
   });
 
   it('a stop during history ends the build with that reason and leaves every page and the overview stored', async () => {
@@ -435,7 +421,7 @@ describe('the two passes of a build', () => {
         .catalogue()
         .map((n) => n.id)
         .sort(),
-    ).toEqual(['app', 'billing', 'deploy', 'extra', 'queue', 'system']);
+    ).toEqual(['app', 'billing', 'deploy', 'extra', 'queue', 'settings', 'system']);
     for (const n of tree.catalogue()) expect(n.status).toBe('ok');
     expect(store.topics.all().every((t) => t.status === 'written')).toBe(true);
     expect(res.pages).toEqual({ written: 5, planned: 5 });
@@ -446,14 +432,12 @@ describe('the two passes of a build', () => {
     addSession(store, 's1', T);
     addMemory(store, ['a.md']);
     let meeting = false;
-    // The meeting starts as the overview run ends, before the next stage is entered.
-    const r = rig({
-      afterWriter: (name) => {
-        if (name === 'system-final') meeting = true;
-      },
-    });
+    // The meeting starts as the project becomes ready, before the next stage is entered.
+    const r = rig();
     const tree = new NoteTree(store);
-    const res = await buildNotes(deps(r, { meetingActive: () => meeting }));
+    const res = await buildNotes(
+      deps(r, { meetingActive: () => meeting, onProgress: (p) => void (meeting ||= p.ready) }),
+    );
     expect(res.reason).toBe('meeting');
     expect(r.mining.map((m) => m.kind)).toEqual(['commit']);
     expect(res.stages.some((s) => s.name === 'history')).toBe(false);
@@ -465,7 +449,7 @@ describe('the two passes of a build', () => {
   const busyFor =
     (r: Rig, kinds: Array<Episode['kind']>): Rig['run'] =>
     async (opts) => {
-      if (Object.keys(opts.tools).length === 0 && kinds.includes(kindOfMessage(String(opts.messages[0].content))))
+      if (opts.instructions === MINING_INSTRUCTIONS && kinds.includes(kindOfMessage(String(opts.messages[0].content))))
         throw overloaded();
       return r.run(opts);
     };
@@ -491,7 +475,7 @@ describe('the two passes of a build', () => {
     );
     expect(res.reason).toBe('history-busy');
     expect(res.message).toContain(HISTORY_BUSY);
-    expect(res.message).toContain(planPagesMessage(2)); // five pages, room for three
+    expect(res.message).toContain(planPagesMessage(5)); // five pages missing, and room for three is under that
   });
 
   it('a first pass the provider was too busy for ends the build with the same reason and does not start the second pass', async () => {
@@ -600,16 +584,17 @@ describe('the two passes of a build', () => {
       },
     });
     const run: Rig['run'] = async (opts) => {
-      if (Object.keys(opts.tools).length > 0 && !('done_tracing' in opts.tools)) clock += 100;
+      if (opts.instructions !== MINING_INSTRUCTIONS) clock += 100;
       return inner.run(opts);
     };
     const res = await buildNotes(deps(inner, { run }));
-    // Six writer calls (five pages, the overview) at 100, two commits at 7; then two history calls at 1000.
-    expect(res.msUntilReady).toBe(6 * 100 + 2 * 7);
+    // Four writer calls (the opening, the parts in two, the chapters) at 100, two commits at 7; then two history calls at 1000.
+    expect(res.msUntilReady).toBe(4 * 100 + 2 * 7);
     expect(res.msTotal).toBe(res.msUntilReady + 2 * 1000);
     const history = res.stages.find((s) => s.name === 'history')!;
     expect(history.wallMs).toBe(2000);
-    expect(res.stages.find((s) => s.name === 'decisions')!.wallMs).toBe(14);
+    // The first pass runs beside the parts, so its own time holds theirs too.
+    expect(res.stages.find((s) => s.name === 'decisions')!.wallMs).toBeGreaterThanOrEqual(14);
   });
 
   it('gives the counts as they were when the project became ready, apart from those at the end', async () => {
@@ -637,7 +622,6 @@ describe('the two passes of a build', () => {
       'map',
       'decisions',
       'pages',
-      'system',
       'history',
     ]);
     const reading = seen.filter((p) => p.stage === 'history' && p.reading).map((p) => p.reading);
@@ -650,7 +634,11 @@ describe('the two passes of a build', () => {
     await buildNotes(deps(rig(), { onProgress: (p) => seen.push(p) }));
     const withCount = seen.findIndex((p) => p.stage === 'decisions' && p.reading);
     expect(withCount).toBeGreaterThan(-1);
-    const later = seen.slice(withCount).find((p) => !p.reading);
+    // The parts are written beside the pass, so reports without a reading come while it runs and after it.
+    const later = seen
+      .slice(withCount)
+      .reverse()
+      .find((p) => !p.reading);
     expect(later).toBeDefined();
     expect(later!.rows.find((r) => r.name === 'decisions')).toMatchObject({ done: 1, total: 1 });
   });

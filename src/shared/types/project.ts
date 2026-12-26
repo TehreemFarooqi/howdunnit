@@ -12,13 +12,15 @@ export interface IndexProgress extends SyncProgress {
   thenBuild?: boolean;
 }
 
-export type BuildStageName = 'map' | 'decisions' | 'pages' | 'system' | 'history';
+export type BuildStageName = 'map' | 'decisions' | 'pages' | 'files' | 'history';
 
 export interface BuildStageRow {
   name: BuildStageName;
   state: 'waiting' | 'running' | 'done';
   /** Running: when the stage started, epoch milliseconds. */
   startedAt?: number;
+  /** Running: when the count of units done last moved, epoch milliseconds. The time left is paced up to there. */
+  countedAt?: number;
   /** Done: how long the stage took, milliseconds. */
   ms?: number;
   /** Units done and in all, once known: pieces of history (decisions, history) or pages (pages). Never set for map and system. */
@@ -54,6 +56,10 @@ export interface CoverageSummary {
   /** Fixed sentences to show once, such as Cursor chats being read for the first time. Absent on an older summary. */
   notices?: string[];
   problems: string[];
+  /** Why the code was not read at the last read: one of the sentences in `problems`. Absent when it was. */
+  codeProblem?: string;
+  /** The problem is that the folder holds nothing to read: no code of an earlier read is there to go on from. */
+  nothingRead?: true;
   tookMs: number;
 }
 
@@ -66,6 +72,8 @@ export interface ProjectInfo {
   indexed: boolean;
   /** The index file exists, finished or not (a cancelled or corrupt one can still be deleted). */
   hasIndexFile: boolean;
+  /** Set when the index is of a kind this version does not open: the sentence that says so and what to do. */
+  indexProblem?: string;
   summary: CoverageSummary | null;
   active: boolean;
   folderExists: boolean;
@@ -117,6 +125,8 @@ export interface CatchUpResult {
   blocked: string | null;
   /** The user stopped the re-read: nothing was checked or built, and the card has nothing to say. */
   cancelled?: boolean;
+  /** The code could not be read, for the reason in `blocked`: nothing was checked or built. */
+  codeUnread?: true;
 }
 
 /** What stops the answers provider from being used: a stored key, a chosen model (an address, or a provider that cannot write notes), or a sign-in to the Howdunnit account. */
@@ -150,7 +160,7 @@ export interface NotesStatus {
     coverage?: { claimed: number; total: number } | null;
     /** One row per build stage that is expected or has started, in stage order. */
     rows?: BuildStageRow[];
-    /** True once the system page is stored, or the build has reached the ready point without writing one. */
+    /** True once the build has reached the ready point: the guide and the files have ended. */
     ready?: boolean;
     /** True when the provider's price is known, so main's spend figure (kept for its own records) is real. */
     priced?: boolean;
@@ -179,6 +189,8 @@ export interface NotesStatus {
     }>;
     /** Pieces of history the build left unread within its bounds; the next build reads them. */
     historyRemaining?: number;
+    /** The build finished and left something its message names, such as pages that could not be written. */
+    incomplete?: boolean;
   } | null;
   notes: NoteSummary[];
   /** Pages still to write: functionalities of the map with no page yet, and the system page when it is missing or not final. */
@@ -187,4 +199,9 @@ export interface NotesStatus {
   pendingHistory: number;
   /** Why the build cannot start now, or null when it can. */
   blocked: string | null;
+  /**
+   * What the notes are known to lack, absent when nothing is: files left out, parts and chapters the provider declined to
+   * write, and pages that stay out of date because it declined to write them again.
+   */
+  leftOut?: { files: number; parts: number; outdated: number };
 }

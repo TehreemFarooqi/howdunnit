@@ -20,7 +20,7 @@ export interface ListenGrant {
 }
 
 export interface ListenClient {
-  /** A pass for one stream. Rejects with a ListenRefusal (a code from the server) or Error('listen-unreachable'). */
+  /** A pass for one stream. Rejects with a ListenRefusal (a code from the server) or Error('listen-unreachable'), `unsent` when no request reached it. */
   token(meetingId: string, stream: SourceName): Promise<ListenGrant>;
   /** One minute of an open stream: 'continue', or the code that stops listening. A report that cannot be sent keeps listening. */
   minute(sessionId: string): Promise<'continue' | ListenReason>;
@@ -77,7 +77,7 @@ export function createListenClient(over: Partial<ListenClientDeps> = {}): Listen
       try {
         res = await post('/listen/token', credential, { meetingId, stream });
       } catch {
-        throw unreachable();
+        throw Object.assign(unreachable(), { unsent: true });
       }
       if (res.status === 200) {
         let json: unknown;

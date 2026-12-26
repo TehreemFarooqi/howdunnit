@@ -159,6 +159,17 @@ test.describe('Howdunnit account', () => {
         await expect(main.getByTestId('source-file').first()).toHaveText(/^src\//);
       });
 
+      await test.step('a question asked after a pause goes out on the connection the last one used', async () => {
+        const before = server.to('/v1/messages').length;
+        await main.waitForTimeout(5_000); // Node's fetch gives an idle connection up after 4 s
+        await main.getByTestId('ask-input').fill('Where do we claim jobs from the queue?');
+        await main.getByTestId('ask-submit').click();
+        await expect.poll(() => server.to('/v1/messages').length, { timeout: 30_000 }).toBe(before + 1);
+        const [last, now] = server.to('/v1/messages').slice(-2);
+        expect(now!.connection).toBe(last!.connection);
+        await expect(main.getByTestId('answer-text')).toContainText('Answer through the account server.');
+      });
+
       await test.step('the answer shows the AI notice and two thumbs; a click marks it pressed, shows the tick, and the server gets that one rating', async () => {
         await expect(main.getByText('Answers are written by AI and can be wrong.')).toBeVisible();
         const good = main.getByRole('button', { name: 'Good answer' });

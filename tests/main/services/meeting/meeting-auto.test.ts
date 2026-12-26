@@ -60,7 +60,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('the question call in the meeting service', () => {
   it('small talk makes no call at all, and a turn the rules call an ask is sent in ask mode', async () => {
     const s = await setup();
-    s.say(0, 'Hey Sam, how are you?');
+    s.say(0, 'Hey, how are you?');
     s.say(1, 'Thanks everyone, see you next week');
     await flush();
     expect(s.ask).not.toHaveBeenCalled();

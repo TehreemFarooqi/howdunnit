@@ -9,6 +9,8 @@ export interface AnswerKeyHost {
   readonly questions: Pick<QuestionDetector, 'writtenFor' | 'answered'>;
   /** This meeting is the current one and listening. */
   listening(): boolean;
+  /** The question call got through. */
+  works?(): void;
 }
 
 /** The question call of the Answer key: the question written out over everything just heard. */
@@ -57,6 +59,7 @@ export class AnswerKey {
       ]);
       if (mine.replaced && host.listening()) return ASK_REPLACED;
       if (out === null || limit.signal.aborted || !host.listening()) return null;
+      if (out.ok) host.works?.();
       return out.ok && out.result.kind === 'question' ? out.result.text : null;
     } catch {
       return null;

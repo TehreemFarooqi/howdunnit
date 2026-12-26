@@ -12,23 +12,6 @@
       {
         "content": [
           {
-            "citations": {
-              "enabled": true
-            },
-            "context": "<string>",
-            "source": {
-              "content": [
-                {
-                  "text": "<string>",
-                  "type": "text"
-                }
-              ],
-              "type": "content"
-            },
-            "title": "<string>",
-            "type": "document"
-          },
-          {
             "cache_control": {
               "ttl": "1h",
               "type": "ephemeral"

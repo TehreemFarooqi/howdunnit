@@ -119,7 +119,7 @@ export function realConnectDeps(notes: () => NotesService = getNotes): ConnectDe
     knows: (id) => getProject(id) !== undefined,
     folderExists: (id) => projectInfo(id).folderExists,
     blockedReason: (id) => notes().blockedForGrant(id),
-    index: async (id, onProgress) => void (await runIndex(id, onProgress)),
+    index: (id, onProgress) => runIndex(id, onProgress),
     grantConsent: (id) => notes().grantConsent(id),
     build: (id) => notes().build(id),
     onIndexed: (id, opts) => void notes().onIndexed(id, opts),
@@ -140,7 +140,7 @@ function realCatchUp(): CatchUp {
   const notes = getNotes();
   return new CatchUp({
     knows: (id) => getProject(id) !== undefined,
-    index: async (id, onProgress) => void (await runIndex(id, onProgress)),
+    index: (id, onProgress) => runIndex(id, onProgress),
     ...notesCatchUpDeps(notes),
   });
 }

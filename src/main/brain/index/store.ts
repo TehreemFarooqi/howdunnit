@@ -11,9 +11,18 @@ import { DecisionRepo } from './store/decisions';
 import { TopicRepo } from './store/topics';
 import { SectionVectorRepo } from './store/section-vectors';
 import { NoteRepo } from './store/notes';
+import { PieceRepo } from './store/pieces';
+import { EntryRepo } from './store/entries';
+import { TextVectorRepo } from './store/text-vectors';
+import { FactRepo } from './store/facts';
+import { AnchorRepo } from './store/anchors';
+import { LineCommitRepo } from './store/line-commits';
+import { LookupRepo } from './store/lookup-rows';
 
 export { IndexSchemaError, REPO_SCHEMA } from './store/schema';
-export { docHash, redactedTextHash, lineHasher } from './store/hash';
+export { docHash, redactedTextHash, lineHasher, textHash } from './store/hash';
+export type { Anchor } from './store/anchors';
+export type { LineCommit } from './store/line-commits';
 export type {
   CommentRange,
   SymbolKind,
@@ -25,7 +34,6 @@ export type {
   FieldRow,
   CallTier,
   CallEdge,
-  CallEdgeRow,
   FileIndexInput,
   FileIndexRow,
 } from './store/types';
@@ -51,21 +59,48 @@ export class Store {
   readonly history: HistoryRepo;
   readonly decisions: DecisionRepo;
   readonly topics: TopicRepo;
+  readonly pieces: PieceRepo;
+  readonly entries: EntryRepo;
+  readonly textVectors: TextVectorRepo;
+  readonly facts: FactRepo;
+  readonly anchors: AnchorRepo;
+  readonly lineCommits: LineCommitRepo;
+  readonly lookup: LookupRepo;
+  /** The index file this was opened on. */
+  readonly path: string;
 
   constructor(dbPath: string, opts?: StoreOptions) {
+    this.path = dbPath;
     this.core = new StoreCore(dbPath, opts);
     this.meta = new MetaRepo(this.core);
     this.docs = new DocRepo(this.core);
     this.symbols = new SymbolRepo(this.core);
     this.imports = new ImportRepo(this.core);
     this.calls = new CallRepo(this.core);
-    this.fileTable = new FileTableRepo(this.core, this.docs, this.meta, this.symbols, this.imports, this.calls);
+    this.pieces = new PieceRepo(this.core);
+    this.entries = new EntryRepo(this.core);
+    this.textVectors = new TextVectorRepo(this.core);
+    this.facts = new FactRepo(this.core);
+    this.anchors = new AnchorRepo(this.core);
+    this.lineCommits = new LineCommitRepo(this.core);
+    this.lookup = new LookupRepo(this.core);
+    this.fileTable = new FileTableRepo(
+      this.core,
+      this.docs,
+      this.meta,
+      this.symbols,
+      this.imports,
+      this.calls,
+      this.pieces,
+      this.entries,
+      this.lineCommits,
+    );
     this.files = new FileRepo(this.core, this.fileTable);
     this.history = new HistoryRepo(this.core, this.files);
     this.decisions = new DecisionRepo(this.core, this.fileTable);
     this.topics = new TopicRepo(this.core, this.decisions);
     this.vectors = new SectionVectorRepo(this.core);
-    this.notes = new NoteRepo(this.core, this.files, this.meta, this.vectors);
+    this.notes = new NoteRepo(this.core, this.files, this.meta, this.vectors, this.anchors);
   }
 
   // StoreCore

@@ -1,4 +1,5 @@
 import type { AnswerErrorReason } from '../../../shared/types';
+import type { Problem } from '../ask/answer-runner';
 import type { AskPrepared, AskSink } from '../ask/ask';
 
 // An answer that was started before its turn was known to be over. Everything it says is held in memory and shown to no window until
@@ -10,7 +11,7 @@ export interface EarlyAnswer {
   /**
    * Gives the held answer a sink: what it has said so far is replayed in order, then it goes on live. Resolves when the run has ended,
    * with true when it said something (a delta, a reference, an end or an error) and false when it said nothing, so the caller can
-   * ask afresh instead.
+   * ask afresh instead. A run that had already ended without `done` or `error` was replaced half way: nothing of it is replayed.
    */
   attach(to: { onPrepared?: (p: AskPrepared) => void; sink: AskSink }): Promise<boolean>;
   /** The turn was not over, or something replaced it: stops the run if it is still going, and drops what it said. */
@@ -22,7 +23,7 @@ type Event =
   | { type: 'delta'; text: string }
   | { type: 'reference'; ref: Parameters<AskSink['reference']>[0] }
   | { type: 'done'; done: Parameters<AskSink['done']>[0] }
-  | { type: 'error'; message: string; reason?: AnswerErrorReason };
+  | { type: 'error'; message: string; reason?: AnswerErrorReason; problem?: Problem };
 
 export function startEarlyAnswer(o: {
   /** Runs the answer. `signal` belongs to this answer alone: aborting it ends this run and no other. */
@@ -42,7 +43,7 @@ export function startEarlyAnswer(o: {
     delta: (text) => push({ type: 'delta', text }),
     reference: (ref) => push({ type: 'reference', ref }),
     done: (done) => push({ type: 'done', done }),
-    error: (message, reason) => push({ type: 'error', message, reason }),
+    error: (message, reason, problem) => push({ type: 'error', message, reason, problem }),
   };
   let said = false;
   const finished = (async () => {
@@ -56,7 +57,7 @@ export function startEarlyAnswer(o: {
   })();
   return {
     attach: async (to) => {
-      if (cancelled) return false;
+      if (cancelled || (ended && !held.some((e) => e.type === 'done' || e.type === 'error'))) return false;
       target = to;
       for (const e of held.splice(0)) forward(to, e);
       await finished;
@@ -78,6 +79,7 @@ export function startEarlyAnswer(o: {
       if (e.type === 'delta') to.sink.delta(e.text);
       else if (e.type === 'reference') to.sink.reference(e.ref);
       else if (e.type === 'done') to.sink.done(e.done);
+      else if (e.problem) to.sink.error(e.message, e.reason, e.problem);
       else to.sink.error(e.message, e.reason);
     }
   }

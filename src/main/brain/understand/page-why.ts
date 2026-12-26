@@ -108,12 +108,8 @@ function anchoredIn(store: Store, d: Decision, own: ReadonlySet<string>, ownIds:
 export function whyOfTopic(store: Store, topicId: string): { lines: string[]; ids: string[] } {
   const off = store.docs.offBranchCommits();
   const own = new Set(store.topics.topicFiles(topicId).map((f) => f.rel));
-  const ownIds = new Set(
-    store.fileTable
-      .fileIndexRows()
-      .filter((r) => own.has(r.rel))
-      .map((r) => r.id),
-  );
+  // Looked up file by file: the whole table read once for each topic holds the main process.
+  const ownIds = new Set([...own].flatMap((rel) => store.fileTable.fileIndexId(rel) ?? []));
   const candidates = store.topics
     .decisionsOfTopic(topicId)
     .filter((d) => SHOWN.includes(d.status) && anchoredIn(store, d, own, ownIds))

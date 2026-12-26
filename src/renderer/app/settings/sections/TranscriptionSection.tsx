@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { SettingsProps } from '../../useSettings';
 import { SttSection } from '../../fields/SttSection';
 import { SettingsGroup } from '../controls';
@@ -13,10 +13,13 @@ import type { KeyBanner } from '../../view-state';
 export function KeyBannerView({
   banner,
   sttName,
+  saved = false,
   onBack,
 }: {
   banner: KeyBanner;
   sttName: string;
+  /** A key is stored and not yet tested. */
+  saved?: boolean;
   onBack: () => void;
 }): React.JSX.Element {
   return (
@@ -33,7 +36,11 @@ export function KeyBannerView({
         </>
       ) : (
         <div className="app-key-banner__text">
-          <p className="body app-key-banner__line">{`Add a ${sttName} key to start this meeting.`}</p>
+          <p className="body app-key-banner__line">
+            {saved
+              ? `The ${sttName} key is saved. Press Test connection to go on to this meeting.`
+              : `Add a ${sttName} key to start this meeting.`}
+          </p>
           <p className="body-s hd-muted app-key-banner__line" data-testid="key-banner-project">
             {`for ${banner.project}`}
           </p>
@@ -62,10 +69,13 @@ export function TranscriptionSection({
   onSttFocused?: (focus: number) => void;
 }): React.JSX.Element {
   const sttName = useSttName(settings.stt.provider);
+  const [keyStored, setKeyStored] = useState(false);
   return (
     <section data-testid="settings-transcription">
       <h2 className="title app-settings__heading">Transcription</h2>
-      {banner && <KeyBannerView banner={banner} sttName={sttName} onBack={() => onBackToMeeting?.()} />}
+      {banner && (
+        <KeyBannerView banner={banner} sttName={sttName} saved={keyStored} onBack={() => onBackToMeeting?.()} />
+      )}
       <p className="app-settings__lead body-s hd-muted">
         Turns what is said in a meeting into text. Needed only for meetings.
       </p>
@@ -75,6 +85,7 @@ export function TranscriptionSection({
           update={update}
           focus={sttFocus}
           onFocused={onSttFocused}
+          onKeyStored={setKeyStored}
           onVerify={(r) => {
             if (r?.ok) onKeyTested?.();
           }}

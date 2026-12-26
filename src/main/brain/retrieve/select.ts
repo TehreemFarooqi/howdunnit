@@ -2,8 +2,7 @@ import type { Store } from '../index/store';
 import type { Decision, DecisionStatus } from '../understand/decisions';
 import { isTopicPage } from '../understand/map';
 import { PAGE_LIMIT } from '../understand/page-text';
-import { pageRun } from '../understand/page-run';
-import { SYSTEM_BOUND } from '../understand/system-page';
+import { OPENING_CHARS } from '../understand/guide/notes';
 import type { NoteNode } from '../model/note';
 import { matchQuery } from '../model/text';
 import { NoteTree, sectionsOf } from '../understand/tree';
@@ -12,8 +11,8 @@ import { fuseRanks, pagesOfSections, sectionKey, splitSectionKey } from './seman
 import { STEPS } from './steps';
 import { isWhyQuestion } from './why';
 
-/** Hard bound on the system page, so a hand-edited or corrupt index cannot make an oversized prompt: the largest system page a full hand-in builds. */
-export const SYSTEM_PAGE_MAX_CHARS = SYSTEM_BOUND;
+/** Hard bound on the system page, so a hand-edited or corrupt index cannot make an oversized prompt: the most the guide's opening holds. */
+export const SYSTEM_PAGE_MAX_CHARS = OPENING_CHARS;
 /** The notes (the system page and the pages) are sent whole while their text is at most this many characters; above it the pages are chosen per question. */
 export const NOTES_BUDGET_CHARS = 60_000;
 /**
@@ -22,6 +21,12 @@ export const NOTES_BUDGET_CHARS = 60_000;
  * 60,000, against 15 for whole pages at 60,000, and the first word came as fast as with whole pages (docs/experiments.md).
  */
 export const SECTION_BUDGET_CHARS = 45_000;
+/**
+ * The most of the system page that counts against these two budgets. The guide's opening may be far longer than this and is
+ * sent whole, in room of its own: the pages keep theirs, and a meeting's coverage is judged by them.
+ */
+const OPENING_COUNTED_CHARS = 13_500;
+const counted = (system: NoteNode | null): number => Math.min(system?.text.length ?? 0, OPENING_COUNTED_CHARS);
 
 /** An active topic gets this share of the best text score, and at least ACTIVE_TOPIC_FLOOR. */
 export const ACTIVE_TOPIC_SHARE = 0.5;
@@ -134,7 +139,7 @@ interface Ranking {
  */
 export function selectKnowledge(store: Store, question: string, ctx: SelectContext = {}): Selection {
   const tree = new NoteTree(store);
-  const noteSet = loadNotes(store, tree);
+  const noteSet = loadNotes(tree);
   const { system } = noteSet;
   const scores = keywordScores(store, noteSet, question);
 
@@ -165,19 +170,16 @@ export function selectKnowledge(store: Store, question: string, ctx: SelectConte
   return { system, pages, perQuestion, topicIds, decisions, coverage, reasons, systemMatch };
 }
 
-function loadNotes(store: Store, tree: NoteTree): NoteSet {
+function loadNotes(tree: NoteTree): NoteSet {
   const capSys = capped(tree.node('system'), SYSTEM_PAGE_MAX_CHARS);
   const system = usable(capSys) ? capSys : null;
-
-  // A page is cut at the limit its run record keeps; every page the build stores has one, and a page without one is cut at today's limit.
-  const limitOf = (id: string): number => pageRun(store, id)?.pageLimit || PAGE_LIMIT;
 
   // The usable topic pages. Each page is ranked and packed on its own.
   const entries = tree.catalogue().filter((e) => e.status !== 'failed' && e.status !== 'dropped');
   const pages: NoteNode[] = [];
   for (const e of entries) {
     if (!isTopicPage(e.kind)) continue;
-    const n = capped(tree.node(e.id), limitOf(e.id));
+    const n = capped(tree.node(e.id), PAGE_LIMIT);
     if (usable(n)) pages.push(n);
   }
   const all = pages.sort(byId);
@@ -271,7 +273,7 @@ function packPages(
 ): { pages: NoteNode[]; perQuestion: boolean } {
   const { system, all, pageById } = noteSet;
   const { sectionsByPage, semanticSectionKeys, semanticIds } = r;
-  const used = (system?.text.length ?? 0) + all.reduce((a, n) => a + n.text.length, 0);
+  const used = counted(system) + all.reduce((a, n) => a + n.text.length, 0);
   if (used <= NOTES_BUDGET_CHARS) return { pages: all, perQuestion: false };
 
   // The best sections, not whole pages: a page is many sections and its other sections would take the room of the section
@@ -289,7 +291,7 @@ function packPages(
     .filter(known);
   const meaning = ctx.semanticSections ? semanticSectionKeys : semanticIds.flatMap(allOf);
   const order = meaning.length > 0 ? fuseRanks([meaning, keyword]) : [...new Set(keyword)];
-  let room = SECTION_BUDGET_CHARS - (system?.text.length ?? 0);
+  let room = SECTION_BUDGET_CHARS - counted(system);
   const chosen = new Map<string, Set<string>>();
   for (const key of order) {
     const [id, name] = splitSectionKey(key);

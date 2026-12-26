@@ -11,11 +11,12 @@ import {
 } from '../retrieve/evidence';
 import { SESSION_KINDS, type SearchHit } from '../types';
 import { lookupNotes } from '../retrieve/notes';
-import { selectKnowledge, type Coverage } from '../retrieve/select';
+import type { Coverage } from '../retrieve/select';
 import { historySupplement, retrieve } from '../retrieve/retrieve';
 import { commentHoldsQuote, parseCodeRef, scanOptionsOf } from '../understand/code-comments';
 import { decidedDay } from '../understand/decisions';
 import type { HistoryLink } from '../model/note';
+import { givenEvidence, OVERVIEW_NOTE, type Found } from './given';
 import { buildAnswerRequest, cleanTitle } from './prompt';
 
 const LABEL_CHARS = 100;
@@ -172,6 +173,8 @@ export function prepareAsk(
      * leaving it out gives the code and history lookup alone.
      */
     notes?: { workingContext?: readonly string[]; semantic?: readonly string[]; semanticSections?: readonly string[] };
+    /** What the lookup found for this question, with notes; absent when nothing could be looked up. */
+    found?: Found | null;
   },
 ): PreparedAsk {
   let evidence: Evidence;
@@ -189,31 +192,44 @@ export function prepareAsk(
     hits = found.hits;
     supplement = found.supplement;
     topicIds = found.topicIds;
-    if (!found.noNotes) {
-      trace = {
-        coverage: found.coverage,
-        reasons: [...found.reasons],
-        pages: found.features.length,
-        noteChars: (found.system?.text.length ?? 0) + found.features.reduce((a, n) => a + n.text.length, 0),
-      };
-    }
-    // The system page alone is not a match, but a section of it that matches the question is: a question nothing found anywhere is
-    // NOT_FOUND without a model call, as without notes.
+    if (!found.noNotes) trace = { ...trace, coverage: found.coverage, reasons: [...found.reasons] };
+    // The overview alone is not a match, but a section of it that matches the question is: a question nothing found anywhere is
+    // NOT_FOUND without a model call.
+    const looked = o.found ?? null;
     const nothing =
-      found.features.length === 0 && found.hits.length === 0 && found.supplement.length === 0 && !found.systemMatch;
+      found.features.length === 0 &&
+      found.hits.length === 0 &&
+      found.supplement.length === 0 &&
+      !found.systemMatch &&
+      (looked === null || looked.hits.length + looked.passages.length + looked.places.length === 0);
+    // The history is chosen and packed here; the pages are not sent whole, their passages come with what was looked up.
+    const history = buildEvidence(found.hits, {
+      projectDir: o.projectDir,
+      sessionTitle: (s) => store.docs.sessionTitle(s),
+      sessionSource: (s) => store.files.sessionSource(s),
+      decision: decisionLabeller(store),
+      commitFiles: commitFilesOf(store),
+      supplement: found.supplement,
+      question: o.question,
+    });
     evidence = nothing
       ? { documents: [], references: {}, totalChars: 0 }
-      : buildEvidence(found.hits, {
+      : givenEvidence(store, {
           projectDir: o.projectDir,
-          sessionTitle: (s) => store.docs.sessionTitle(s),
-          sessionSource: (s) => store.files.sessionSource(s),
-          historyLabel: historyLabeller(store),
-          decision: decisionLabeller(store),
-          commitFiles: commitFilesOf(store),
-          notes: { system: found.system, features: found.features, perQuestion: found.perQuestion },
-          supplement: found.supplement,
-          question: o.question,
+          found: looked,
+          history,
+          labels: { decision: decisionLabeller(store), commitFiles: commitFilesOf(store) },
         });
+    // The overview, always first, and the passages are what came from the notes; the overview is no page.
+    const fromNotes = evidence.documents.filter((d) => d.kind === 'note').flatMap((d) => d.blocks);
+    const cited = Object.values(evidence.references).flatMap((r) =>
+      r.kind === 'note' && r.noteId !== OVERVIEW_NOTE ? [r.noteId] : [],
+    );
+    trace = {
+      ...trace,
+      pages: new Set(cited).size,
+      noteChars: fromNotes.reduce((n, b) => n + b.text.length, 0),
+    };
   } else {
     hits = retrieve(store, o.question, MAX_HITS, { kinds: ANSWER_KINDS });
     supplement = historySupplement(store, o.question, ANSWER_KINDS);
@@ -233,7 +249,7 @@ export function prepareAsk(
     ...trace,
     decisions: counted.filter((h) => h.kind === 'decision').length,
     historyHits: counted.filter((h) => h.kind !== 'code' && h.kind !== 'decision').length,
-    evidenceChars: evidence.totalChars,
+    evidenceChars: evidence.totalChars - trace.noteChars,
   };
   const likelyAbout: string[] = [];
   for (const id of o.notes?.workingContext ?? []) {
@@ -268,26 +284,18 @@ const CACHE_PREFIX_HEARD = ['Others: (loading the cache)'];
 
 /**
  * The request that loads the provider's prompt cache with the part of a meeting answer that does not change from one question to the next:
- * the rules, and either all the notes (when they fit the budget, so every answer sends them byte for byte) or the system page (when pages are
- * chosen for each question). It is built by the same functions an answer uses, from a selection made with no question, so the bytes up to the
+ * the rules and the overview of the project. It is built by the same functions an answer uses, so the bytes up to the
  * cache mark equal what every answer sends. After the mark it carries a fixed word and nothing heard, and it asks for the fewest tokens a model that reserves some output for its own reasoning still accepts (`CACHE_REQUEST_MAX_TOKENS`). Null when the
- * project has no notes. Pure: the caller decides whether and where to send it.
+ * project has no overview. Pure: the caller decides whether and where to send it.
  */
 export function buildCachePrefixRequest(
   store: Store,
   o: { projectDir: string; model: string; nativeCitations: boolean },
 ): LlmRequest | null {
-  const sel = selectKnowledge(store, '');
-  if (sel.system === null && sel.pages.length === 0) return null;
-  const evidence = buildEvidence([], {
+  const evidence = givenEvidence(store, {
     projectDir: o.projectDir,
-    sessionTitle: (s) => store.docs.sessionTitle(s),
-    sessionSource: (s) => store.files.sessionSource(s),
-    historyLabel: historyLabeller(store),
-    decision: decisionLabeller(store),
-    commitFiles: commitFilesOf(store),
-    notes: { system: sel.system, features: sel.pages, perQuestion: sel.perQuestion },
-    question: '',
+    found: null,
+    history: { documents: [], references: {}, totalChars: 0 },
   });
   if (evidence.documents.length === 0) return null;
   return buildAnswerRequest({

@@ -65,6 +65,7 @@ Test what a user, caller or attacker could notice: behaviour, security and priva
 - `safeStorage` is async on Electron 45+, so `initSecrets()` must finish before anything calls `getSecret()`.
 - Vitest needs a path with an uppercase drive letter (`D:\work\repo`). From `d:\...`, which some editors pass down, every file fails with "Cannot read properties of undefined (reading 'config')".
 - VS Code's extension host sets `ELECTRON_RUN_AS_NODE`, which makes `electron` run as plain Node. Unset it before launching Electron from an agent or tool shell.
+- The parser runs in the index worker only. Importing `src/main/brain/index/parse/` into code the main process runs, even through another module (the guide's packer is one that runs there), makes the build move tree-sitter into a shared chunk with no grammars beside it, and the built app reads every file by line patterns.
 - The embedding model runs through `onnxruntime-node` and `@huggingface/tokenizers` only. `@huggingface/transformers` brings in `sharp`, whose binaries are LGPL, and model downloads. On Linux, set `ONNXRUNTIME_NODE_INSTALL=skip` before `npm ci`, or the install script downloads CUDA files.
 - The model files in `resources/models/` are pinned by SHA-256 in `tests/main/brain/embed/embedder.test.ts`. A new model needs new hashes, a new `EMBED_MODEL` name (so old vectors are dropped) and a new measurement.
 - Capture loopback audio with echo cancellation, noise suppression and auto gain off. The default path clips.

@@ -21,7 +21,7 @@ export const AUTO_ANSWER_SWITCH = {
 
 export const SCREEN_SHARE_SWITCH = {
   label: 'Hide the meeting bar from screen shares',
-  tip: 'On: screen shares that respect Windows capture exclusion leave the bar out. Off: people you share your screen with see the bar.',
+  tip: 'On: screen-share apps that follow the Windows setting leave the bar out. Off: people you share your screen with see the bar.',
 } as const;
 
 /** The screen-share switch's explanation. macOS does not name Windows capture exclusion. */

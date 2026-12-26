@@ -1,6 +1,6 @@
 import {
   estimateStages,
-  TYPICAL_FEATURES,
+  TYPICAL_PREPARE_MINUTES,
   remainingText,
   stageRemaining,
   totalRemaining,
@@ -50,13 +50,18 @@ const LABELS: Partial<Record<BuildStageName, string>> = {
   map: 'Mapping the structure',
   decisions: 'Reading the history',
   pages: 'Writing each feature page',
-  system: 'Writing the system page',
+  files: 'Going through every file',
 };
 
-const BEFORE_READY: BuildStageName[] = ['map', 'decisions', 'pages', 'system'];
+const BEFORE_READY: BuildStageName[] = ['map', 'decisions', 'pages', 'files'];
 
 /** What a stage counts, in the words of a row. */
-const UNIT: Partial<Record<BuildStageName, string>> = { decisions: 'piece', pages: 'page', history: 'piece' };
+const UNIT: Partial<Record<BuildStageName, string>> = {
+  decisions: 'piece',
+  pages: 'page',
+  files: 'file',
+  history: 'piece',
+};
 
 function buildRowView(row: BuildStageRow, now: number, estimated: boolean, est: StageEstimates): RowView {
   const unit = UNIT[row.name];
@@ -93,11 +98,6 @@ function rowEstimate(row: BuildStageRow, now: number, est: StageEstimates): stri
   return remainingText(r.ms, r.moreThan);
 }
 
-/** The feature count this build has shown so far: known once the map is written. */
-function featuresOf(rows: ReadonlyArray<BuildStageRow>): number | undefined {
-  return rows.find((r) => r.name === 'pages')?.total ?? rows.find((r) => r.name === 'map')?.topics;
-}
-
 const capitalised = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** 'About 12 min left' or 'More than 12 min left', or null when nothing is left to estimate. */
@@ -106,23 +106,20 @@ function leftText(left: { ms: number; moreThan: boolean } | null): string | null
 }
 
 /**
- * Before the map has run the number of features is not known, so the time left is the same range the empty Home and the prepare sheet give
- * ('About 3 to 19 min left'); once it is known it is one figure from the same model.
+ * Where the project's files are not counted yet, the time left is the same range the empty Home and the prepare sheet give;
+ * once they are it is one figure from the same model.
  */
-function leftFor(
-  rows: ReadonlyArray<Readonly<BuildStageRow>>,
-  now: number,
-  features: number | undefined,
-): string | null {
-  if (features === undefined || !(features >= 1)) {
-    const lo = totalRemaining(rows, now, estimateStages({ topics: TYPICAL_FEATURES.min }));
-    const hi = totalRemaining(rows, now, estimateStages({ topics: TYPICAL_FEATURES.max }));
+function leftFor(rows: ReadonlyArray<Readonly<BuildStageRow>>, now: number, files: number | undefined): string | null {
+  if (files === undefined || !(files >= 1)) {
+    const { filesMin, filesMax } = TYPICAL_PREPARE_MINUTES;
+    const lo = totalRemaining(rows, now, estimateStages({ codeRoleFiles: filesMin }));
+    const hi = totalRemaining(rows, now, estimateStages({ codeRoleFiles: filesMax }));
     if (lo === null || hi === null) return null;
     const a = Math.round(lo.ms / 60_000);
     const b = Math.round(hi.ms / 60_000);
     return a >= b ? leftText(hi) : `${capitalised(`about ${Math.max(1, a)} to ${b} min`)} left`;
   }
-  return leftText(totalRemaining(rows, now, estimateStages({ topics: features })));
+  return leftText(totalRemaining(rows, now, estimateStages({ codeRoleFiles: files })));
 }
 
 /**
@@ -172,12 +169,13 @@ export function progressView(
   const build = reported.filter((r) => BEFORE_READY.includes(r.name));
   // Times left are estimates only for a build that listed its stages up front; nothing about a catch-up has been measured.
   const estimated = n.progress?.estimated === true;
-  const features = featuresOf(build);
-  const est = estimateStages({ topics: features });
+  // The build's own count of the files it goes through, once it has one.
+  const files = build.find((r) => r.name === 'files')?.total ?? p.summary?.codeRoleFiles;
+  const est = estimateStages({ codeRoleFiles: files });
   rows.push(...build.map((r) => buildRowView(r, now, estimated, est)));
   return {
     rows,
-    left: estimated ? leftFor(build, now, features) : null,
+    left: estimated ? leftFor(build, now, files) : null,
     note: build.some((r) => r.state !== 'done'),
   };
 }

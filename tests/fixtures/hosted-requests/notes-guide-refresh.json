@@ -1,0 +1,31 @@
+{
+  "method": "POST",
+  "path": "/v1/messages",
+  "headers": {
+    "anthropic-version": "2023-06-01",
+    "content-type": "<string>",
+    "x-howdunnit-page": "update:<hex32>"
+  },
+  "body": {
+    "max_tokens": 48000,
+    "messages": [
+      {
+        "content": [
+          {
+            "text": "<string>",
+            "type": "text"
+          }
+        ],
+        "role": "user"
+      }
+    ],
+    "model": "claude-sonnet-5-5",
+    "stream": true,
+    "system": [
+      {
+        "text": "<string>",
+        "type": "text"
+      }
+    ]
+  }
+}

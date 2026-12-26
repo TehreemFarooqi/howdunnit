@@ -42,69 +42,6 @@ export function docstringSpans(root: SyntaxNode): CommentRange[] {
   return out;
 }
 
-/**
- * The families of comment that a tool reads, each tested against the comment's text after its marker and the spaces that
- * follow it. Such a comment is part of how the code builds, generates or is checked, so a writer is shown it; every other
- * comment is blanked, because it can be out of date. A word in the middle of a sentence never counts: a form must open the
- * comment, and a word that only starts like a directive (a sentence about a linter) is not one, so each form names what follows.
- */
-export const TOOL_DIRECTIVE_FORMS: ReadonlyArray<RegExp> = [
-  // Go reads `go:build` (which files are part of a build), `go:generate`, `go:embed` and `go:linkname` and acts on them.
-  /^go:/,
-  // Code generators read markers such as `+kubebuilder:...`, `+genclient` and `+k8s:...`, and they decide what is generated.
-  /^\+[A-Za-z]/,
-  // TypeScript's compiler reads `@ts-ignore`, `@ts-expect-error`, `@ts-check` and `@ts-nocheck`; Flow reads `@flow`.
-  /^@ts-/,
-  /^@flow\b/,
-  // A triple-slash reference tells the TypeScript compiler which declaration file or library the file needs.
-  /^<reference\s/,
-  // Linters and formatters read these to switch a check on or off, or to configure a rule, for the lines near them.
-  /^eslint(?:-(?:disable|enable|env)(?:-next-line|-line)?\b|\s+(?:globals?|exported|env)\b|\s+[\w@/-]+\s*:)/,
-  /^tslint:/,
-  /^biome-ignore\b/,
-  /^prettier-ignore/,
-  /^fmt:\s*(?:off|on|skip)\b/,
-  /^isort:/,
-  /^flake8:/,
-  /^rubocop:/,
-  /^nolint/i,
-  /^noqa/i,
-  /^pylint:/,
-  /^swiftlint:/,
-  // Coverage tools read these to leave code out of a coverage count.
-  /^istanbul\s+(?:ignore|\w+:)/,
-  /^c8\s+ignore\b/,
-  // Type checkers read `type: ignore` and, in older Python, a type written as a comment (a name, a subscript or a call signature that ends the comment).
-  /^type:\s*ignore\b/,
-  /^type:\s*[\w.[\]"']+(?:\s*,\s*[\w.[\]"']+)*\s*$/,
-  /^type:\s*\([^)]*\)\s*->\s*[\w.[\], "']+$/,
-  /^pyright:/,
-  /^mypy:/,
-  // A pragma changes how a compiler treats the code that follows.
-  /^#?pragma\b/,
-  // The Python interpreter and editors read the encoding named in a coding line (PEP 263), with or without the `-*-` marks, and a modeline.
-  /^-\*-/,
-  /^coding[:=]/,
-  /^vim?:/,
-];
-
-/** The opening mark of a comment (line, doc, block or HTML-style) and the spaces after it. */
-const COMMENT_MARK = /^\s*(?:\/\/+|\/\*+|#+|--|<!--|\*+)?\s*/;
-
-/** A kept directive is one line of at most this many characters: a longer one is prose that happens to open like a directive. */
-export const MAX_DIRECTIVE_CHARS = 200;
-
-/**
- * Whether a comment's first line is a directive that a tool reads and so is kept for the writers. `atFileStart` says the comment
- * begins on the first line of the file, the only place a shebang line, which the operating system reads, counts.
- */
-export function isToolDirective(text: string, atFileStart: boolean): boolean {
-  if (text.length > MAX_DIRECTIVE_CHARS) return false;
-  if (atFileStart && text.startsWith('#!')) return true;
-  const body = text.replace(COMMENT_MARK, '');
-  return TOOL_DIRECTIVE_FORMS.some((form) => form.test(body));
-}
-
 /** The comment spans of a parsed file in source order, or null when there are more than MAX_COMMENT_RANGES. */
 export function commentRanges(root: SyntaxNode, extra?: (root: SyntaxNode) => CommentRange[]): CommentRange[] | null {
   const spans = root.descendantsOfType(COMMENT_TYPES).map(spanOf);

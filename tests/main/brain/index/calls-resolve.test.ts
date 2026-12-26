@@ -1,10 +1,11 @@
 import { tempDir } from '../../../helpers/temp';
+import { callEdges, type CallEdgeRow } from '../../../helpers/call-edges';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { resolveCalls } from '../../../../src/main/brain/index/calls';
 import { extractFacts } from '../../../../src/main/brain/index/facts';
-import { Store, type CallEdgeRow } from '../../../../src/main/brain/index/store';
+import { Store } from '../../../../src/main/brain/index/store';
 import { syncProject } from '../../../../src/main/brain/sync-project';
 import { fakeGit } from '../../../helpers/fake-git';
 import { createFixtureProject } from '../../../helpers/fixture-project';
@@ -23,11 +24,7 @@ async function build(
   const store = new Store(join(dir, 'i.db'));
   await load(store, files);
   const edges = (from: string, to?: string): CallEdgeRow[] => {
-    const out: CallEdgeRow[] = [];
-    for (const r of store.fileTable.fileIndexRows())
-      for (const s of store.symbols.symbolRefsOfFile(r.id))
-        for (const e of store.calls.callsFrom(s.id)) if (e.srcName === from && (!to || e.dstName === to)) out.push(e);
-    return out;
+    return callEdges(store).filter((e) => e.srcName === from && (!to || e.dstName === to));
   };
   return { store, edges };
 }
@@ -171,14 +168,9 @@ describe('resolving a use to a definition, by tier', () => {
     });
     const e = edges('Main', 'handleX');
     expect(e.map((x) => [x.kind, x.tier])).toEqual([['value', 'certain']]);
-    const unused = store.symbols
-      .symbolRefsOfFile(store.fileTable.fileIndexRows()[0].id)
-      .find((s) => s.name === 'Unused')!;
-    expect(store.calls.callsTo(unused.id)).toEqual([]);
-    const handle = store.symbols
-      .symbolRefsOfFile(store.fileTable.fileIndexRows()[0].id)
-      .find((s) => s.name === 'handleX')!;
-    expect(store.calls.callsTo(handle.id).map((x) => x.srcName)).toEqual(['Main']);
+    const into = (name: string) => callEdges(store).filter((x) => x.dstName === name);
+    expect(into('Unused')).toEqual([]);
+    expect(into('handleX').map((x) => x.srcName)).toEqual(['Main']);
     store.close();
   });
 
@@ -203,23 +195,6 @@ describe('a file read by the line patterns', () => {
   });
 });
 
-describe('the store', () => {
-  it('returns outgoing and incoming call edges of a symbol, certain first', async () => {
-    const { store } = await build({
-      'a.ts': 'export function a() { b(); c(); }\nfunction b() {}\n',
-      'z/c.ts': 'export function c() {}\n',
-    });
-    const a = store.symbols
-      .symbolRefsOfFile(store.fileTable.fileIndexRows().find((r) => r.rel === 'a.ts')!.id)
-      .find((s) => s.name === 'a')!;
-    expect(store.calls.callsFrom(a.id).map((e) => `${e.dstName}:${e.tier}`)).toEqual(['b:certain', 'c:probable']);
-    const c = store.symbols.symbolRefsOfFile(store.fileTable.fileIndexRows().find((r) => r.rel === 'z/c.ts')!.id)[0];
-    expect(store.calls.callsTo(c.id).map((e) => e.srcName)).toEqual(['a']);
-    expect(store.calls.callEdgeCount()).toBe(2);
-    store.close();
-  });
-});
-
 describe('a sync keeps the edges current', () => {
   it('a changed file updates its edges, and a deleted file removes the edges that touch it', async () => {
     const dir = tempDir('calls-sync-');
@@ -228,13 +203,10 @@ describe('a sync keeps the edges current', () => {
     const db = join(fx.base, 'i.db');
     writeFileSync(join(fx.project, 'src', 'main.ts'), 'export function main() { claimJobs(1); }\n');
     await syncProject({ git: fakeGit(), projectDir: fx.project, dbPath: db, claudeDir: fx.claudeDir });
-    const names = (s: Store): string[] => {
-      const out: string[] = [];
-      for (const r of s.fileTable.fileIndexRows())
-        for (const sym of s.symbols.symbolRefsOfFile(r.id))
-          for (const e of s.calls.callsFrom(sym.id)) out.push(`${e.srcName}>${e.dstName}`);
-      return out.sort();
-    };
+    const names = (s: Store): string[] =>
+      callEdges(s)
+        .map((e) => `${e.srcName}>${e.dstName}`)
+        .sort();
     let s = new Store(db);
     expect(names(s)).toEqual(['main>claimJobs']);
     s.close();
@@ -263,10 +235,7 @@ describe('a sync keeps the edges current', () => {
     expect(store.calls.callEdgeCount()).toBe(1);
     await load(store, { 'b.ts': 'export function b() {}\nexport function pad() {}\n' });
     expect(store.calls.callEdgeCount()).toBe(1);
-    const b = store.symbols
-      .symbolRefsOfFile(store.fileTable.fileIndexRows().find((r) => r.rel === 'b.ts')!.id)
-      .find((x) => x.name === 'b')!;
-    expect(store.calls.callsTo(b.id).map((e) => e.srcName)).toEqual(['a']);
+    expect(callEdges(store).map((e) => `${e.srcName}>${e.dstRel}:${e.dstName}`)).toEqual(['a>b.ts:b']);
     store.close();
   });
 });

@@ -1,23 +1,21 @@
 import type { BuildStageName, BuildStageRow } from '../../../shared/types';
 
 /** The stages in the order a build runs them. */
-export const STAGE_ORDER: readonly BuildStageName[] = ['map', 'decisions', 'pages', 'system', 'history'];
+export const STAGE_ORDER: readonly BuildStageName[] = ['map', 'decisions', 'pages', 'files', 'history'];
 
 export interface StageRows {
-  /** Starts a stage; a stage that was running ends now. `total` when the units are known at the start. */
+  /** Starts a stage, beside any that is running. `total` when the units are known at the start. */
   start(name: BuildStageName, total?: number): void;
-  /** A stage whose result is already stored: shown done at once, with no time. It does not end a stage that is running. */
+  /** A stage whose result is already stored: shown done at once, with no time. */
   skip(name: BuildStageName): void;
   /** Sets the units done (and the total, when given) of a stage. */
   count(name: BuildStageName, done: number, total?: number): void;
   /** Topics planned, for the map row. Ignored when 0. */
   topics(n: number): void;
-  /** Ends whatever is running. */
-  end(): void;
+  /** Ends this stage if it is running, or everything that is running. */
+  end(name?: BuildStageName): void;
   /** Removes every row that is still waiting: stages that were expected and never started. */
   dropWaiting(): void;
-  /** Removes one row, running or not. */
-  remove(name: BuildStageName): void;
   /** Expected stages and started stages, in stage order. */
   rows(): BuildStageRow[];
 }
@@ -25,6 +23,7 @@ export interface StageRows {
 interface Entry {
   state: BuildStageRow['state'];
   startedAt?: number;
+  countedAt?: number;
   ms?: number;
   done?: number;
   total?: number;
@@ -34,35 +33,32 @@ interface Entry {
 export function createStageRows(expected: BuildStageName[], now: () => number = Date.now): StageRows {
   const entries = new Map<BuildStageName, Entry>();
   for (const name of expected) entries.set(name, { state: 'waiting' });
-  let running: BuildStageName | null = null;
   let topicCount = 0;
 
-  const end = (): void => {
-    if (running === null) return;
-    const e = entries.get(running)!;
-    e.ms = Math.max(0, now() - (e.startedAt ?? now()));
-    e.state = 'done';
-    delete e.startedAt;
-    running = null;
+  const end = (name?: BuildStageName): void => {
+    for (const [n, e] of entries) {
+      if (e.state !== 'running' || (name !== undefined && n !== name)) continue;
+      e.ms = Math.max(0, now() - (e.startedAt ?? now()));
+      e.state = 'done';
+      delete e.startedAt;
+    }
   };
 
   return {
     start(name, total) {
-      end();
       const e = entries.get(name) ?? { state: 'waiting' as const };
       e.state = 'running';
       e.startedAt = now();
       delete e.ms;
+      delete e.countedAt;
       if (total !== undefined) {
         e.total = total;
         e.done = 0;
       }
       entries.set(name, e);
-      running = name;
     },
     skip(name) {
       const e = entries.get(name) ?? { state: 'waiting' as const };
-      if (running === name) running = null;
       e.state = 'done';
       delete e.startedAt;
       delete e.ms;
@@ -71,6 +67,7 @@ export function createStageRows(expected: BuildStageName[], now: () => number = 
     count(name, done, total) {
       const e = entries.get(name);
       if (!e) return;
+      if (done > (e.done ?? 0)) e.countedAt = now();
       e.done = done;
       if (total !== undefined) e.total = total;
     },
@@ -81,10 +78,6 @@ export function createStageRows(expected: BuildStageName[], now: () => number = 
     dropWaiting() {
       for (const [name, e] of entries) if (e.state === 'waiting') entries.delete(name);
     },
-    remove(name) {
-      entries.delete(name);
-      if (running === name) running = null;
-    },
     rows() {
       const out: BuildStageRow[] = [];
       for (const name of STAGE_ORDER) {
@@ -94,6 +87,7 @@ export function createStageRows(expected: BuildStageName[], now: () => number = 
           name,
           state: e.state,
           ...(e.state === 'running' && e.startedAt !== undefined ? { startedAt: e.startedAt } : {}),
+          ...(e.state === 'running' && e.countedAt !== undefined ? { countedAt: e.countedAt } : {}),
           ...(e.state === 'done' && e.ms !== undefined ? { ms: e.ms } : {}),
           ...(e.done !== undefined ? { done: e.done } : {}),
           ...(e.total !== undefined ? { total: e.total } : {}),

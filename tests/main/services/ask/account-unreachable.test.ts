@@ -39,9 +39,9 @@ describe('an answer that could not reach the server', () => {
   it('through the account says Howdunnit cannot be reached, with no provider id or jargon', async () => {
     expect(await failWith('howdunnit', refused)).toEqual([ACCOUNT_UNREACHABLE_SENTENCE]);
   });
-  it('through an own-key provider keeps the provider id and kind', async () => {
+  it('through an own-key provider names the provider and the connection', async () => {
     const [m] = await failWith('anthropic', refused);
-    expect(m).toContain('anthropic');
-    expect(m).toContain('network');
+    expect(m).toContain('Anthropic (Claude)');
+    expect(m).toContain('connection');
   });
 });

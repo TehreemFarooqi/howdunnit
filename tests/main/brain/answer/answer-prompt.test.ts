@@ -4,6 +4,7 @@ import {
   RULES_LABELLED,
   RULES_NATIVE,
   buildAnswerRequest,
+  LISTENERS,
 } from '../../../../src/main/brain/answer/prompt';
 import type { Evidence } from '../../../../src/main/brain/retrieve/evidence';
 
@@ -37,8 +38,10 @@ describe('buildAnswerRequest', () => {
     expect(req.documents).toEqual(evidence().documents);
     expect(req.messages).toHaveLength(1);
     expect(req.messages[0].role).toBe('user');
-    expect(req.messages[0].content).toBe(`${ANSWER_VOICE}\nAnswer shape: brief\nQuestion: Where is a defined?`);
-    expect((req.messages[0].content as string).endsWith('Where is a defined?')).toBe(true);
+    expect(req.messages[0].content).toBe(
+      `${ANSWER_VOICE}\nAnswer shape: brief\nQuestion: Where is a defined?\n${LISTENERS}`,
+    );
+    expect((req.messages[0].content as string).endsWith(`Where is a defined?\n${LISTENERS}`)).toBe(true);
   });
 
   it('keeps the system prompt byte-identical across answer shapes and puts the shape line in the user message', () => {
@@ -49,11 +52,15 @@ describe('buildAnswerRequest', () => {
     const why = ask('Why did we pick SQLite?');
     expect(steps.system).toEqual(brief.system);
     expect(why.system).toEqual(brief.system);
-    expect(brief.messages[0].content).toBe(`${ANSWER_VOICE}\nAnswer shape: brief\nQuestion: Where is a defined?`);
-    expect(steps.messages[0].content).toBe(
-      `${ANSWER_VOICE}\nAnswer shape: steps\nQuestion: Walk me through the login flow`,
+    expect(brief.messages[0].content).toBe(
+      `${ANSWER_VOICE}\nAnswer shape: brief\nQuestion: Where is a defined?\n${LISTENERS}`,
     );
-    expect(why.messages[0].content).toBe(`${ANSWER_VOICE}\nAnswer shape: why\nQuestion: Why did we pick SQLite?`);
+    expect(steps.messages[0].content).toBe(
+      `${ANSWER_VOICE}\nAnswer shape: steps\nQuestion: Walk me through the login flow\n${LISTENERS}`,
+    );
+    expect(why.messages[0].content).toBe(
+      `${ANSWER_VOICE}\nAnswer shape: why\nQuestion: Why did we pick SQLite?\n${LISTENERS}`,
+    );
   });
 
   it('keeps the rules block byte-identical whatever the evidence is (cache prefix stability)', () => {

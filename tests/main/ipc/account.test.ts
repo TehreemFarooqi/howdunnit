@@ -6,7 +6,7 @@ import type * as AccountIpc from '../../../src/main/ipc/account';
 import { tempDir } from '../../helpers/temp';
 import { ACCOUNT_CHANNELS, CHANNEL_AUDIENCE, INVOKE_ARGS, IPC } from '../../../src/shared/ipc-contract';
 import { settingsPatchSchema } from '../../../src/shared/settings-schema';
-import { NOT_FROM_THIS_WINDOW } from '../../../src/main/ipc/handle';
+import { NOT_FROM_THIS_WINDOW, VALUE_REFUSED } from '../../../src/main/ipc/handle';
 import { MEETING_RUNNING } from '../../../src/main/services/project/consent-text';
 
 const h = vi.hoisted(() => ({
@@ -223,8 +223,9 @@ describe('a page cannot choose the account provider through settings', () => {
     const before = settings().get().llm.provider;
     expect(settingsPatchSchema.safeParse({ llm: { provider: 'howdunnit' } }).success).toBe(false);
     expect(INVOKE_ARGS[IPC.settingsSet].safeParse([{ llm: { provider: 'howdunnit' } }]).success).toBe(false);
+    // A settings screen shows this message, so it names no channel.
     await expect(invoke(IPC.settingsSet, event(MAIN), { llm: { provider: 'howdunnit' } })).rejects.toThrow(
-      /invalid arguments/,
+      VALUE_REFUSED,
     );
     expect(settings().get().llm.provider).toBe(before);
   });

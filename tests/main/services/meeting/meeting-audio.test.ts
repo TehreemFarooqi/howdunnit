@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AudioSources, type AudioHost } from '../../../../src/main/services/meeting/meeting-audio';
 import type { SttHandlers, SttProvider } from '../../../../src/main/services/stt/provider';
 import { ListenRefusal } from '../../../../src/shared/account-reasons';
-import { setup } from '../../../helpers/meeting-service';
+import { setup, goneForGood } from '../../../helpers/meeting-service';
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
@@ -15,7 +15,7 @@ function rig(wantMic = false) {
     cut: vi.fn(),
     changed: vi.fn(),
     disconnected: vi.fn(),
-    unreachable: vi.fn(),
+    keyRefused: vi.fn(),
     refused: vi.fn(),
   };
   const opened: SttHandlers[] = [];
@@ -56,7 +56,7 @@ describe("a meeting's speech streams", () => {
       [1, 'others', 'two'],
       [2, 'others', 'three'],
     ]);
-    r.opened[1].onClose('error');
+    goneForGood(r.opened[1]);
     expect(r.host.disconnected).toHaveBeenCalledOnce();
   });
 
@@ -166,7 +166,6 @@ describe('listening through the account', () => {
       await flush();
       expect(r.audio.facts(false).micUnavailable).toBe(true);
       expect(r.host.refused).not.toHaveBeenCalled();
-      expect(r.host.unreachable).not.toHaveBeenCalled();
     });
 
     it('the microphone, because listening is paused: the meeting ends with that code', async () => {
@@ -188,7 +187,6 @@ describe('listening through the account', () => {
       r.audio.setOn('pc', true);
       await flush();
       expect(r.host.refused).toHaveBeenCalledExactlyOnceWith('rate_limited');
-      expect(r.host.unreachable).not.toHaveBeenCalled();
     });
   });
 

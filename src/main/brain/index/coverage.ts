@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   MISSING_ON_DISK,
   REINCLUDE_HINT,
@@ -7,8 +8,9 @@ import {
   skipLabel,
 } from '../../../shared/skip-labels';
 import type { CoverageSummary } from '../../../shared/types';
-import type { Coverage, ExclusionReason } from '../types';
+import type { Coverage, ExclusionReason, RepoProblem } from '../types';
 import { computerWord } from '../../../shared/platform';
+import { selfAndAncestors } from './paths';
 import { Store } from './store';
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
@@ -17,6 +19,28 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 export function unreadableChatLine(n: number): string {
   return `Skipped ${n} ${n === 1 ? 'chat' : 'chats'} that could not be read.`;
 }
+
+/** The window sentence for an index this version does not open: what is wrong and what to do. */
+export const OTHER_VERSION =
+  'This project’s index was made by another version of Howdunnit. Remove the project with Remove project in its menu, then add its folder again with Connect new project.';
+
+/** The window sentence for an index file SQLite cannot read. */
+export const INDEX_DAMAGED =
+  'The index of this project is damaged. Remove the project with Remove project in its menu, then add its folder again with Connect new project.';
+
+/** Window sentences for code that could not be read: what is wrong and what to do. */
+const CODE_UNREAD: Record<RepoProblem, string> = {
+  'no-git':
+    'The code was not read, because Git is not installed or cannot be found. Install Git, restart Howdunnit, then try again.',
+  'not-trusted':
+    'The code was not read: Git does not trust this folder, because it belongs to another user. Make yourself its owner, or add {folder} to Git’s safe.directory setting (git config --global --add safe.directory), then try again.',
+  remote:
+    'The code was not read, because the folder’s Git settings point to a folder on another computer. Change those settings, or use a copy of the project that is all on this computer, then try again.',
+  other:
+    'The code was not read, because Git could not read this folder. Run git status in the folder to see what Git says, then try again.',
+  'nothing-read':
+    'No code or settings that Howdunnit can read were found in this folder, and documents alone are not enough. Check that it is the right folder and that .gitignore does not leave its code out, then try again.',
+};
 
 /** Window sentences for a history source that could not be read. Chosen by source id. */
 const HISTORY_UNREAD: Record<string, string> = {
@@ -53,7 +77,7 @@ export function formatCoverage(c: Coverage): string {
   );
   if (!c.repo.problem) {
     const examples = Object.entries(c.repo.skippedExamples ?? {}).filter(([, e]) => e.length);
-    for (const [why, e] of examples.filter(([why]) => canReinclude(why)))
+    for (const [why, e] of examples.filter(([why]) => why !== MISSING_ON_DISK))
       lines.push(
         `    Skipped as ${skipLabel(why)}: ${c.repo.skipped[why] ?? e.length} (e.g. ${e.join(', ')}${(c.repo.skipped[why] ?? 0) > e.length ? ', …' : ''})`,
       );
@@ -123,14 +147,25 @@ export function formatCoverage(c: Coverage): string {
   return lines.join('\n');
 }
 
+/** The sentence for code that could not be read, with the folder Git wants to be told to trust: the repository's top. */
+function codeUnreadLine(reason: RepoProblem, projectDir: string): string {
+  const line = CODE_UNREAD[reason];
+  if (reason !== 'not-trusted') return line;
+  const top = selfAndAncestors(projectDir).find((dir) => existsSync(join(dir, '.git')));
+  return line.replace('{folder}', () => top ?? projectDir);
+}
+
 const day = (iso: string | undefined): string | undefined => iso?.slice(0, 10);
 
 /** The numbers and dates of a sync result, with no paths, for a window to show. */
 export function coverageSummary(c: Coverage): CoverageSummary {
   // Fixed wording only: the upstream text (git stderr, folder paths) stays in the local CLI output.
   const missing = c.repo.problem ? 0 : (c.repo.skipped[MISSING_ON_DISK] ?? 0);
+  // A folder that was read and holds nothing carries a reason and no problem of git's.
+  const reason = c.repo.problemReason ?? (c.repo.problem ? 'other' : undefined);
+  const codeProblem = reason && codeUnreadLine(reason, c.projectDir);
   const problems = [
-    c.repo.problem && 'Code not updated: git could not read the repository.',
+    codeProblem,
     missing > 0 && missingFilesSentence(missing),
     c.historyProblem && (HISTORY_UNREAD[c.historyProblemSource ?? 'claude-code'] ?? HISTORY_UNREAD['claude-code']),
     (c.unreadableChats ?? 0) > 0 ? unreadableChatLine(c.unreadableChats ?? 0) : undefined,
@@ -157,8 +192,18 @@ export function coverageSummary(c: Coverage): CoverageSummary {
     unreadableChats: c.unreadableChats ?? 0,
     ...(c.cursorNotice ? { notices: [cursorNoticeLine(c.cursorNotice, process.platform)] } : {}),
     problems,
+    ...(codeProblem ? { codeProblem } : {}),
+    ...(reason === 'nothing-read' ? { nothingRead: true as const } : {}),
     tookMs: c.tookMs,
   };
+}
+
+/** The sentence when the last read found nothing to write a guide from, or null: nothing is then sent to a provider. */
+export function nothingToRead(store: Store): string | null {
+  const raw = store.meta.get('coverage');
+  if (!raw) return null;
+  const { repo } = JSON.parse(raw) as Coverage;
+  return repo.problemReason === 'nothing-read' ? CODE_UNREAD['nothing-read'] : null;
 }
 
 export const CURSOR_NOTICE_KEY = 'cursor-notice';

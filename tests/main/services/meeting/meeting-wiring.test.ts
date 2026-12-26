@@ -1,3 +1,4 @@
+import { goneForGood } from '../../../helpers/meeting-service';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -64,6 +65,8 @@ const h = vi.hoisted(() => ({
   detect: vi.fn(async (..._a: unknown[]) => ({ ok: true, result: { kind: 'skip' } })),
   search: vi.fn((..._a: unknown[]) => [] as unknown[]),
   warm: vi.fn((..._a: unknown[]) => undefined),
+  warmLookup: vi.fn((..._a: unknown[]) => Promise.resolve()),
+  endLookup: vi.fn(),
   /** The answer cache's warm-up at meeting start (warmAnswerCache). */
   warmCache: vi.fn((..._a: unknown[]) => undefined),
   /** Every way Electron can put a dialog in front of the user: a meeting start opens none. */
@@ -146,6 +149,10 @@ vi.mock('../../../../src/main/services/project/projects', () => ({
   setActiveProject: (id: string) => {
     h.activeProjectId = id;
   },
+  indexPathFor: (id: string) => `/indexes/${id}.db`,
+}));
+vi.mock('../../../../src/main/services/lookup/lookups', () => ({
+  lookups: { warm: (...a: unknown[]) => h.warmLookup(...a), endMeeting: () => h.endLookup() },
 }));
 vi.mock('../../../../src/main/services/config/secrets', () => ({ getSecret: () => null }));
 vi.mock('../../../../src/main/services/stt/registry', () => ({
@@ -477,6 +484,8 @@ describe('the real meeting wiring (getMeeting)', () => {
     h.detect.mockClear();
     h.search.mockClear();
     h.warm.mockClear();
+    h.warmLookup.mockClear();
+    h.endLookup.mockClear();
     h.warmCache.mockClear();
     const { getMeeting, registerMeetingIpc } = await load();
     registerMeetingIpc();
@@ -484,6 +493,7 @@ describe('the real meeting wiring (getMeeting)', () => {
     await getMeeting().start(OVERLAY);
     expect(getMeeting().projectId()).toBe('p-two');
     expect(h.warm).toHaveBeenCalledExactlyOnceWith('p-two');
+    expect(h.warmLookup).toHaveBeenCalledExactlyOnceWith('/indexes/p-two.db', 'meeting');
     expect(h.warmCache).toHaveBeenCalledExactlyOnceWith('p-two', expect.any(AbortSignal), {});
     // project:set-active is accepted from either page: the real setter moves the active project to another one.
     const { setActiveProject } = await import('../../../../src/main/services/project/projects');
@@ -505,8 +515,10 @@ describe('the real meeting wiring (getMeeting)', () => {
     // The Answer key made its own call, which may not skip; the mock skipped, so the turn as heard was the question.
     expect(h.detect).toHaveBeenCalledTimes(2);
     expect(h.detect.mock.calls[1][1]).toMatchObject({ projectName: 'p-two', mustAnswer: true });
+    expect(h.endLookup).not.toHaveBeenCalled();
     getMeeting().stop();
     expect(getMeeting().projectId()).toBeNull();
+    expect(h.endLookup).toHaveBeenCalledTimes(1);
   });
 
   it('a detected question tells the bar with no payload: the question text stays in the main process', async () => {
@@ -548,7 +560,7 @@ describe('the real meeting wiring (getMeeting)', () => {
     expect(channels).toContain(IPC.evMeetingTranscript);
     expect(h.otherSend).not.toHaveBeenCalled();
     expect(h.mainSend).not.toHaveBeenCalled();
-    h.onClose!('error'); // the speech service goes away: the one end with a reason
+    goneForGood({ onClose: h.onClose! }); // the speech service goes away: the one end with a reason
     expect(h.mainSend).toHaveBeenCalledExactlyOnceWith(IPC.evMeetingEnded, { message: MSG_SPEECH_DISCONNECTED });
     expect(h.closeBar).toHaveBeenCalledOnce();
     expect(h.otherSend).not.toHaveBeenCalled();
@@ -582,7 +594,7 @@ describe('the real meeting wiring (getMeeting)', () => {
     await agree();
     const { getMeeting } = await import('../../../../src/main/services/registry');
     await getMeeting().start(OVERLAY);
-    h.onClose!('error');
+    goneForGood({ onClose: h.onClose! });
     expect(h.mainSend).toHaveBeenCalledOnce();
     expect(h.closeBar).toHaveBeenCalledOnce();
     overlayGone(); // the closed bar reports that it is gone
@@ -744,7 +756,11 @@ describe('a meeting ending ends its answer (A1, production wiring)', () => {
     await agree();
     await getMeeting().start(OVERLAY); // listening, nothing heard
     askTracker.begin(ev.sender, 'answer:error', undefined, 1);
-    await expect(h.handle.get(IPC.meetingAsk)!(ev, 2)).rejects.toThrow(MSG_NOTHING_HEARD);
+    await expect(h.handle.get(IPC.meetingAsk)!(ev, 2)).resolves.toEqual({
+      kind: 'error',
+      message: MSG_NOTHING_HEARD,
+      reason: 'nothing-heard',
+    });
     expect(h.cancel).toHaveBeenCalledTimes(1);
   });
 });

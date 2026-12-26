@@ -12,6 +12,9 @@
       {
         "content": [
           {
+            "cache_control": {
+              "type": "ephemeral"
+            },
             "citations": {
               "enabled": true
             },
@@ -29,9 +32,6 @@
             "type": "document"
           },
           {
-            "cache_control": {
-              "type": "ephemeral"
-            },
             "citations": {
               "enabled": true
             },

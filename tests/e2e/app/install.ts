@@ -1,7 +1,8 @@
 import type { CaptureSource } from '../../../src/shared/types';
 import type { ServiceOverrides } from '../../../src/main/services/registry';
 import type { InstallDeps } from '../../../src/main/test-loader';
-import { answerGate, fakeProvider } from './fake-llm';
+import { answerGate, fakeProvider, secondFakeProvider } from './fake-llm';
+import { received } from './received';
 import { FAKE_STT_ID, fakeSttProvider } from './fake-stt';
 import { scriptedNotes } from './notes-scripted';
 
@@ -43,6 +44,8 @@ export function install({
   }
   registerLlmProvider(fakeProvider);
   registerSttProvider(fakeSttProvider);
+  if (env.HOWDUNNIT_E2E_SECOND_PROVIDER === '1') registerLlmProvider(secondFakeProvider);
+  (globalThis as { __howdunnitReceived?: typeof received }).__howdunnitReceived = received;
   const overrides: ServiceOverrides = {
     sttProviderId: FAKE_STT_ID,
     captureSource,

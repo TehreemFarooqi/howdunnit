@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MeetingService, MeetingDeps } from '../../../../src/main/services/meeting/meeting';
 import type { SttHandlers, SttSession } from '../../../../src/main/services/stt/provider';
-import { OVERLAY, note, setup as buildService } from '../../../helpers/meeting-service';
+import { OVERLAY, note, setup as buildService, goneForGood } from '../../../helpers/meeting-service';
 
 async function setup(over: Partial<MeetingDeps> = {}) {
   const handlers: SttHandlers[] = [];
@@ -160,7 +160,7 @@ describe('the end of a meeting', () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const s = await setup();
     s.svc.noteAnswer({ coverage: 'covered', topicIds: [], text: 'x', notFound: false });
-    (s.handlers[0] as unknown as { onClose(): void }).onClose();
+    goneForGood(s.handlers[0]);
     expect(s.svc.status().state).toBe('error');
     expect(spy.mock.calls.map((c) => String(c[0]))).toEqual(['[meeting] answers: 1, gaps: 0']);
   });

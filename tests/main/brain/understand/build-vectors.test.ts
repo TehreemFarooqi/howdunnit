@@ -7,7 +7,8 @@ import {
   sectionsWithoutVector,
 } from '../../../../src/main/brain/understand/section-vectors';
 import { buildNotes } from '../../../../src/main/services/notes/build/orchestrator';
-import { buildDeps, newStore, seedMap, stagedAgent } from '../../../helpers/staged-agent';
+import { buildDeps } from '../../../helpers/staged-agent';
+import { codeStore, guideAgent, type GuideCall } from '../../../helpers/guide-agent';
 import { fakeEmbedder } from '../../../helpers/fake-embedder';
 import { rawSql } from '../../../helpers/raw-sql';
 
@@ -16,8 +17,7 @@ import { rawSql } from '../../../helpers/raw-sql';
 
 let store: Store;
 beforeEach(() => {
-  store = newStore();
-  seedMap(store);
+  store = codeStore();
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -61,9 +61,12 @@ describe('the build and the section vectors', () => {
     const embedStarted = latch();
     const readySeen = latch();
     const inner = fakeEmbedder();
+    let ready = false;
     const embedder: Embedder = {
       model: inner.model,
       async embed(text, kind) {
+        // The files' own vectors are made before the project is ready; what is embedded after that is the sections'.
+        if (!ready) return inner.embed(text, kind);
         embedStarted.open();
         await gate.promise;
         return inner.embed(text, kind);
@@ -72,10 +75,12 @@ describe('the build and the section vectors', () => {
     };
     const build = buildNotes(
       buildDeps(store, {
-        run: stagedAgent().run,
+        run: guideAgent().run,
         embedder: async () => embedder,
         onProgress: (p) => {
-          if (p.ready) readySeen.open();
+          if (!p.ready) return;
+          ready = true;
+          readySeen.open();
         },
       }),
     );
@@ -88,11 +93,10 @@ describe('the build and the section vectors', () => {
   });
 
   it('ends with every section embedded and adds no stage and no spend', async () => {
-    const base = await buildNotes(buildDeps(store, { run: stagedAgent().run }));
-    const second = newStore();
+    const base = await buildNotes(buildDeps(store, { run: guideAgent().run }));
+    const second = codeStore();
     try {
-      seedMap(second);
-      const r = await buildNotes(buildDeps(second, { run: stagedAgent().run, embedder: async () => fakeEmbedder() }));
+      const r = await buildNotes(buildDeps(second, { run: guideAgent().run, embedder: async () => fakeEmbedder() }));
       expect(r.reason).toBe('finished');
       expect(r.stages.map((s) => s.name)).toEqual(base.stages.map((s) => s.name));
       expect(r.spentUsd).toBeCloseTo(base.spentUsd, 10);
@@ -117,36 +121,41 @@ describe('the build and the section vectors', () => {
     let on = true;
     const embedder = fakeEmbedder();
     const g = guard();
+    /** How many texts had been embedded when the project became ready: those of the files. */
+    let before: number | undefined;
     const r = await buildNotes(
       buildDeps(store, {
-        run: stagedAgent().run,
+        run: guideAgent().run,
         consent: () => ({ on }),
         embedder: async () => embedder,
         vectorSyncGuard: g.fn,
         onProgress: (p) => {
-          if (p.ready) on = false;
+          if (!p.ready) return;
+          before ??= embedder.calls.length;
+          on = false;
         },
       }),
     );
     expect(r.reason).toBe('consent');
     // The syncs saw the stop: nothing was embedded, and no sync is running now.
-    expect(embedder.calls).toHaveLength(0);
+    expect(embedder.calls).toHaveLength(before!);
+    expect(sectionVectors(store, M)).toEqual([]);
     expect(g.held()).toBe(0);
   });
 
-  it('a build that has been stopped does not load the model for its final sync', async () => {
+  it('a build that has been stopped does not load the model again for its final sync', async () => {
     for (const how of ['abort', 'meeting'] as const) {
-      const s = newStore();
+      const s = codeStore();
       try {
-        seedMap(s);
         const controller = new AbortController();
         let meeting = false;
-        let calls = 0;
         const embedder = vi.fn(async () => fakeEmbedder());
-        const agent = stagedAgent({
-          onCall: () => {
-            // The second page call: the first page has been written, so there are pages to embed.
-            if (++calls === 2) {
+        let loads = -1;
+        const agent = guideAgent({
+          onCall: (c: GuideCall) => {
+            // The closing chapters are asked for after the opening is stored, so there are pages to embed.
+            if (c.kind === 'chapters') {
+              loads = embedder.mock.calls.length;
               if (how === 'abort') controller.abort();
               else meeting = true;
             }
@@ -156,7 +165,9 @@ describe('the build and the section vectors', () => {
           buildDeps(s, { run: agent.run, signal: controller.signal, meetingActive: () => meeting, embedder }),
         );
         expect(r.reason, how).not.toBe('finished');
-        expect(embedder, how).not.toHaveBeenCalled();
+        expect(loads, how).toBeGreaterThanOrEqual(0);
+        expect(embedder.mock.calls.length, how).toBe(loads);
+        expect(sectionVectors(s, M), how).toEqual([]);
       } finally {
         s.close();
       }
@@ -167,16 +178,23 @@ describe('the build and the section vectors', () => {
     const g = guard();
     const seen: number[] = [];
     const inner = fakeEmbedder();
+    let ready = false;
     const embedder: Embedder = {
       model: inner.model,
       async embed(text, kind) {
-        seen.push(g.held());
+        // The files' vectors are part of the build itself; the sections are synced once the project is ready.
+        if (ready) seen.push(g.held());
         return inner.embed(text, kind);
       },
       close: async () => undefined,
     };
     const r = await buildNotes(
-      buildDeps(store, { run: stagedAgent().run, embedder: async () => embedder, vectorSyncGuard: g.fn }),
+      buildDeps(store, {
+        run: guideAgent().run,
+        embedder: async () => embedder,
+        vectorSyncGuard: g.fn,
+        onProgress: (p) => (ready ||= p.ready === true),
+      }),
     );
     expect(r.reason).toBe('finished');
     expect(seen.length).toBeGreaterThan(0);
@@ -184,12 +202,11 @@ describe('the build and the section vectors', () => {
     expect(g.started()).toBeGreaterThanOrEqual(2); // the ready-time sync and the final one
     expect(g.held()).toBe(0);
     const failing = guard();
-    const s = newStore();
+    const s = codeStore();
     try {
-      seedMap(s);
       const f = await buildNotes(
         buildDeps(s, {
-          run: stagedAgent().run,
+          run: guideAgent().run,
           embedder: async () => Promise.reject(new Error('x')),
           vectorSyncGuard: failing.fn,
         }),
@@ -203,7 +220,7 @@ describe('the build and the section vectors', () => {
   });
 
   it('a cap that is reached does not stop the final sync', async () => {
-    const agent = stagedAgent();
+    const agent = guideAgent();
     const r = await buildNotes(
       buildDeps(store, { run: agent.run, consent: () => ({ on: true }), embedder: async () => fakeEmbedder() }),
     );
@@ -211,16 +228,11 @@ describe('the build and the section vectors', () => {
     expect(sectionsWithoutVector(store, M)).toEqual([]);
   });
 
-  it('never fails the build: an embedder that cannot load, throws or fails', async () => {
-    for (const embedder of [
-      async () => null,
-      async (): Promise<Embedder> => Promise.reject(new Error('x')),
-      async () => fakeEmbedder({ fail: true }),
-    ]) {
-      const s = newStore();
+  it('never fails the build when the model cannot be loaded', async () => {
+    for (const embedder of [async () => null, async (): Promise<Embedder> => Promise.reject(new Error('x'))]) {
+      const s = codeStore();
       try {
-        seedMap(s);
-        const r = await buildNotes(buildDeps(s, { run: stagedAgent().run, embedder }));
+        const r = await buildNotes(buildDeps(s, { run: guideAgent().run, embedder }));
         expect(r.reason).toBe('finished');
         expect(sectionVectors(s, M)).toEqual([]);
       } finally {
@@ -229,8 +241,17 @@ describe('the build and the section vectors', () => {
     }
   });
 
+  it('finishes without vectors when the loaded model cannot embed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const r = await buildNotes(
+      buildDeps(store, { run: guideAgent().run, embedder: async () => fakeEmbedder({ fail: true }) }),
+    );
+    expect(r.reason).toBe('finished');
+    expect(sectionVectors(store, M)).toEqual([]);
+  });
+
   it('without an embedder the build is unchanged and makes no vectors', async () => {
-    const r = await buildNotes(buildDeps(store, { run: stagedAgent().run }));
+    const r = await buildNotes(buildDeps(store, { run: guideAgent().run }));
     expect(r.reason).toBe('finished');
     expect(sectionVectors(store, M)).toEqual([]);
     expect(Object.keys(r)).not.toContain('vectors');

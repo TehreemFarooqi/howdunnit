@@ -77,11 +77,11 @@ describe('prepareAsk with notes', () => {
       nativeCitations: true,
       notes: {},
     });
-    expect(r.request!.documents!.map((d) => d.title)).toEqual(['Project note: Overview', 'Project note: Billing']);
+    expect(r.request!.documents!.map((d) => d.title)).toEqual(['Overview of x']);
     s.close();
   });
 
-  it('sends all notes byte-identically for any question, last note cacheable, rules block marked', () => {
+  it('sends the overview byte-identically for any question, cacheable, rules block marked', () => {
     const s = new Store(':memory:');
     const t = new NoteTree(s);
     t.put({ id: 'system', kind: 'system', parent: null, title: 'Overview', text: '## A\nB', ...base });
@@ -99,13 +99,9 @@ describe('prepareAsk with notes', () => {
     const a = ask('how are invoices made');
     const b = ask('where do login sessions live');
     const notesOf = (r: typeof a) => JSON.stringify(r.documents!.filter((d) => d.kind === 'note'));
-    expect(a.documents!.map((d) => d.title)).toEqual([
-      'Project note: Overview',
-      'Project note: Auth',
-      'Project note: Billing',
-    ]);
+    expect(a.documents!.map((d) => d.title)).toEqual(['Overview of x']);
     expect(notesOf(a)).toBe(notesOf(b));
-    expect(a.documents!.filter((d) => d.cacheable).map((d) => d.title)).toEqual(['Project note: Billing']);
+    expect(a.documents!.filter((d) => d.cacheable).map((d) => d.title)).toEqual(['Overview of x']);
     expect(a.system.filter((x) => x.cacheable)).toHaveLength(1);
     s.close();
   });

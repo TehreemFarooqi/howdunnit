@@ -17,6 +17,7 @@ import type { NotesBuildDeps } from '../../../../src/main/services/notes/build/t
 import type { RunAgentOptions, RunAgentResult } from '../../../../src/main/services/llm/ai-sdk';
 import { EXTRACT_MODELS } from '../../../../src/shared/models';
 import { createFixtureProject, type Fixture } from '../../../helpers/fixture-project';
+import { guideAgent } from '../../../helpers/guide-agent';
 import {
   SHA1,
   SHA2,
@@ -80,9 +81,18 @@ describe('buildNotes with mining', () => {
     cacheWriteTokens: 0,
     estimatedCost: cost,
   });
+  /** The stand-in model: `writer` holds the calls that write the guide, `mining` those that read the history. */
   function fake(log: Log, miningCost = 0.02, writerCost = 0.02): NonNullable<NotesBuildDeps['run']> {
+    const agent = guideAgent({
+      parts: [
+        { title: 'Queue', file: 'src/queue.ts' },
+        { title: 'Billing', file: 'src/billing.ts' },
+        { title: 'Releases', file: 'src/notes.ts' },
+      ],
+      stepCost: writerCost,
+    });
     return async (opts) => {
-      if (Object.keys(opts.tools).length === 0) {
+      if (opts.instructions === MINING_INSTRUCTIONS) {
         log.mining.push(opts);
         log.order.push('mining');
         return {
@@ -94,13 +104,7 @@ describe('buildNotes with mining', () => {
       }
       log.writer.push(opts);
       log.order.push('writer');
-      opts.onStep?.({ stepNumber: 0, text: '', toolCalls: [], usage: usage(writerCost) });
-      return {
-        text: 'done',
-        toolCalls: [],
-        usage: usage(writerCost),
-        stoppedAtStepLimit: false,
-      } satisfies RunAgentResult;
+      return agent.run(opts);
     };
   }
   function bdeps(store: Store, over: Partial<NotesBuildDeps>): NotesBuildDeps {
@@ -124,14 +128,15 @@ describe('buildNotes with mining', () => {
     const r = await buildNotes(
       bdeps(store, { run: fake(log), onProgress: (p) => p.reading && reading.push(p.reading) }),
     );
-    // The planner runs first and hands in no map here; the history is read anyway.
-    expect(log.order).toEqual(['writer', 'mining']);
+    // The opening is asked for first; the history is read beside the parts.
+    expect(log.order[0]).toBe('writer');
+    expect(log.order.filter((c) => c === 'mining')).toHaveLength(1);
     expect(log.mining[0]).toMatchObject({ model: EXTRACT_MODELS.anthropic, maxSteps: 1, tools: {} });
     expect(log.mining[0].instructions).toBe(MINING_INSTRUCTIONS);
     for (const o of [...log.mining, ...log.writer]) expect(JSON.stringify(o)).not.toContain('temperature');
     expect(store.decisions.all().map((d) => d.title)).toEqual(['Use SQLite for the queue']);
-    expect(reading.at(-1)).toEqual({ done: 1, total: 1 });
-    expect(r.spentUsd).toBeCloseTo(0.04, 10);
+    expect(reading.filter((x) => x.total > 0).at(-1)).toEqual({ done: 1, total: 1 }); // the later pass reports nothing to read
+    expect(r.spentUsd).toBeCloseTo(0.02 * log.order.length, 10); // every call once
     store.close();
   });
 
@@ -139,8 +144,10 @@ describe('buildNotes with mining', () => {
     const store = openStore();
     const log: Log = { mining: [], writer: [], order: [] };
     const r = await buildNotes(bdeps(store, { run: fake(log) }));
-    const [first, second] = r.stages;
-    expect(first.name).toBe('map'); // the decisions stage follows the map
+    const names = r.stages.map((st) => st.name);
+    expect(names.indexOf('decisions')).toBeGreaterThan(names.indexOf('map'));
+    expect(names.filter((n) => n === 'decisions')).toHaveLength(1);
+    const second = r.stages.find((st) => st.name === 'decisions')!;
     expect(second).toMatchObject({ name: 'decisions', steps: 1, inputTokens: 100, outputTokens: 50 });
     expect(second.costUsd).toBeCloseTo(0.02, 10);
     expect(second.ms).toBeGreaterThanOrEqual(0);
@@ -165,8 +172,8 @@ describe('buildNotes with mining', () => {
     const log: Log = { mining: [], writer: [], order: [] };
     const r = await buildNotes(bdeps(store, { run: fake(log, 0.02), consent: () => ({ on: true }) }));
     expect(log.mining).toHaveLength(3);
-    // The planner spent 0.02 first; each of the three mining calls spent 0.02.
-    expect(r.spentUsd).toBeCloseTo(0.08, 10);
+    // Every call spent 0.02, the three mining calls among them.
+    expect(r.spentUsd).toBeCloseTo(0.02 * log.order.length, 10);
     expect(r.stages.find((st) => st.name === 'decisions')!.costUsd).toBeCloseTo(0.06, 10);
     store.close();
   });
@@ -175,19 +182,23 @@ describe('buildNotes with mining', () => {
     const store = openStore();
     const log: Log = { mining: [], writer: [], order: [] };
     let on = true;
+    let asked = 0;
     const run = fake(log);
     const r = await buildNotes(
       bdeps(store, {
         consent: () => ({ on }),
         run: async (o) => {
           const out = await run(o);
-          if (Object.keys(o.tools).length === 0) on = false;
+          if (o.instructions === MINING_INSTRUCTIONS) {
+            on = false;
+            asked = log.order.length;
+          }
           return out;
         },
       }),
     );
     expect(r.reason).toBe('consent');
-    expect(log.writer).toHaveLength(1); // the planner, before the history was read
+    expect(log.order).toHaveLength(asked); // nothing is asked once the agreement is off
     store.close();
   });
 
@@ -216,14 +227,14 @@ describe('buildNotes with mining', () => {
     const outer = new AbortController();
     let seen: AbortSignal | undefined;
     let startedAt = false;
-    const planner = fake({ mining: [], writer: [], order: [] });
+    const writer = fake({ mining: [], writer: [], order: [] });
     const r = await buildNotes(
       bdeps(store, {
         signal: outer.signal,
-        // The planner answers at once; the mining call (no tools) waits for the abort.
+        // The guide is answered at once; the mining call waits for the abort.
         run: (o) =>
-          Object.keys(o.tools).length > 0
-            ? planner(o)
+          o.instructions !== MINING_INSTRUCTIONS
+            ? writer(o)
             : new Promise((_resolve, reject) => {
                 seen = o.signal;
                 startedAt = !!o.signal?.aborted;
@@ -246,6 +257,7 @@ describe('buildNotes with mining', () => {
       const store = openStore(10);
       const log: Log = { mining: [], writer: [], order: [] };
       let changed = false;
+      let asked = 0;
       const run = fake(log);
       const r = await buildNotes(
         bdeps(store, {
@@ -253,14 +265,17 @@ describe('buildNotes with mining', () => {
           currentProvider: () => (reason === 'provider' && changed ? 'openai' : 'anthropic'),
           run: async (o) => {
             const out = await run(o);
-            if (Object.keys(o.tools).length === 0) changed = true;
+            if (o.instructions === MINING_INSTRUCTIONS && !changed) {
+              changed = true;
+              asked = log.order.length;
+            }
             return out;
           },
         }),
       );
       expect(r.reason).toBe(reason);
       expect(log.mining).toHaveLength(8);
-      expect(log.writer).toHaveLength(1); // the planner, before the history was read
+      expect(log.order).toHaveLength(asked); // nothing is asked once it changed
       expect(buildEpisodes(store)).toHaveLength(2); // the eight calls in flight were stored, the other two were not started
       store.close();
     });

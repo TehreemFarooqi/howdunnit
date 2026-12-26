@@ -7,6 +7,7 @@ import { IPC } from '../../../src/shared/ipc-contract';
 
 // The Store build offers one way to answer and listen: the Howdunnit account. No channel there takes an own key, tests one, or lists
 // what an own-key provider offers, whatever a page sends. The GitHub build keeps every one of them.
+import { VALUE_REFUSED } from '../../../src/main/ipc/handle';
 
 const h = vi.hoisted(() => ({
   handle: new Map<string, (e: unknown, ...a: unknown[]) => Promise<unknown>>(),
@@ -94,14 +95,14 @@ const OWN_KEY_IDS = ['anthropic', 'openai', 'gemini', 'openai-compatible', 'deep
 describe('the Store build takes no own key', () => {
   it.each(OWN_KEY_IDS)('secrets:set refuses the %s key and stores nothing', async (id) => {
     await register('store');
-    expect(await outcome(call(IPC.secretsSet, id, 'a-value'))).toMatch(/invalid arguments/);
-    expect(await outcome(call(IPC.secretsSet, id, ''))).toMatch(/invalid arguments/); // clearing one is refused as well
+    expect(await outcome(call(IPC.secretsSet, id, 'a-value'))).toBe(VALUE_REFUSED);
+    expect(await outcome(call(IPC.secretsSet, id, ''))).toBe(VALUE_REFUSED); // clearing one is refused as well
     expect(h.stored).toEqual([]);
   });
 
   it('secrets:set refuses the account token id too: a page never writes it', async () => {
     await register('store');
-    expect(await outcome(call(IPC.secretsSet, 'howdunnit', 'x'))).toMatch(/invalid arguments/);
+    expect(await outcome(call(IPC.secretsSet, 'howdunnit', 'x'))).toBe(VALUE_REFUSED);
     expect(h.stored).toEqual([]);
   });
 
@@ -145,8 +146,8 @@ describe('the GitHub build keeps every own-key channel', () => {
 
   it('secrets:set still refuses an id that is not a key slot', async () => {
     await register('github');
-    expect(await outcome(call(IPC.secretsSet, 'howdunnit', 'x'))).toMatch(/invalid arguments/);
-    expect(await outcome(call(IPC.secretsSet, 'nothing', 'x'))).toMatch(/invalid arguments/);
+    expect(await outcome(call(IPC.secretsSet, 'howdunnit', 'x'))).toBe(VALUE_REFUSED);
+    expect(await outcome(call(IPC.secretsSet, 'nothing', 'x'))).toBe(VALUE_REFUSED);
     expect(h.stored).toEqual([]);
   });
 

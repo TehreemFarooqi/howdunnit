@@ -1,7 +1,8 @@
 import type { CoverageSummary, SyncProgress } from '../../shared/types';
-import { coverageSummary } from './index/coverage';
+import { coverageSummary, INDEX_DAMAGED, OTHER_VERSION } from './index/coverage';
 import type { GitRunner } from './index/git';
-import { errorCode } from './model/errors';
+import { IndexSchemaError } from './index/store';
+import { errorCode, isDamaged, isDiskFull } from './model/errors';
 import { syncProject } from './sync-project';
 
 export interface IndexJobInput {
@@ -17,9 +18,18 @@ export interface IndexJobInput {
 export type IndexJobMessage =
   | { type: 'progress'; progress: SyncProgress }
   | { type: 'done'; summary: CoverageSummary }
-  | { type: 'error'; message: string };
+  /** `actionable`: the message says what the person can do about it, and is shown to them. */
+  | { type: 'error'; message: string; actionable?: true };
 
 const THROTTLE_MS = 100;
+
+const DISK_FULL = 'What was read could not be saved, because the disk is full. Free some space, then try again.';
+/** The sentence for a failure the person can act on, or undefined. */
+function actionOf(err: unknown): string | undefined {
+  if (err instanceof IndexSchemaError) return OTHER_VERSION;
+  if (isDamaged(err)) return INDEX_DAMAGED;
+  return isDiskFull(err) ? DISK_FULL : undefined;
+}
 
 /**
  * Runs one sync and reports to `post`. Phase changes and the first and last file always get through; the
@@ -44,6 +54,8 @@ export async function runIndexJob(
     });
     post({ type: 'done', summary: coverageSummary(coverage) });
   } catch (err) {
+    const action = actionOf(err);
+    if (action !== undefined) return post({ type: 'error', message: action, actionable: true });
     const code = errorCode(err);
     post({ type: 'error', message: `Indexing failed${code === undefined ? '' : ` (${code})`}` });
   }

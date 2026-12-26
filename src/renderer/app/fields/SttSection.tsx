@@ -3,7 +3,7 @@ import type { ProviderInfo, VerifyResult } from '../../../shared/types';
 import { listensThroughAccount } from '../../../shared/account-listening';
 import { requestGate } from '../../common/request-gate';
 import type { SettingsProps } from '../useSettings';
-import { KeyField } from './KeyField';
+import { KeyField, unsavedKeyResult } from './KeyField';
 import { sttNeedsKeyField } from './stt-key-field';
 import { verifyCall, VerifyResultView } from './LlmSection';
 
@@ -30,10 +30,19 @@ type SttSectionProps = SettingsProps & {
   onFocused?: (focus: number) => void;
   /** Called with each test result, and with null when a change makes the last result stale (first-run setup waits for a good one). */
   onVerify?: (r: VerifyResult | null) => void;
+  /** Told whether the chosen provider has a stored key, once that is known and after each save. */
+  onKeyStored?: (stored: boolean) => void;
 };
 
 /** The own-key transcription fields: provider, key and a Test button. */
-function KeyedSttSection({ settings, update, focus, onFocused, onVerify }: SttSectionProps): React.JSX.Element {
+function KeyedSttSection({
+  settings,
+  update,
+  focus,
+  onFocused,
+  onVerify,
+  onKeyStored,
+}: SttSectionProps): React.JSX.Element {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [keyStatus, setKeyStatus] = useState<Record<string, boolean>>({});
   const [verify, setVerifyState] = useState<VerifyResult | null>(null);
@@ -43,6 +52,7 @@ function KeyedSttSection({ settings, update, focus, onFocused, onVerify }: SttSe
   };
   const verifyGate = useRef(requestGate()).current;
   const keyRef = useRef<HTMLInputElement>(null);
+  const [typingKey, setTypingKey] = useState(false);
   const providerId = useId();
 
   useEffect(() => {
@@ -65,8 +75,10 @@ function KeyedSttSection({ settings, update, focus, onFocused, onVerify }: SttSe
   }, [focus]);
 
   const id = settings.stt.provider;
+  useEffect(() => onKeyStored?.(!!keyStatus[id]), [keyStatus, id]);
   const testConnection = async (): Promise<void> => {
     const show = verifyGate.guard(setVerify);
+    if (typingKey) return show(unsavedKeyResult(!!keyStatus[id]));
     show(await verifyCall(() => window.howdunnit.providerVerify('stt', id)));
   };
   return (
@@ -83,6 +95,7 @@ function KeyedSttSection({ settings, update, focus, onFocused, onVerify }: SttSe
           onChange={(e) => {
             verifyGate.invalidate();
             setVerify(null);
+            setTypingKey(false); // the key box is made again for the new provider
             void update({ stt: { provider: e.target.value } });
           }}
         >
@@ -94,7 +107,14 @@ function KeyedSttSection({ settings, update, focus, onFocused, onVerify }: SttSe
         </select>
       </div>
       {sttNeedsKeyField(id) && (
-        <KeyField key={id} providerId={id} hasKey={!!keyStatus[id]} onSaved={setKeyStatus} inputRef={keyRef} />
+        <KeyField
+          key={id}
+          providerId={id}
+          hasKey={!!keyStatus[id]}
+          onSaved={setKeyStatus}
+          inputRef={keyRef}
+          onTypingChange={setTypingKey}
+        />
       )}
       <div className="field">
         <button

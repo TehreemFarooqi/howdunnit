@@ -1,5 +1,5 @@
 import React from 'react';
-import { TYPICAL_PREPARE_MINUTES } from '../../../shared/estimate';
+import { rangeText, TYPICAL_PREPARE_MINUTES } from '../../../shared/estimate';
 import { ConnectError } from './ConnectError';
 
 // The loop path is the one in design-system/components/FilmStrip/preview.html (viewBox 0 0 300 120).
@@ -90,7 +90,7 @@ export function EmptyHome({
         {connectError && <ConnectError message={connectError} />}
         {/* An estimate from the builds measured so far, not a promise. */}
         <p className="hd-label">
-          {`Takes about ${TYPICAL_PREPARE_MINUTES.min} to ${TYPICAL_PREPARE_MINUTES.max} minutes for a project of ${TYPICAL_PREPARE_MINUTES.featuresMin} to ${TYPICAL_PREPARE_MINUTES.featuresMax} features (an estimate from ${TYPICAL_PREPARE_MINUTES.n} builds${account ? '' : ' on Claude'}).`}
+          {`Takes about ${rangeText(TYPICAL_PREPARE_MINUTES.min, TYPICAL_PREPARE_MINUTES.max)} minutes for a project of ${rangeText(TYPICAL_PREPARE_MINUTES.filesMin, TYPICAL_PREPARE_MINUTES.filesMax)} files of code and configuration (an estimate from ${TYPICAL_PREPARE_MINUTES.n} builds${account ? '' : ' on Claude'}).`}
         </p>
       </div>
       <Strip />

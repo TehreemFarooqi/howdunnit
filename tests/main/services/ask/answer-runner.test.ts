@@ -200,7 +200,7 @@ describe('runAnswer', () => {
     const { sink, events } = sinkSpy();
     await runAnswer(sink, request, deps(bad));
     expect(calls).toEqual(['claude-sonnet-5-5']);
-    expect(events).toEqual(['error:bad: rate limit (HTTP 429)']);
+    expect(events).toEqual([expect.stringMatching(/^error:bad is limiting requests/)]);
   });
 
   it("the account's rate limit ends an answer at once, with its reason: no wait and one call, however long the retry-after", async () => {
@@ -256,7 +256,7 @@ describe('runAnswer', () => {
     });
     const { sink, events } = sinkSpy();
     await runAnswer(sink, request, deps(bad));
-    expect(events).toEqual(['error:bad: provider error']);
+    expect(events).toEqual([expect.stringMatching(/^error:bad returned an error/)]);
   });
 });
 
@@ -280,7 +280,7 @@ describe('errors are sanitised', () => {
     const everything = JSON.stringify([events, spy.mock.calls.map((c) => c.map(String))]);
     expect(everything).not.toContain('SECRETKEY');
     expect(everything).not.toContain('payroll');
-    expect(events).toEqual(['error:leaky: auth (HTTP 401)']);
+    expect(events).toEqual([expect.stringMatching(/^error:leaky refused the key\./)]);
   });
 
   it('maps errors to a short category plus the HTTP status where known', () => {
@@ -289,7 +289,7 @@ describe('errors are sanitised', () => {
     expect(classifyError(e('x', { status: 403 }), 'anthropic')).toEqual({ category: 'auth', status: 403 });
     expect(classifyError(e('x', { status: 429 }), 'anthropic')).toEqual({ category: 'rate limit', status: 429 });
     expect(classifyError(e('x', { status: 504 }), 'anthropic')).toEqual({ category: 'timeout', status: 504 });
-    expect(classifyError(e('x', { status: 500 }), 'anthropic')).toEqual({ category: 'provider error', status: 500 });
+    expect(classifyError(e('x', { status: 500 }), 'anthropic')).toEqual({ category: 'overloaded', status: 500 });
     expect(classifyError(e('fetch failed'), 'anthropic')).toEqual({ category: 'network' });
     expect(classifyError(e('x', { code: 'ECONNREFUSED' }), 'anthropic')).toEqual({ category: 'network' });
     expect(classifyError(Object.assign(new Error('x'), { name: 'TimeoutError' }), 'anthropic')).toEqual({
@@ -404,7 +404,7 @@ describe('cancellation and timeout are different', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { sink, events } = sinkSpy();
     await runAnswer(sink, request, deps(breaking));
-    expect(events).toEqual(['delta:partial', 'error:breaking: provider error']);
+    expect(events).toEqual(['delta:partial', expect.stringMatching(/^error:breaking returned an error/)]);
   });
 
   it('a newer question replaces a running answer and the replaced one never reaches done, so the meeting counts nothing for it', async () => {
@@ -442,7 +442,7 @@ describe('cancellation and timeout are different', () => {
     const run = runAnswer(sink, request, deps(silent, { stallMs: 100, stallCheckMs: 20 }));
     await vi.advanceTimersByTimeAsync(400);
     await run;
-    expect(events).toEqual(['error:silent: timeout (no data)']);
+    expect(events).toEqual([expect.stringMatching(/^error:silent took too long/)]);
   });
   it('a stall mid-answer is a visible timeout error', async () => {
     vi.useFakeTimers();
@@ -456,7 +456,7 @@ describe('cancellation and timeout are different', () => {
     const run = runAnswer(sink, request, deps(silent, { stallMs: 100, stallCheckMs: 20 }));
     await vi.advanceTimersByTimeAsync(400);
     await run;
-    expect(events).toEqual(['delta:start', 'error:silent: timeout (no data)']);
+    expect(events).toEqual(['delta:start', expect.stringMatching(/^error:silent took too long/)]);
   });
 
   it('a stall is a timeout even when the provider ends quietly on abort (before the first token)', async () => {
@@ -468,7 +468,7 @@ describe('cancellation and timeout are different', () => {
     const run = runAnswer(sink, request, deps(quiet, { stallMs: 100, stallCheckMs: 20 }));
     await vi.advanceTimersByTimeAsync(400);
     await run;
-    expect(events).toEqual(['error:quiet: timeout (no data)']);
+    expect(events).toEqual([expect.stringMatching(/^error:quiet took too long/)]);
   });
   it('a stall is a visible timeout even when the provider ends quietly on abort (after the first token)', async () => {
     vi.useFakeTimers();
@@ -480,7 +480,7 @@ describe('cancellation and timeout are different', () => {
     const run = runAnswer(sink, request, deps(quiet, { stallMs: 100, stallCheckMs: 20 }));
     await vi.advanceTimersByTimeAsync(400);
     await run;
-    expect(events).toEqual(['delta:start', 'error:quiet: timeout (no data)']);
+    expect(events).toEqual(['delta:start', expect.stringMatching(/^error:quiet took too long/)]);
   });
 });
 
@@ -678,7 +678,7 @@ describe('empty answer', () => {
     const { sink, events } = sinkSpy();
     await runAnswer(sink, request, deps(bad));
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatch(/^error:bad: /);
+    expect(events[0]).toMatch(/^error:bad: the model returned no text/);
     expect(events[0]).not.toMatch(/provider error/);
     // It is not the line a plain failure of the same provider gets.
     const plain = sinkSpy();
@@ -736,7 +736,7 @@ describe('how the stream ended', () => {
     const { sink, events } = sinkSpy();
     await runAnswer(sink, request, deps(streamEnding({ type: 'done', end: 'refused' })));
     expect(events[0]).toBe('delta:Some text');
-    expect(events[1]).toMatch(/^error:refused:a: /);
+    expect(events[1]).toMatch(/^error:refused:a declined/);
     expect(events).toHaveLength(2);
   });
 
@@ -749,5 +749,42 @@ describe('how the stream ended', () => {
   it('classifies a refusal apart from a network failure and a provider error', async () => {
     const { AnswerRefusedError } = await import('../../../../src/main/services/llm/provider');
     expect(classifyError(new AnswerRefusedError('x'), 'anthropic')).toEqual({ category: 'refused' });
+  });
+});
+
+describe('the wait for the first word from a server at your own address', () => {
+  /** A provider that says its first word after `first` ms and its next after `then` ms more. */
+  const slow = (id: string, first: number, then = 0): LlmProvider =>
+    provider(id, async function* (_req, ctx) {
+      const wait = (ms: number) =>
+        new Promise<void>((resolve, reject) => {
+          setTimeout(resolve, ms);
+          ctx.signal.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+      await wait(first);
+      yield { type: 'delta', text: 'a' } satisfies LlmEvent;
+      await wait(then);
+      yield { type: 'done', end: 'complete' } satisfies LlmEvent;
+    });
+  async function ask(p: LlmProvider): Promise<string[]> {
+    vi.useFakeTimers();
+    const { sink, events } = sinkSpy();
+    const run = runAnswer(sink, request, deps(p));
+    await vi.advanceTimersByTimeAsync(300_000);
+    await run;
+    return events;
+  }
+
+  it.each(['ollama', 'openai-compatible'])('%s may take up to two minutes', async (id) => {
+    expect(await ask(slow(id, 90_000))).toEqual(['delta:a', 'done']);
+  });
+
+  it('ends after two minutes, and between words the limit stays', async () => {
+    expect(await ask(slow('ollama', 130_000))).toEqual([expect.stringMatching(/^error:.*took too long/)]);
+    expect(await ask(slow('ollama', 1_000, 30_000))).toEqual(['delta:a', expect.stringMatching(/took too long/)]);
+  });
+
+  it('a hosted provider is given no longer', async () => {
+    expect(await ask(slow('anthropic', 30_000))).toEqual([expect.stringMatching(/took too long/)]);
   });
 });

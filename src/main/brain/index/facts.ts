@@ -5,6 +5,7 @@ import { LANGUAGES } from './lang/registry';
 import { collectUses } from './lang/uses';
 import { collectSymbols } from './lang/walk';
 import { grammarFor, parseTree } from './parse/runtime';
+import type { Node as SyntaxNode } from 'web-tree-sitter';
 import type { AliasRow, FieldRow, FnInfoRow, ImportRow, RawUse, SymbolRow } from './store';
 import { configKeys, regexSymbols } from './symbols-regex';
 import { regexUses } from './uses-regex';
@@ -67,11 +68,18 @@ const uniqueImports = (rows: ImportRow[]): ImportRow[] => [
  * The facts of one file. `text` must already be redacted (line breaks kept): symbol names, headings and import specs
  * are copied out of it. Never throws; anything the parser cannot do falls back to line patterns.
  *
+ * `withTree` is handed the syntax tree of a file that has one, so that nothing parses it twice; the tree is freed after the
+ * call. A failure in it is left to the caller's own fallback.
+ *
  * UNREDACTED: the returned symbol names, heading titles and import specs are raw file content. The caller must redact
  * the text first (`redactPatterns`) and then run every name, title and spec through the full secretlint redaction, on
  * its original letter case, before storing or showing any of them. This function does not do that itself.
  */
-export async function extractFacts(rel: string, text: string): Promise<FileFacts> {
+export async function extractFacts(
+  rel: string,
+  text: string,
+  withTree?: (root: SyntaxNode) => void,
+): Promise<FileFacts> {
   const role = roleOf(rel);
   const base = { lang: langOf(rel), role, imports: [] as ImportRow[] };
   try {
@@ -88,6 +96,11 @@ export async function extractFacts(rel: string, text: string): Promise<FileFacts
       const tree = await parseTree(grammar, text);
       if (tree) {
         try {
+          try {
+            withTree?.(tree.root);
+          } catch {
+            // What the caller wanted from the tree must not cost the file its symbols.
+          }
           const symbols = collectSymbols(tree.root, spec, MAX_SYMBOLS);
           if (symbols.length > 0 || !tree.root.hasError) {
             const { uses, fnInfo } = collectUses(tree.root, spec, symbols);

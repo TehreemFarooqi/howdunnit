@@ -18,7 +18,19 @@ export const deepgramProvider: SttProvider = {
       url: `${DEEPGRAM_API}/v1/auth/token`,
       headers: { Authorization: `Token ${key ?? ''}` },
       hasKey: !!key,
+      name: DEEPGRAM.name,
     });
+  },
+
+  async keyRefused(): Promise<boolean> {
+    const key = getSecret(DEEPGRAM.id);
+    if (!key) return false;
+    try {
+      const res = await fetch(`${DEEPGRAM_API}/v1/auth/token`, { headers: { Authorization: `Token ${key}` } });
+      return [401, 402, 403].includes(res.status);
+    } catch {
+      return false; // not reached: nothing is known about the key
+    }
   },
 
   open(handlers) {

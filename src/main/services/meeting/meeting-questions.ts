@@ -2,6 +2,7 @@ import type { Speaker } from '../../../shared/types';
 import { QUESTION_CALL_ANSWERED, type QuestionCallMode } from '../../brain/meeting/question-call';
 import { checkQuestion } from '../../brain/meeting/question-rules';
 import { MAX_QUERY_CHARS, type TranscriptTail } from '../../brain/meeting/transcript';
+import type { Problem } from '../ask/answer-runner';
 import type { EarlyAnswer } from './early-answer';
 import { QUESTION_CALL_MIN_WORDS, type MeetingDeps } from './meeting-types';
 import type { QuestionCallOutcome } from './question-call';
@@ -39,6 +40,8 @@ interface EarlyWork {
   abort: AbortController;
   /** The call has returned (a question, a skip or a failure). */
   callDone: boolean;
+  /** It returned no verdict (it failed): the turn is judged at its end as any turn. */
+  failed?: boolean;
   /** The turn ended with the same words while the call was out or the answer was held. */
   confirmed: boolean;
   /** The question the call wrote and the answer started for it, when it wrote one. */
@@ -53,6 +56,10 @@ export interface DetectorHost {
   listening(): boolean;
   /** Automatic answers may go out now; false also pauses them for the rest of the meeting (MeetingRun.autoHolds). */
   autoHolds(): boolean;
+  /** A question check failed for a cause the person has to act on. */
+  problem?(p: Problem): void;
+  /** A question check got through. */
+  works?(): void;
 }
 
 export type DetectorDeps = Pick<
@@ -60,14 +67,14 @@ export type DetectorDeps = Pick<
   'questionCall' | 'autoAnswer' | 'startEarlyAnswer' | 'onAutoQuestion' | 'now' | 'windowChars'
 >;
 
-/** Finds the questions of the other side for automatic answers: one question call per turn, started at the early signal or at the end of the turn. */
+/** Finds the questions of the other side for automatic answers: a question call for each turn, started at a question mark, at the early signal or at the end of the turn, and again when other words follow. */
 export class QuestionDetector {
   /** The last detected question, held until the overlay takes it or a manual Ask replaces it. In memory only. */
   private held: HeldQuestion | null = null;
   /**
-   * Work started at the speech service's early end-of-turn signal for one turn of the other side: its question call, and the answer
-   * started when that call wrote a question. Nothing of it is shown until the turn ends with the same words; `resumed`, other words,
-   * a newer turn, a change of answer destination, a manual Ask and the end of the meeting all drop it. In memory only.
+   * Work started before one turn of the other side has ended, at a question mark or at the speech service's early signal: its question
+   * call, and the answer started when that call wrote a question. Nothing of it is shown until the turn ends with the same words;
+   * `resumed`, other words, a newer turn, a change of answer destination, a manual Ask and the end of the meeting all drop it. In memory only.
    */
   private early: EarlyWork | null = null;
   /** The question call in flight for automatic answers, if any. A newer finished turn of the other side aborts it; the end and a manual Ask abort it too. */
@@ -81,6 +88,19 @@ export class QuestionDetector {
     private readonly host: DetectorHost,
     private readonly deps: DetectorDeps,
   ) {}
+
+  /**
+   * More words of an open turn of the other side. Work started for fewer words ends. A question mark starts work as the early signal does:
+   * the words of a question are complete about 0.3 s after its last sound, and the signal waits for silence (0.3 to 1.3 s; 7 spoken test
+   * questions). A call still out for another turn is left to finish.
+   */
+  heard(turnIndex: number): void {
+    const turn = this.host.tail.turns().find((x) => x.speaker === 'others' && x.index === turnIndex);
+    if (!turn || turn.final) return;
+    if (this.early?.index === turnIndex && normalisedWords(turn.text) !== this.early.words) this.cancelEarly();
+    if (!turn.text.endsWith('?') || (this.callAbort && this.early?.index !== turnIndex)) return;
+    this.launchQuestionCall(turnIndex, true);
+  }
 
   /** The speech service's early end-of-turn signal for a turn of the other side. */
   eager(turnIndex: number): void {
@@ -160,8 +180,8 @@ export class QuestionDetector {
 
   /**
    * Starts the question call for one turn of the other side, when automatic answers may run now and the rules do not call it small talk or
-   * too short. A newer turn ends the call in flight. At the early signal the call's question is held until the turn ends with the same
-   * words. Never throws into the meeting, and nothing about the turn is logged.
+   * too short. A newer turn ends the call in flight. Before the end of the turn (`early`) the call's question is held until the turn ends
+   * with the same words. Never throws into the meeting, and nothing about the turn is logged.
    */
   private launchQuestionCall(turnIndex: number, early: boolean): void {
     try {
@@ -189,24 +209,32 @@ export class QuestionDetector {
         },
         mine.signal,
       );
-      const done = (out: QuestionCallOutcome): void =>
-        work
-          ? this.earlyQuestionWritten(work, out)
-          : this.questionWritten(mine, { speaker: 'others', index: turnIndex }, out);
+      const done = (out: QuestionCallOutcome): void => {
+        // Said even when a newer turn has replaced this call: the next check would fail the same way.
+        if (out.ok) this.host.works?.();
+        else if (out.problem) this.host.problem?.(out.problem);
+        if (work) this.earlyQuestionWritten(work, out);
+        else this.questionWritten(mine, { speaker: 'others', index: turnIndex }, out);
+      };
       void Promise.resolve(call).then(done, () => done({ ok: false, reason: 'failed' }));
     } catch {
       // a failed call is a missed automatic answer, never a broken meeting
     }
   }
 
-  /** The question call started at the early signal is back. A question starts the answer, held; a skip or a failure is final for this turn. */
+  /** The question call started at the early signal is back. A question starts the answer, held; a skip is final for this turn, a failure is not. */
   private earlyQuestionWritten(early: EarlyWork, out: QuestionCallOutcome): void {
     try {
       if (this.early !== early) return; // dropped: the speaker carried on, a newer turn, or the end
       if (this.callAbort === early.abort) this.callAbort = null;
       early.callDone = true;
       if (early.abort.signal.aborted || !this.host.listening()) return this.cancelEarly();
-      if (!out.ok || out.result.kind !== 'question') return; // not asked again for this turn when it ends with the same words
+      if (!out.ok) {
+        early.failed = true;
+        if (early.confirmed) this.judgeAfterFailure(early);
+        return;
+      }
+      if (out.result.kind !== 'question') return; // not asked again for this turn when it ends with the same words
       if (!this.deps.autoAnswer?.() || !this.host.autoHolds()) return this.cancelEarly();
       const judged = { speaker: 'others' as Speaker, index: early.index };
       const turn = this.host.tail.turns().find((x) => x.speaker === judged.speaker && x.index === judged.index);
@@ -233,8 +261,15 @@ export class QuestionDetector {
   private confirmEarly(early: EarlyWork): void {
     early.confirmed = true;
     if (early.written) this.publishEarly(early);
-    else if (early.callDone) this.early = null; // the call said skip or failed: that is its answer for this turn
+    else if (early.failed) this.judgeAfterFailure(early);
+    else if (early.callDone) this.early = null; // the call said skip: that is its answer for this turn
     // else the call is still out: earlyQuestionWritten publishes when it returns
+  }
+
+  /** The early work brought no verdict and its turn has ended: it is judged as any finished turn. */
+  private judgeAfterFailure(early: EarlyWork): void {
+    this.early = null;
+    this.launchQuestionCall(early.index, false);
   }
 
   /** The held question becomes the detected question: the bar is told, and asks for it through the same pipeline as the hotkey. */

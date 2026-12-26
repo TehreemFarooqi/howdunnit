@@ -1,11 +1,17 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { ACCOUNT_SENTENCES, AccountRefusal, accountReasonOfResponse } from '../../../shared/account-reasons';
+import {
+  ACCOUNT_SENTENCES,
+  ACCOUNT_UNREACHABLE_SENTENCE,
+  AccountRefusal,
+  accountReasonOfResponse,
+} from '../../../shared/account-reasons';
 import { UNTRUSTED_NOTE } from '../../../shared/evidence';
 import { anthropicSpec } from '../../../shared/provider-specs/anthropic';
 import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
 import type { LlmEvent, LlmRequest, ModelInfo, SourceDocument, StreamEnd, VerifyResult } from '../../../shared/types';
 import { HOSTS } from './hosts';
-import { noRedirectFetch } from './no-redirect-fetch';
+import { failOnLongWait } from './long-wait';
+import { liveFetch } from './no-redirect-fetch';
 import { totalInputTokens } from './prices';
 import {
   ConnectionClosedError,
@@ -37,7 +43,8 @@ export async function createAnthropicClient(
     baseURL: opts.baseURL,
     logLevel: 'off',
     ...(opts.maxRetries !== undefined ? { maxRetries: opts.maxRetries } : {}),
-    ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    // Looked up per call when none is given, so a replaced global fetch (a test, a proxy shim) is the one used.
+    fetch: failOnLongWait(opts.fetch ?? ((input, init) => fetch(input, init))),
     // This SDK version sends the key as `Authorization: Bearer`. The account's gateway reads `x-api-key`, as the AI SDK sends it.
     ...(opts.keyAsXApiKey ? { defaultHeaders: { 'x-api-key': apiKey, Authorization: null } } : {}),
   });
@@ -171,6 +178,7 @@ export function makeAnthropicVendor<Id extends string>(o: {
       strictTools: true,
       cachedAgentSteps: true,
       storeOptOut: false,
+      promptChars: 1_000_000,
     },
 
     async listModels(ctx) {
@@ -205,9 +213,11 @@ export function makeAnthropicVendor<Id extends string>(o: {
         headers: { 'x-api-key': ctx.apiKey ?? '', 'anthropic-version': '2023-06-01' },
         fetch: send,
         hasKey: !!ctx.apiKey,
+        name: o.displayName,
         ...(o.needsApiKey
           ? {}
           : {
+              networkMessage: () => ACCOUNT_UNREACHABLE_SENTENCE,
               // The server's code says why it refused; a status alone does not (403 is a stopped account, a pause, a rate limit).
               statusMessage: async (status: number, res: Response) => {
                 const reason = await accountReasonOfResponse(res);
@@ -284,6 +294,6 @@ export const howdunnitProvider = makeAnthropicVendor({
   hostOf: accountBaseOf,
   apiPath: howdunnitSpec.apiPath,
   needsApiKey: false,
-  fetch: noRedirectFetch,
+  fetch: liveFetch,
   keyAsXApiKey: true,
 });

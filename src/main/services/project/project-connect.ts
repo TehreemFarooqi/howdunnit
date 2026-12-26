@@ -1,5 +1,5 @@
-import type { IndexProgress } from '../../../shared/types';
-import { IndexCancelledError, UserFacingError } from '../../ipc/user-facing-error';
+import type { CoverageSummary, IndexProgress } from '../../../shared/types';
+import { IndexCancelledError, IndexProblemError, UserFacingError } from '../../ipc/user-facing-error';
 import { PROVIDER_CHANGED_WHILE_READING } from './consent-text';
 
 /** What a connect is refused with while another connect is running. */
@@ -17,8 +17,8 @@ export interface ConnectDeps {
   folderExists(id: string): boolean;
   /** Why the build cannot start now (no key, no model, a meeting, indexing), or null. */
   blockedReason(id: string): string | null;
-  /** Index the project; resolves when the job is done and rejects when it fails. */
-  index(id: string, onProgress: (p: IndexProgress) => void): Promise<void>;
+  /** Index the project; resolves with what was read when the job is done and rejects when it fails. */
+  index(id: string, onProgress: (p: IndexProgress) => void): Promise<CoverageSummary | void>;
   /** Write consent `{on:true, history:true}`; the sheet the user just agreed to is that consent. */
   grantConsent(id: string): void;
   build(id: string): Promise<void>;
@@ -83,7 +83,10 @@ export class ProjectConnect {
         ),
         new Promise<null>((r) => setTimeout(() => r(null), 0)),
       ]);
-      if (early instanceof UserFacingError && !(early instanceof IndexCancelledError))
+      if (
+        early instanceof UserFacingError &&
+        !(early instanceof IndexCancelledError || early instanceof IndexProblemError)
+      )
         throw new UserFacingError('Another folder is indexing. Try again when it finishes.');
       const job: Promise<void> = this.run(projectId, indexing, stillAgreed).finally(() => {
         this.jobs.delete(job);
@@ -101,19 +104,25 @@ export class ProjectConnect {
     while (this.jobs.size > 0) await Promise.all([...this.jobs]);
   }
 
-  private async run(id: string, indexing: Promise<void>, stillAgreed: () => boolean): Promise<void> {
+  private async run(id: string, indexing: Promise<CoverageSummary | void>, stillAgreed: () => boolean): Promise<void> {
+    let summary: CoverageSummary | void;
     try {
-      await indexing;
+      summary = await indexing;
     } catch (err) {
       // A read the user stopped is not a failure: no sentence, no stored reason, nothing started. The card goes back to its state before.
       if (err instanceof IndexCancelledError) return;
       console.error('[connect] indexing failed');
-      this.deps.report(id, READ_FAILED);
+      this.deps.report(id, err instanceof IndexProblemError ? err.message : READ_FAILED);
       return;
     }
     // The free staleness pass: it consumes the change log of this first read (the whole file list is not a change),
     // so the next catch-up counts only what changed after it. It never starts a build; the build below does.
     this.deps.onIndexed(id, { autoStart: false });
+    // The code was not read, so nothing is agreed to or built on this read.
+    if (summary?.codeProblem) {
+      this.deps.report(id, summary.codeProblem);
+      return;
+    }
     // Nothing is stored when nothing can be built: no key or model, a meeting running, and so on. The card says why.
     const blocked = this.deps.blockedReason(id);
     if (blocked !== null) {

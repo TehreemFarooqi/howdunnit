@@ -342,6 +342,20 @@ describe('Start meeting with no transcription key', () => {
     expect(after).toMatch(/<button[^>]*data-testid="key-banner-back"/);
   });
 
+  it('asks for the test, not for the key, once the key is saved', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(KeyBannerView, {
+        banner: { project: 'payments-api', projectId: 'p1', added: false },
+        sttName: 'Deepgram',
+        saved: true,
+        onBack: () => undefined,
+      }),
+    );
+    expect(html).toContain('Test connection');
+    expect(html).not.toContain('Add a Deepgram key');
+    expect(html).toContain('payments-api');
+  });
+
   it('a project name with markup is shown as text', () => {
     const html = renderToStaticMarkup(
       React.createElement(KeyBannerView, {

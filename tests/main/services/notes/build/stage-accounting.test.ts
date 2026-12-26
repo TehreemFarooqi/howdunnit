@@ -41,7 +41,7 @@ describe('a stage row is the whole run', () => {
       o.onStep?.({ stepNumber: 1, text: '', toolCalls: [], usage: usage(1500, 7) });
       return result(usage(2500, 3000)); // the run's own count includes the thinking and the page text the step events leave out
     });
-    await runStage(ctx, { name: 'page', instructions: 'i', message: 'm', tools: {}, maxSteps: 5 });
+    await runStage(ctx, { name: 'page', instructions: 'i', message: 'm', maxOutputTokens: 8000 });
     const [row] = ctx.stages;
     expect(row.steps).toBe(2);
     expect(row.inputTokens).toBe(2500);
@@ -55,7 +55,7 @@ describe('a stage row is the whole run', () => {
       o.onStep?.({ stepNumber: 1, text: '', toolCalls: [], usage: usage(1500, 600) });
       return result(usage(2500, 1000));
     });
-    await runStage(ctx, { name: 'page', instructions: 'i', message: 'm', tools: {}, maxSteps: 5 });
+    await runStage(ctx, { name: 'page', instructions: 'i', message: 'm', maxOutputTokens: 8000 });
     expect(ctx.stages[0].outputTokens).toBe(1000);
     expect(ctx.stages[0].costUsd).toBeCloseTo(estimateCost(MODEL, 2500, 1000) ?? NaN, 9);
   });
@@ -66,7 +66,7 @@ describe('a stage row is the whole run', () => {
       throw new Error('boom');
     });
     await expect(
-      runStage(ctx, { name: 'page', instructions: 'i', message: 'm', tools: {}, maxSteps: 5 }),
+      runStage(ctx, { name: 'page', instructions: 'i', message: 'm', maxOutputTokens: 8000 }),
     ).rejects.toThrow('boom');
     expect(ctx.stages[0].outputTokens).toBe(50);
   });

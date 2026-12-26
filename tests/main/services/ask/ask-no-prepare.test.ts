@@ -75,9 +75,7 @@ describe('asking a question never starts a preparation', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('the build entry points are the mocked ones (control)', () => {
-    expect(entries.map(([name]) => name)).toEqual(
-      expect.arrayContaining(['buildNotes', 'rebuildPage', 'rebuildSettingsPage']),
-    );
+    expect(entries.map(([name]) => name)).toEqual(expect.arrayContaining(['buildNotes']));
     for (const [name, entry] of entries) expect(vi.isMockFunction(entry), name).toBe(true);
   });
 

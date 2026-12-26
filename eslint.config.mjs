@@ -1,4 +1,5 @@
 import js from '@eslint/js';
+import regexp from 'eslint-plugin-regexp';
 import tseslint from 'typescript-eslint';
 
 // ---- Bans. A flat-config block replaces the same rule of every earlier block, so a block cannot add one ban to those before it:
@@ -186,6 +187,17 @@ export default tseslint.config(
       '@typescript-eslint/consistent-type-imports': 'error',
     },
   },
+  // A pattern that can take far longer than its text is long holds the process that runs it. This covers the code that
+  // reads facts out of a project, looks places up and writes the notes: it runs patterns over whole files.
+  {
+    files: [
+      'src/main/brain/{lookup,understand/facts,understand/guide,understand/sentences}/**/*.ts',
+      'src/main/brain/index/{pieces,store}/**/*.ts',
+      'src/main/services/{lookup,notes/build}/**/*.ts',
+    ],
+    plugins: { regexp },
+    rules: { 'regexp/no-super-linear-backtracking': 'error', 'regexp/no-super-linear-move': 'error' },
+  },
   // Type-aware promise checks for the app code: a floating or misused promise in an IPC handler or a click
   // handler loses its error. Tests and scripts are left out to keep lint fast.
   {
@@ -347,9 +359,9 @@ export default tseslint.config(
     rules: { 'no-restricted-imports': importBans({ paths: [noElectron], patterns: [noElectronSubpaths, noServices] }) },
   },
 
-  // brain/understand, retrieve, answer: the reasoning layers. The brain bans repeat, and the file system is added to the banned paths.
+  // brain/understand, retrieve, answer, lookup: the reasoning layers. The brain bans repeat, and the file system is added to the banned paths.
   {
-    files: ['src/main/brain/{understand,retrieve,answer}/**/*.ts'],
+    files: ['src/main/brain/{understand,retrieve,answer,lookup}/**/*.ts'],
     rules: {
       'no-restricted-imports': importBans({ paths: [noElectron, ...noFs], patterns: [noElectronSubpaths, noServices] }),
     },
@@ -365,9 +377,9 @@ export default tseslint.config(
           noElectronSubpaths,
           noServices,
           {
-            regex: '(^|/)(understand|retrieve|answer)(/|$)',
+            regex: '(^|/)(understand|retrieve|answer|lookup)(/|$)',
             message:
-              'brain/index/ is the storage layer: it may not import brain/understand, brain/retrieve or brain/answer. Shared types and pure helpers live in brain/model/.',
+              'brain/index/ is the storage layer: it may not import brain/understand, brain/retrieve, brain/answer or brain/lookup. Shared types and pure helpers live in brain/model/.',
           },
         ],
       }),

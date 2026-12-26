@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type MeetingDeps } from '../../../../src/main/services/meeting/meeting';
 import type { SttSession } from '../../../../src/main/services/stt/provider';
-import { OVERLAY, NO_MIC, frame, setup } from '../../../helpers/meeting-service';
+import { OVERLAY, NO_MIC, frame, setup, goneForGood } from '../../../helpers/meeting-service';
 import { MSG_NOT_STARTED, MSG_SPEECH_DISCONNECTED } from '../../../../src/main/services/meeting/meeting-agreement';
 
 describe('races between start, stop and close', () => {
@@ -41,7 +41,7 @@ describe('races between start, stop and close', () => {
     await s.svc.start(OVERLAY);
     expect(s.svc.askInput()).toBeNull();
     s.handlers().onTurn({ kind: 'end', turnIndex: 0, text: 'something said again' });
-    s.handlers().onClose('error');
+    goneForGood(s.handlers());
     await s.svc.start(OVERLAY);
     expect(s.svc.askInput()).toBeNull();
   });
@@ -207,7 +207,7 @@ describe('onEnded (an answer in flight must not outlive the meeting)', () => {
     s.svc.stop();
     expect(order).toEqual(['closed', 'ended']);
     await s.svc.start(OVERLAY);
-    s.handlers().onClose('closed');
+    goneForGood(s.handlers(), 'closed');
     expect(order).toEqual(['closed', 'ended', 'closed', 'ended']);
   });
 

@@ -2,7 +2,7 @@ import { useEffect, useReducer, useRef, useState, type KeyboardEvent } from 'rea
 import type { CatchUpResult, NotesStatus, ProjectInfo } from '../../../shared/types';
 import { cleanIpcError } from '../../common/format';
 import { useDismiss } from '../../common/useDismiss';
-import { afterConfirm, afterStopChange, type ConfirmKind } from '../focus';
+import { afterCardButtonChange, afterConfirm, type ConfirmKind } from '../focus';
 import type { CardHandlers, CardRefs, CardUi } from './ProjectCardView';
 import {
   confirmReducer,
@@ -59,23 +59,26 @@ export function useProjectActions({
   lastSeen.current = notes?.last ?? null;
   /** The stop kind that was pressed. Stop shows Stopping only while the card still has that kind. */
   const [stopping, setStopping] = useState<StopKind | null>(null);
-  const stopFocused = useRef(false);
-  const lastStop = useRef<StopKind | null>(view.stop);
+  /** The card's button that has the focus, or had it until it was greyed out or removed. */
+  const held = useRef<HTMLButtonElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const workingRef = useRef(false);
   const confirmRef = useRef<HTMLDivElement>(null);
 
-  // Stop is one element in every state that has one. When it goes away while it had focus, focus moves to the card's heading.
   useEffect(() => {
-    if (afterStopChange(lastStop.current, view.stop, stopFocused.current) === 'heading') heading.current?.focus();
-    if (view.stop === null) {
-      stopFocused.current = false;
-      setStopping(null);
-    }
-    lastStop.current = view.stop;
+    if (view.stop === null) setStopping(null);
   }, [view.stop]);
+
+  // After every draw: the button with the focus may just have gone or been greyed out.
+  useEffect(() => {
+    const active = document.activeElement;
+    const elsewhere = active !== null && active !== document.body && active !== held.current;
+    if (afterCardButtonChange(held.current, elsewhere) !== 'heading') return;
+    held.current = null;
+    heading.current?.focus();
+  });
 
   // A question that opens takes focus: the safe choice.
   useEffect(() => {
@@ -174,8 +177,12 @@ export function useProjectActions({
     },
     fix,
     stop: () => void stop(),
-    stopFocus: (focused) => {
-      stopFocused.current = focused;
+    focusIn: (target) => {
+      held.current = target.tagName === 'BUTTON' ? (target as HTMLButtonElement) : null;
+    },
+    focusOut: (target) => {
+      // A blur of a button being removed or greyed out is not the person moving on.
+      if (target.isConnected && !(target as HTMLButtonElement).disabled) held.current = null;
     },
     ask: () =>
       void run(async () => {

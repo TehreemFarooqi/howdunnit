@@ -89,6 +89,7 @@ function SourceControl({
         aria-label={view.name}
         title={view.title}
         disabled={view.disabled}
+        aria-busy={view.busy}
         onMouseDown={keepFocus}
         onClick={onPress}
       >

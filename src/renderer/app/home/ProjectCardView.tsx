@@ -78,7 +78,9 @@ export interface CardHandlers {
   confirmNo(): void;
   fix(kind: FixKind): void;
   stop(): void;
-  stopFocus(focused: boolean): void;
+  /** Focus entered or left an element of the card. */
+  focusIn(target: HTMLElement): void;
+  focusOut(target: HTMLElement): void;
   ask(): void;
   startMeeting(): void;
   keyDown(e: React.KeyboardEvent): void;
@@ -120,7 +122,13 @@ export function ProjectCardView({ project: p, notes, view, ui, on, refs }: Proje
   ) : null;
 
   return (
-    <article className="hd-card project-card" data-testid="project-card" onKeyDown={on.keyDown}>
+    <article
+      className="hd-card project-card"
+      data-testid="project-card"
+      onKeyDown={on.keyDown}
+      onFocus={(e) => on.focusIn(e.target)}
+      onBlur={(e) => on.focusOut(e.target)}
+    >
       <div className="project-card__top">
         <span
           className={view.status === 'ready' || view.status === 'history-left' ? 'hd-label hd-label--edge' : 'hd-label'}
@@ -199,11 +207,6 @@ export function ProjectCardView({ project: p, notes, view, ui, on, refs }: Proje
               data-testid={view.stop === 'index' ? 'cancel-index' : 'stop-build'}
               aria-label={stopView.ariaLabel}
               disabled={stopView.disabled}
-              onFocus={() => on.stopFocus(true)}
-              onBlur={(e) => {
-                // A blur that fires because the button is being removed is not the user moving on.
-                if (e.currentTarget.isConnected) on.stopFocus(false);
-              }}
               onClick={on.stop}
             >
               {stopView.label}
@@ -233,7 +236,8 @@ export function ProjectCardView({ project: p, notes, view, ui, on, refs }: Proje
           {view.blocked}
         </p>
       )}
-      {notes?.staleNote && (
+      {/* The line names the catch-up. A stopped card that offers Continue preparing instead says why it stopped, and leaves the line out. */}
+      {notes?.staleNote && !(view.status === 'stopped' && view.fix?.kind === 'continue') && (
         <p className="body-s hd-muted" data-testid="notes-stale-note">
           {notes.staleNote}
         </p>

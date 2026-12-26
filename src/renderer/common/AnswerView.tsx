@@ -305,7 +305,12 @@ export function AnswerView({ state, question }: { state: AskState; question?: st
           {STATUS_CUT_SHORT}
         </div>
       )}
-      {state.error && (
+      {state.error && state.nothingHeard && (
+        <div role="alert" className="body-s hd-muted ask-error" data-testid="ask-error">
+          <span>{state.error}</span>
+        </div>
+      )}
+      {state.error && !state.nothingHeard && (
         <div role="alert" className="hd-error ask-error" data-testid="ask-error">
           <Mark kind="cross" />
           <span>{state.error}</span>

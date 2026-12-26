@@ -27,3 +27,8 @@ export function lineHasher(): { add: (lines: string[]) => void; digest: () => st
     digest: () => h.digest('hex'),
   };
 }
+
+/** The key of a text's vector: sha1 of the text exactly as it is embedded. */
+export function textHash(text: string): string {
+  return createHash('sha1').update(text).digest('hex');
+}

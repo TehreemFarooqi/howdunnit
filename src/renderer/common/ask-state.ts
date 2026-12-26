@@ -21,6 +21,8 @@ export interface AskState {
   feedbackId: string | null;
   /** What the card showed when an automatic answer started; given back when that answer ends without ever showing text. Null for a manual answer, once text shows, or when the card was empty. */
   behind: AskState | null;
+  /** The message in `error` is only that nothing was heard yet. */
+  nothingHeard?: boolean;
 }
 
 export const initialAsk: AskState = {
@@ -99,7 +101,13 @@ export function askReducer(s: AskState, a: AskAction): AskState {
     case 'error':
       // What streamed stays on screen beside the error, except for a refusal: the provider declined, so none of that text is an answer.
       return s.status === 'working'
-        ? { ...s, status: 'error', error: a.message, ...(a.reason === 'refused' ? { text: '', references: [] } : {}) }
+        ? {
+            ...s,
+            status: 'error',
+            error: a.message,
+            ...(a.reason === 'refused' ? { text: '', references: [] } : {}),
+            ...(a.reason === 'nothing-heard' ? { nothingHeard: true } : {}),
+          }
         : s;
   }
 }

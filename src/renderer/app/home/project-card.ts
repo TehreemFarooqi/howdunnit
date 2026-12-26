@@ -88,7 +88,8 @@ function dateText(ms: number, now: Date): string {
 export function factsLine(p: ProjectInfo, n: NotesStatus | null, now: Date = new Date()): string | null {
   // Pages without an agreement on record (none, off, a record that cannot be read, or one that does not cover the history) are not project notes that answers can use: say only what was read.
   if (n && n.notes.length > 0 && n.consent?.on === true) {
-    const topics = n.notes.filter((x) => TOPIC_KINDS.includes(x.kind)).length;
+    // The settings page is kept as a page of its own; it is not a feature.
+    const topics = n.notes.filter((x) => TOPIC_KINDS.includes(x.kind) && x.id !== 'settings').length;
     const newest = Math.max(...n.notes.map((x) => x.updatedAt));
     const from = p.summary ? ` from ${plural(p.summary.codeFiles, 'file')}` : '';
     return `${plural(topics, 'feature')}${from}. Project notes written ${dateText(newest, now)}.`;
@@ -129,14 +130,15 @@ export function catchUpLine(
   builtDate: string | null,
   click?: CatchUpClick,
 ): string | null {
-  if (r === null || r.cancelled === true) return null;
+  // Code that was not read has its reason on the card already (the project's summary).
+  if (r === null || r.cancelled === true || r.codeUnread === true) return null;
   const nothing = builtDate ? `Nothing changed since ${builtDate}.` : 'Nothing changed.';
   if (r.blocked !== null) return `Read ${changedFiles(r.changedFiles)}. ${r.blocked}`;
   if (r.off) return r.changedFiles === 0 ? nothing : `Read ${changedFiles(r.changedFiles)}. No pages were rewritten.`;
   if (!r.started) return r.changedFiles === 0 ? nothing : `Read ${changedFiles(r.changedFiles)}.`;
   const read = `Read ${changedFiles(r.changedFiles)}.`;
   if (n === null || n.running || n.last === null || !statusIsNew(n, click)) return read;
-  const pages = `Rewrote ${plural(n.last.written, 'page')}`;
+  const pages = `Updated ${plural(n.last.written, 'page')}`;
   return `${read} ${pages}${finishedWell(n) ? '' : ' before it stopped'}.`;
 }
 
@@ -166,8 +168,27 @@ export function cardView(
   /** The account cannot be used now (signed out, stopped, paused, unreachable): the same greying as a missing key, with its own short line. */
   accountBlock: AccountBlock | null = null,
 ): CardView {
-  const base = cardViewBase(p, n, progress, statusFailed, now);
+  const base = withCodeProblem(cardViewBase(p, n, progress, statusFailed, now), p, n);
   return accountBlock !== null ? withAccountRule(base, accountBlock) : withKeyRule(base, n);
+}
+
+/**
+ * The last read could not read the code: the card says why, whatever else it says. A sentence stored as why nothing
+ * started is this one already, or a newer one.
+ */
+function withCodeProblem(v: CardView, p: ProjectInfo, n: NotesStatus | null): CardView {
+  const problem = p.summary?.codeProblem;
+  // While a read or a build runs, the summary is of the read before it; a missing folder has its own line.
+  if (!problem || n === null || ['reading', 'preparing', 'folder-missing'].includes(v.status)) return v;
+  // Continue preparing goes on from the code an earlier read stored. With none there, only reading again (Catch up, under
+  // the same agreement) can help, and the line that names Continue preparing goes.
+  const empty = p.summary?.nothingRead && v.fix?.kind === 'continue';
+  const read =
+    empty && ['stopped', 'not-finished', 'history-left'].includes(v.status)
+      ? { ...v, stoppedLine: null, fix: { ...v.fix!, kind: 'catch-up' as const, label: 'Catch up on changes' } }
+      : v;
+  if (v.reason !== null || n.last?.reason === 'not-started') return read;
+  return { ...read, reason: problem };
 }
 
 /**
@@ -262,6 +283,34 @@ export function stoppedLine(last: NonNullable<NotesStatus['last']>): CardView['s
 export const historyLeftLine = (pieces: number): string =>
   `${plural(pieces, 'piece')} of history left to read. Press Continue preparing to read more.`;
 
+/** The line for what the notes are known to lack, or null when they lack nothing. */
+export function leftOutLine(leftOut: NotesStatus['leftOut']): string | null {
+  if (!leftOut) return null;
+  const { files, parts, outdated } = leftOut;
+  const lines: string[] = [];
+  if (files > 0)
+    lines.push(
+      `${plural(files, 'file')} ${files === 1 ? 'was' : 'were'} left out, because the AI provider gave nothing usable for ${files === 1 ? 'it' : 'them'}. ${files === 1 ? 'Its' : 'Their'} code is still used in answers.`,
+    );
+  if (parts > 0) lines.push(`The AI provider declined to write ${plural(parts, 'part')} of the project notes.`);
+  if (outdated > 0)
+    lines.push(
+      `The AI provider declined to write ${plural(outdated, 'page')} again, so ${outdated === 1 ? 'it stays' : 'they stay'} out of date.`,
+    );
+  return lines.join(' ');
+}
+
+/** An ordinary line under the facts, or none. */
+const plainLine = (...texts: Array<string | null>): CardView['stoppedLine'] => {
+  const text = texts.filter(Boolean).join(' ');
+  return text ? { text, error: false } : null;
+};
+
+export const FOLDER_MISSING_LINE =
+  'The folder was moved, renamed or deleted. Put it back where it was, or remove the project and add the folder again.';
+export const NOTES_INCOMPLETE_LINE = 'The project notes are not complete. Press Continue preparing to finish them.';
+export const READ_CUT_OFF_LINE = 'There is no finished reading of this folder. Press Prepare project to read it.';
+
 /** The stored reason a prepare did not start, or null. */
 const notStartedReason = (n: NotesStatus): string | null =>
   n.last?.reason === 'not-started' && n.last.message ? n.last.message : null;
@@ -303,6 +352,7 @@ function cardViewBase(
       status: 'folder-missing',
       statusText: 'Folder not found',
       facts: null,
+      stoppedLine: { text: FOLDER_MISSING_LINE, error: true },
       start: 'none',
       menu: NO_MENU,
     };
@@ -323,6 +373,17 @@ function cardViewBase(
       menu: NO_MENU,
     };
   }
+  // Nothing in an index of another version can be used or read again: the sentence says what helps.
+  if (p.indexProblem) {
+    return {
+      ...base,
+      status: 'unavailable',
+      statusText: 'Not available',
+      reason: p.indexProblem,
+      start: 'none',
+      menu: NO_MENU,
+    };
+  }
   if (n === null && statusFailed) {
     return {
       ...base,
@@ -336,7 +397,7 @@ function cardViewBase(
   if (n === null) return { ...base, status: 'loading', statusText: '', start: 'none', menu: NO_MENU };
   const menu = menuFor(p);
   if (n.running && n.progress?.ready === true && n.notes.length > 0) {
-    // The system page is stored: the project is ready while the rest of the history keeps being read.
+    // The guide and the files are in: the project is ready while the rest of the history keeps being read.
     return {
       ...base,
       status: 'ready',
@@ -362,11 +423,13 @@ function cardViewBase(
     };
   }
   if (!p.indexed) {
+    const reason = notStartedReason(n) ?? p.summary?.codeProblem ?? null;
     return {
       ...base,
       status: 'not-read',
       statusText: p.hasIndexFile ? 'Reading did not finish' : 'Not read yet',
-      reason: notStartedReason(n),
+      reason,
+      stoppedLine: reason === null && p.hasIndexFile ? plainLine(READ_CUT_OFF_LINE) : null,
       start: 'none',
       // Interim label: the action is completed by the prepare sheet.
       fix: { kind: 'read', label: 'Prepare project', disabled: false },
@@ -410,15 +473,24 @@ function cardViewBase(
       fix: fix('continue', 'Prepare project'),
     };
   }
+  const leftOut = leftOutLine(n.leftOut);
   if (n.notes.some((x) => x.status === 'stale')) {
-    return { ...common, status: 'out-of-date', statusText: 'Out of date', fix: fix('catch-up', 'Catch up on changes') };
+    return {
+      ...common,
+      status: 'out-of-date',
+      statusText: 'Out of date',
+      stoppedLine: plainLine(leftOut),
+      fix: fix('catch-up', 'Catch up on changes'),
+    };
   }
-  // Pages missing, no page stale and no stop record: a build that was cut off (a crash, a closed app). It is not out of date; it was never finished.
+  // Pages missing, no page stale and no stop record: a build that ended without some of them, one that was cut off (a crash,
+  // a closed app), or code read since. It is not out of date; it is not complete.
   if (n.missing > 0)
     return {
       ...common,
       status: 'not-finished',
       statusText: 'Not finished',
+      stoppedLine: plainLine(n.last?.incomplete ? n.last.message : null, NOTES_INCOMPLETE_LINE, leftOut),
       fix: fix('continue', 'Continue preparing'),
     };
   // History left unread (a build cut off in it, or one that reached its bound): not out of date, and Start meeting still works. Continue preparing reads the next pieces.
@@ -427,10 +499,16 @@ function cardViewBase(
       ...common,
       status: 'history-left',
       statusText: 'Ready, history left',
-      stoppedLine: { text: historyLeftLine(n.pendingHistory), error: false },
+      stoppedLine: plainLine(historyLeftLine(n.pendingHistory), leftOut),
       fix: fix('continue', 'Continue preparing'),
     };
-  return { ...common, status: 'ready', statusText: 'Ready', fix: fix('catch-up', 'Catch up on changes') };
+  return {
+    ...common,
+    status: 'ready',
+    statusText: 'Ready',
+    stoppedLine: plainLine(leftOut),
+    fix: fix('catch-up', 'Catch up on changes'),
+  };
 }
 
 export type StopKind = 'index' | 'build';

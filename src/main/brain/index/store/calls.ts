@@ -1,5 +1,6 @@
 import type { StoreCore } from './core';
-import type { AliasRow, CallEdge, CallEdgeRow, CallTier, FieldRow, FileIndexInput, FnInfoRow, RawUse } from './types';
+import { touchLookup } from './stamp';
+import type { AliasRow, CallEdge, FieldRow, FileIndexInput, FnInfoRow, RawUse } from './types';
 
 function toRawUse(r: Record<string, unknown>): RawUse {
   return {
@@ -133,58 +134,12 @@ export class CallRepo {
         'INSERT OR IGNORE INTO call_edges (src, dst, kind, tier, line, scan, via) VALUES (?, ?, ?, ?, ?, ?, ?)',
       );
       for (const e of edges) ins.run(e.src, e.dst, e.kind, e.tier, e.line, e.scan ? 1 : 0, e.via ?? '');
+      touchLookup(this.core);
     });
-  }
-
-  /** The call edges that are certain or probable. */
-  confidentEdges(): Array<{ src: number; dst: number; kind: string }> {
-    return this.core.st("SELECT src, dst, kind FROM call_edges WHERE tier IN ('certain', 'probable')").all() as Array<{
-      src: number;
-      dst: number;
-      kind: string;
-    }>;
   }
 
   callEdgeCount(): number {
     return Number((this.core.st('SELECT COUNT(*) AS n FROM call_edges').get() as { n: number }).n);
-  }
-
-  /** What the function calls or passes as a value, certain first, then by line. */
-  callsFrom(symbolId: number): CallEdgeRow[] {
-    return this.callEdgeRows('WHERE e.src = ?', symbolId);
-  }
-
-  /** Who calls the function or passes it as a value, certain first, then by file and line. */
-  callsTo(symbolId: number): CallEdgeRow[] {
-    return this.callEdgeRows('WHERE e.dst = ?', symbolId);
-  }
-
-  private callEdgeRows(where: string, id: number): CallEdgeRow[] {
-    const rows = this.core
-      .st(
-        `SELECT e.src, e.dst, e.kind, e.tier, e.line, e.scan, e.via, a.name AS src_name, a.start_line AS src_line, fa.rel AS src_rel,
-              b.name AS dst_name, b.start_line AS dst_line, fb.rel AS dst_rel
-       FROM call_edges e JOIN symbols a ON a.id = e.src JOIN file_index fa ON fa.id = a.file_id
-                         JOIN symbols b ON b.id = e.dst JOIN file_index fb ON fb.id = b.file_id
-       ${where}
-       ORDER BY CASE e.tier WHEN 'certain' THEN 0 WHEN 'probable' THEN 1 ELSE 2 END, fa.rel, e.line, fb.rel, b.start_line`,
-      )
-      .all(id) as Record<string, unknown>[];
-    return rows.map((r) => ({
-      src: Number(r.src),
-      dst: Number(r.dst),
-      kind: r.kind as CallEdge['kind'],
-      tier: r.tier as CallTier,
-      line: Number(r.line),
-      scan: Number(r.scan) === 1,
-      via: String(r.via ?? ''),
-      srcName: String(r.src_name),
-      srcRel: String(r.src_rel),
-      srcLine: Number(r.src_line),
-      dstName: String(r.dst_name),
-      dstRel: String(r.dst_rel),
-      dstLine: Number(r.dst_line),
-    }));
   }
 
   /** How many call edges there are per kind, tier and source. */

@@ -3,7 +3,7 @@ import { Worker } from 'node:worker_threads';
 import type { CoverageSummary, IndexProgress, ProjectEntry } from '../../../shared/types';
 import { errorTag } from '../../brain/model/errors';
 import type { IndexJobInput, IndexJobMessage } from '../../brain/index-job';
-import { IndexCancelledError, UserFacingError } from '../../ipc/user-facing-error';
+import { IndexCancelledError, IndexProblemError, UserFacingError } from '../../ipc/user-facing-error';
 
 // Hosts the index worker: one at a time per project, progress forwarded, every failure a short message.
 
@@ -75,7 +75,7 @@ export function startIndex(o: {
       else
         end(() => {
           void worker.terminate();
-          reject(new UserFacingError(m.message));
+          reject(m.actionable ? new IndexProblemError(m.message) : new UserFacingError(m.message));
         });
     });
     worker.on('error', (err: unknown) => {

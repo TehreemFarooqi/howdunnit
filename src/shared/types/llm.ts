@@ -39,8 +39,11 @@ export interface LlmRequest {
   cacheTtl?: '1h';
   /** Set on answers made from a meeting (heard questions): ask the provider for the low effort level, so the first word is not held back by reasoning. Anthropic models that support it send it; other providers ignore it. Typed questions leave it unset. */
   effort?: 'low';
-  /** Set on the meeting question call, so the fake provider of the end-to-end tests can tell it from an answer. No provider reads it. */
-  purpose?: 'question-call';
+  /**
+   * What the call is for, when it is not an answer. The fake provider of the end-to-end tests tells the meeting question call by it;
+   * Ollama keeps the context size of preparing apart from the size of questions.
+   */
+  purpose?: 'question-call' | 'preparation';
 }
 
 /**

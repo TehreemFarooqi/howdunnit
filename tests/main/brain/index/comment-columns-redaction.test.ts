@@ -6,10 +6,11 @@ import type * as RedactModule from '../../../../src/main/brain/index/redact';
 import { Store } from '../../../../src/main/brain/index/store';
 import { syncProject } from '../../../../src/main/brain/sync-project';
 import { fakeGit } from '../../../helpers/fake-git';
-import { understandTools, type AgentTool } from '../../../../src/main/brain/understand/tools';
+import { storedLines } from '../../../../src/main/brain/understand/comment-free';
+import { blankSpans } from '../../../helpers/blank-spans';
 import { SECRET_SHAPES } from '../../../helpers/secret-shapes';
 
-// The writers of the notes are shown the stored lines with the comments blanked by positions that were found on the text as it was parsed. The
+// The writer of the guide is handed the stored lines with the comments blanked by positions that were found on the text as it was parsed. The
 // text is redacted before it is parsed (index/repo-index.ts), so those positions belong to the redacted text; the stored lines must be that
 // same text. The second pass over a chunk is therefore made on the parts the first pass did not see (the chunk's heading, the symbol names and
 // the module names) and never on the lines. The mock below stands for any change a second pass could make to a line: it alters a chunk text
@@ -33,12 +34,11 @@ describe('comment positions and redaction', () => {
     mkdirSync(dirname(p), { recursive: true });
     writeFileSync(p, text);
   };
-  const shown = async (rel: string, end: number): Promise<string[]> => {
-    const t = understandTools(store, { maxCalls: 100 });
-    const tool = t.tools.read_range as AgentTool<unknown>;
-    return String(await tool.execute(tool.inputSchema.parse({ path: rel, start: 1, end }), { signal: undefined }))
-      .split('\n')
-      .slice(1);
+  const shown = (rel: string, end: number): string[] => {
+    const row = store.fileTable.fileIndexRows().find((r) => r.rel === rel)!;
+    return blankSpans(storedLines(store, row).lines, store.symbols.commentRangesOf(row.id))
+      .slice(0, end)
+      .map((line, i) => `${i + 1}: ${line}`);
   };
 
   beforeAll(async () => {
@@ -61,16 +61,16 @@ describe('comment positions and redaction', () => {
     rmSync(base, { recursive: true, force: true });
   });
 
-  it('blanks the comment on a line whose secret was replaced by a marker, keeping the code and redaction', async () => {
-    const out = await shown('src/a.ts', 2);
+  it('blanks the comment on a line whose secret was replaced by a marker, keeping the code and redaction', () => {
+    const out = shown('src/a.ts', 2);
     expect(out[0]).toBe(
       `1: const token = "[REDACTED:npm-token]"; const after = 1; ${' '.repeat('// zzcommentone'.length)}`,
     );
     expect(out.join('\n')).not.toContain(SECRET_SHAPES.npmToken);
   });
 
-  it('stores the lines as they were parsed, so a change a second pass could make to a line cannot move the comment columns', async () => {
-    const out = await shown('src/a.ts', 2);
+  it('stores the lines as they were parsed, so a change a second pass could make to a line cannot move the comment columns', () => {
+    const out = shown('src/a.ts', 2);
     expect(out[1]).toBe(`2: const left = "ZZSECONDPASS"; const right = 2; ${' '.repeat('// zzcommenttwo'.length)}`);
   });
 });

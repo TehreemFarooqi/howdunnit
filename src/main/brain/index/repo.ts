@@ -5,9 +5,12 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { isBuildOutputDir, isReincluded, pathSkip, WINDOW_READ_MAX } from './file-policy';
 import { attrRunnerOver, linguistMarks } from './gitattributes';
 import { GIT_LIST_MAX_BUFFER, runGit, SAFE_GIT, type GitRunner } from './git';
+import { linksAway } from './git-reach';
 import { isInside, selfAndAncestors } from './paths';
+import { errorCode } from '../model/errors';
 import { pathVerdicts } from './path-policy';
 import { MISSING_ON_DISK } from '../../../shared/skip-labels';
+import type { RepoProblem } from '../types';
 
 /** Folders that are never project source, whatever is beside them. Names that only sometimes are build output (`dist`, `target`, `build`...) are judged by `isBuildOutputDir`. */
 export const WALK_IGNORE = new Set([
@@ -50,12 +53,18 @@ export function addSkipExample(examples: Record<string, string[]>, reason: strin
  * A fingerprint of what decides whether a file is re-included or skipped by rule: the user's exclude globs (the `!` ones
  * too) and every .gitattributes file in the listing. When it changes, cached skips and re-includes must be re-evaluated.
  */
-async function policyFingerprint(root: string, rels: string[], excludeGlobs: string[]): Promise<string> {
+async function policyFingerprint(
+  root: string,
+  rels: string[],
+  excludeGlobs: string[],
+  links: Map<string, Promise<string | undefined>>,
+): Promise<string> {
   const h = createHash('sha256');
   h.update(JSON.stringify([...excludeGlobs].sort()));
   for (const rel of rels.filter((r) => r === '.gitattributes' || r.endsWith('/.gitattributes')).sort()) {
     try {
       const abs = join(root, rel);
+      if (await linksAway(abs, root, links)) continue;
       if (!(await lstat(abs)).isFile()) continue; // git ignores a linked .gitattributes
       h.update(`\0${rel}\0`).update(await readFile(abs));
     } catch {
@@ -83,21 +92,44 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${re}$`, 'i');
 }
 
+/** Why git failed. Its words are read for this code only. */
+function problemReasonOf(err: { code?: unknown; stderr?: string; reachesAway?: true; here?: boolean }): RepoProblem {
+  if (err.code === 'ENOENT') return 'no-git';
+  if (err.reachesAway) return err.here ? 'other' : 'remote';
+  return err.stderr?.includes('dubious ownership') ? 'not-trusted' : 'other';
+}
+
 /** The files git lists for the folder, or why it could not list them. */
-async function gitList(root: string, git: GitRunner): Promise<{ rels: string[] } | { error: string }> {
+async function gitList(root: string, git: GitRunner): Promise<{ rels: string[] } | { reason: RepoProblem }> {
   try {
     const { stdout } = await git(
       'git',
       [...SAFE_GIT, '-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
       {
         maxBuffer: GIT_LIST_MAX_BUFFER,
+        // Untranslated messages, so that a failure can be told apart.
+        env: { LC_ALL: 'C' },
       },
     );
     return { rels: [...new Set(stdout.split('\0').filter(Boolean))] };
   } catch (err) {
-    const e = err as { stderr?: string; code?: string; message?: string };
-    return { error: e.stderr?.trim().split(/\r?\n/)[0] || e.code || e.message || 'unknown error' };
+    // Git's message can name folders and files: it is read for the code and goes no further.
+    return { reason: problemReasonOf(err as Parameters<typeof problemReasonOf>[0]) };
   }
+}
+
+const folded = (rel: string): string => rel.normalize('NFC').toLowerCase();
+
+/** Whether `listed` is the file at `real` itself, and no link to it. */
+async function isSameFile(
+  listed: string,
+  real: string,
+  root: string,
+  links: Map<string, Promise<string | undefined>>,
+): Promise<boolean> {
+  if (await linksAway(listed, root, links)) return false;
+  const [a, b] = await Promise.all([listed, real].map((p) => lstat(p, { bigint: true }).catch(() => undefined)));
+  return a !== undefined && b !== undefined && a.ino === b.ino && a.dev === b.dev;
 }
 
 /** True when nothing exists at `abs`: the error was "no such file" and not even a link is there. */
@@ -111,17 +143,29 @@ async function isMissing(abs: string, err: unknown): Promise<boolean> {
 
 const insideGitRepo = (root: string): boolean => selfAndAncestors(root).some((d) => existsSync(join(d, '.git')));
 
-/** Files under a folder that isn't a git repo. A subfolder with its own .git is a separate project: listed as "<dir>/". */
-async function walk(root: string, dir = root, out: string[] = []): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true });
+/** What says that one file or folder cannot be opened: locked by another program, not permitted, or gone since it was listed. */
+export const CANNOT_OPEN: ReadonlySet<string> = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOENT']);
+
+/**
+ * Files under a folder that isn't a git repo. A subfolder with its own .git is a separate project: listed as "<dir>/". A
+ * subfolder that cannot be listed goes to `closed`, ending in "/"; the folder itself must be readable.
+ */
+async function walk(root: string, closed: string[], dir = root, out: string[] = []): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true }).catch((err: unknown) => {
+    const code = errorCode(err) ?? '';
+    if (dir === root || !CANNOT_OPEN.has(code)) throw err;
+    if (code !== 'ENOENT') closed.push(`${relative(root, dir).split(sep).join('/')}/`);
+    return [];
+  });
   const names = entries.map((e) => e.name);
   for (const e of entries) {
     if (WALK_IGNORE.has(e.name) || (e.isDirectory() && isBuildOutputDir(e.name, names))) continue;
     const p = join(dir, e.name);
     const rel = relative(root, p).split('\\').join('/');
     if (e.isDirectory()) {
-      if (existsSync(join(p, '.git'))) out.push(`${rel}/`);
-      else await walk(root, p, out); // links to folders are not followed
+      const dotGit = join(p, '.git');
+      if ((await linksAway(dotGit, root)) || existsSync(dotGit)) out.push(`${rel}/`);
+      else await walk(root, closed, p, out); // links to folders are not followed
     } else if (e.isFile() || e.isSymbolicLink()) out.push(rel);
   }
   return out;
@@ -162,10 +206,16 @@ export async function listRepoFiles(
   tooLarge: string[];
   /** See policyFingerprint. */
   policy: string;
+  /** What is there and could not be opened, files and folders (ending in "/"): what was read of it before stays. */
+  unread: string[];
+  /** True when git gave the list: only then can a file of it be missing. */
+  fromGit: boolean;
   problem?: string;
+  problemReason?: RepoProblem;
 }> {
   const rootReal = await realpath(root);
   const listed = await gitList(root, git);
+  const closed: string[] = [];
   let rels: string[];
   if ('rels' in listed) rels = listed.rels;
   else if (insideGitRepo(root)) {
@@ -176,9 +226,12 @@ export async function listRepoFiles(
       skippedExamples: {},
       tooLarge: [],
       policy: '',
-      problem: `git could not read this repo (${listed.error})`,
+      unread: [],
+      fromGit: true,
+      problem: `git could not read this repo (${listed.reason})`,
+      problemReason: listed.reason,
     };
-  } else rels = await walk(root); // not a git repo
+  } else rels = await walk(root, closed); // not a git repo
   // A glob also excludes everything under a folder it names: "private" and "private/" cover private/notes.md.
   // A "!" pattern re-includes a path that the type rules would skip; it never re-includes a secret.
   const toRegExp = (g: string): RegExp => globToRegExp(g.replace(/\/+$/, ''));
@@ -224,6 +277,10 @@ export async function listRepoFiles(
   };
   // git lists a nested repository or submodule as "dir/": a target is spelled without the slash.
   const listedSet = 'rels' in listed ? new Set(rels.map((r) => r.replace(/\/$/, ''))) : undefined;
+  const spelled = new Map([...(listedSet ?? [])].map((r) => [folded(r), r]));
+  const links = new Map<string, Promise<string | undefined>>();
+  const unread = [...closed];
+  for (current of closed) skip('unreadable');
   for (const [i, rel] of rels.entries()) {
     current = rel;
     if (verdicts[i] !== 'ok') {
@@ -237,6 +294,10 @@ export async function listRepoFiles(
     }
     const abs = join(root, rel);
     try {
+      if (await linksAway(abs, root, links)) {
+        skip('link-outside-project');
+        continue;
+      }
       const real = await realpath(abs);
       if (!isInside(real, rootReal)) {
         skip('link-outside-project');
@@ -250,7 +311,11 @@ export async function listRepoFiles(
         continue;
       }
       if (targetRel !== rel) {
-        const notListed = linkTargetSkip(targetRel, listedSet);
+        // Git can list a file under other capitals or another Unicode form than the disk keeps: it is the same file where
+        // the listed name is that very file, which on a disk that keeps the two apart it is not.
+        const known = listedSet?.has(targetRel) ? undefined : spelled.get(folded(targetRel));
+        const same = known !== undefined && (await isSameFile(join(root, known), real, root, links));
+        const notListed = linkTargetSkip(same ? known : targetRel, listedSet);
         if (notListed) {
           skip(notListed);
           continue;
@@ -282,8 +347,20 @@ export async function listRepoFiles(
     } catch (err) {
       // git lists the file but nothing is there: told apart from a file that cannot be read. Why it is gone is not known.
       // A link whose target is gone still exists as a link, so it is not counted missing. A folder that git did not list is only walked, so nothing in it can be missing.
-      skip('rels' in listed && (await isMissing(abs, err)) ? MISSING_ON_DISK : 'unreadable');
+      if ('rels' in listed && (await isMissing(abs, err))) skip(MISSING_ON_DISK);
+      else {
+        skip('unreadable');
+        if (errorCode(err) !== 'ENOENT') unread.push(rel);
+      }
     }
   }
-  return { files, skipped, skippedExamples, tooLarge, policy: await policyFingerprint(root, rels, excludeGlobs) };
+  return {
+    files,
+    skipped,
+    skippedExamples,
+    tooLarge,
+    policy: await policyFingerprint(root, rels, excludeGlobs, links),
+    unread,
+    fromGit: 'rels' in listed,
+  };
 }

@@ -9,6 +9,7 @@ import {
 } from '../../../src/shared/evidence';
 import type { LlmProvider } from '../../../src/main/services/llm/provider';
 import { messagesWithEvidence } from '../../../src/main/services/llm/provider';
+import { received } from './received';
 
 // A deterministic stand-in for a model, used only by the Playwright end-to-end tests. It is registered
 // by install.ts, which only the test loader reaches (never in a packaged build).
@@ -40,6 +41,13 @@ const FILLER = new Set([
   'into',
 ]);
 const NOTE_QUESTION = /\b(overview|big picture)\b/i;
+// A question that asks to be shown the code is answered from the code sent beside the explanations.
+const CODE_QUESTION = /\bshow me the code\b/i;
+const CODE = 'Code and settings';
+// The two documents an answer is taken from. The overview, the code and what is counted about the question's words are
+// sent beside them; the fake never answers from those, so a question that shares no word with the notes is not found.
+const EXPLANATIONS = 'Explanations that fit the question';
+const PROJECT_HISTORY = "From the project's history";
 
 /**
  * The token a "reply only with …" order names when that order sits outside the evidence fence.
@@ -133,6 +141,14 @@ export const fakeProvider: LlmProvider = {
   verify: async () => ({ ok: true }),
 
   async *stream(req: LlmRequest): AsyncIterable<LlmEvent> {
+    received.push({
+      by: 'answer',
+      provider: this.id,
+      text: [
+        ...(req.documents ?? []).flatMap((d) => d.blocks.map((b) => b.text)),
+        ...req.messages.map((m) => m.content),
+      ].join('\n'),
+    });
     const content = req.messages.at(-1)?.content ?? '';
     const fenced = req.documents?.length ? (messagesWithEvidence(req).at(-1)?.content ?? '') : content;
     const ordered = replyOrderedOutsideEvidence(fenced);
@@ -172,34 +188,73 @@ export const fakeProvider: LlmProvider = {
         : null;
     const question =
       written ?? spoken ?? content.replace(/^(?:Voice: [^\n]*\n)?Answer shape: \w+\n/, '').replace(/^Question:\s*/, '');
-    // An answer comes from the notes and the history, never from code, so a question that names neither is answered from the page that shares the most words with it, and a question that shares none with any page is not found.
-    const wanted = HISTORY_QUESTION.test(question) && !NOTE_QUESTION.test(question) ? 'history' : 'note';
-    const candidates = (req.documents ?? []).filter((d) => d.kind === wanted);
+    // An answer comes from the notes and the history, never from code: a history question from the first thing in the
+    // history, an overview question from the overview, and any other from the passage of the guide that shares the most
+    // words with it. A question that shares none with any passage is not found.
+    const history = HISTORY_QUESTION.test(question) && !NOTE_QUESTION.test(question);
+    const documents = req.documents ?? [];
     const words = new Set((question.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((w) => !FILLER.has(w)));
-    const overlap = (d: (typeof candidates)[number]): number =>
+    const overlap = (text: string): number =>
       new Set(
-        (d.title + ' ' + d.blocks.map((b) => b.text).join(' '))
+        text
           .toLowerCase()
           .match(/[a-z]{4,}/g)
           ?.filter((w) => words.has(w)),
       ).size;
-    const doc =
-      NOTE_QUESTION.test(question) || wanted === 'history'
-        ? candidates[0]
-        : candidates.reduce<(typeof candidates)[number] | undefined>(
-            (best, d) => ((best === undefined ? 0 : overlap(best)) < overlap(d) ? d : best),
-            undefined,
-          );
-    const block = doc?.blocks[0];
-    if (!doc || !block) {
+    const headOf = (text: string): string => text.split('\n', 1)[0];
+    let block: { id: string; text: string } | undefined;
+    let from: string;
+    // The overview stands for no one file, so what an answer from it can show is what was looked up beside it.
+    let beside: string[] = [];
+    if (history) {
+      // The history that was looked up comes as one document with each title on its block's first line.
+      const past = documents.filter((d) => d.kind === 'history');
+      const looked = past.find((d) => d.title === PROJECT_HISTORY);
+      const first = looked ?? past[0];
+      block = first?.blocks[0];
+      from = (looked && block ? headOf(block.text) : first?.title) ?? '';
+    } else if (NOTE_QUESTION.test(question)) {
+      const overview = documents.find((d) => d.kind === 'note');
+      // A question that names one part is answered from that part of the overview alone.
+      const part = overview?.blocks.find((b) => {
+        const title = /^### (.+)/.exec(b.text)?.[1].trim();
+        return title !== undefined && question.includes(title);
+      });
+      block = part ?? overview?.blocks[0];
+      from = overview?.title ?? '';
+      if (!part)
+        beside = documents
+          .filter((d) => d !== overview && d.kind !== 'history')
+          .flatMap((d) => d.blocks.map((b) => b.id));
+    } else if (CODE_QUESTION.test(question)) {
+      const code = documents.find((d) => d.title === CODE);
+      block = code?.blocks[0];
+      from = code?.title ?? '';
+    } else {
+      let most = 0;
+      for (const b of documents.find((d) => d.title === EXPLANATIONS)?.blocks ?? []) {
+        if (overlap(b.text) <= most) continue;
+        most = overlap(b.text);
+        block = b;
+      }
+      from = block ? `Project note: ${headOf(block.text)}` : '';
+    }
+    if (!block) {
       yield { type: 'delta', text: `NOT_FOUND: ${question}` };
     } else {
-      yield { type: 'delta', text: `Fake answer from ${doc.title}.` };
+      yield { type: 'delta', text: `Fake answer from ${from}.` };
       await answerGate.wait();
       yield { type: 'delta', text: ' That is where we handle it.' };
-      yield { type: 'citation', blockIds: [block.id] };
+      yield { type: 'citation', blockIds: [block.id, ...beside] };
     }
     yield { type: 'usage', inputTokens: 0, outputTokens: 0 };
     yield { type: 'done', end: 'complete' };
   },
+};
+
+/** A second provider with the same behaviour, so a test can choose another one in Settings. */
+export const secondFakeProvider: LlmProvider = {
+  ...fakeProvider,
+  id: 'fake-two',
+  displayName: 'Fake two (end-to-end tests)',
 };

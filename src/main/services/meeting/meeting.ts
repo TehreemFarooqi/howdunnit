@@ -70,6 +70,8 @@ export class MeetingService {
       s.meetingId = run.id;
       s.projectId = run.project;
       s.autoAnswer = this.deps.autoAnswer?.() === true; // the live setting: a switch that takes effect at once
+      const notices = run.answerNotices();
+      if (notices.length > 0) s.answerNotices = notices;
     }
     return s;
   }
@@ -174,7 +176,7 @@ export class MeetingService {
             this.teardown('error', MSG_SPEECH_DISCONNECTED);
           },
           refused: (reason) => this.teardown('error', LISTEN_SENTENCES[reason]),
-          unreachable: () => this.teardown('error', run.openFailed),
+          keyRefused: () => this.teardown('error', `${speechName} refused the key. Check it in Settings.`),
         },
         note.microphone,
       ),
@@ -185,6 +187,7 @@ export class MeetingService {
       onTopicsMoved: () => {
         if (this.listening(run)) attempt('show-topics', () => this.emitTranscript(run));
       },
+      onProblem: () => attempt('emit-state', () => this.deps.emitState(this.status())),
       listening: () => this.listening(run),
       deps: runDeps(this.deps),
     });
@@ -346,7 +349,12 @@ export class MeetingService {
         this.deps.recordLatency(ms, trigger);
       },
       noteAnswer: (a) => {
-        if (gen === this.generation) this.noteAnswer(a);
+        if (gen !== this.generation) return;
+        run?.clearProblems('answer');
+        this.noteAnswer(a);
+      },
+      failed: (p) => {
+        if (gen === this.generation) run?.noteProblem(p, 'answer');
       },
     };
   }
@@ -379,7 +387,8 @@ export class MeetingService {
     if (t.kind === 'end' && !wasFinal) this.feedContext(run, speaker, t.turnIndex);
     this.emitTranscript(run);
     if (speaker !== 'others') return; // automatic answers look only at what the other side says
-    if (t.kind === 'eager') run.questions.eager(t.turnIndex);
+    if (t.kind === 'update') run.questions.heard(t.turnIndex);
+    else if (t.kind === 'eager') run.questions.eager(t.turnIndex);
     else if (t.kind === 'resumed') run.questions.resumed(t.turnIndex);
     else if (t.kind === 'end' && !wasFinal) run.questions.finalTurn(t.turnIndex);
   }

@@ -8,17 +8,21 @@ import type {
   LanguageModel,
   ModelMessage,
   StepResult,
+  streamText as StreamText,
   ToolSet,
 } from 'ai';
 import type { z } from 'zod';
 import { AccountRefusal } from '../../../shared/account-reasons';
-import type { Usage } from '../../../shared/types';
+import type { StreamEnd, Usage } from '../../../shared/types';
 import { ollamaUrls } from '../../../shared/provider-endpoints';
 import { howdunnitSpec } from '../../../shared/provider-specs/howdunnit';
 import { isAccountProviderId, type ProviderId } from '../../../shared/providers';
+import { GEMINI_REFUSED } from './gemini';
 import { PROVIDER_HOSTS } from './hosts';
 import { noRedirectFetch } from './no-redirect-fetch';
-import type { ProviderCapabilities } from './provider';
+import { ollamaProvider } from './ollama';
+import { NORMAL_ENDS } from './openai-like';
+import { AnswerRefusedError, ConnectionClosedError, STREAM_ENDED_EARLY, type ProviderCapabilities } from './provider';
 import { makeUsage } from './prices';
 import { strictJsonSchema } from './strict-schema';
 
@@ -97,6 +101,13 @@ export interface RunAgentOptions {
    * so the growing conversation is read from the cache. Two breakpoints per request, the limit is 4.
    */
   cache?: boolean;
+  /**
+   * Read the reply as it arrives: only for a single call without tools. Node gives up on a reply that has not started after five
+   * minutes, and a long one may take longer to write. The result and a provider's error come out as from an unstreamed call.
+   */
+  stream?: boolean;
+  /** Called when the reply of a streamed call begins: the server has taken the request. */
+  onReply?: () => void;
   /** Extra request headers for every call of the run. Sent only to the account provider; any other provider ignores them. */
   headers?: Record<string, string>;
 }
@@ -108,6 +119,8 @@ export interface RunAgentResult {
   /** Summed over all steps. `inputTokens` includes cache reads and writes, as prices.ts expects. */
   usage: Usage;
   stoppedAtStepLimit: boolean;
+  /** Set when the provider did not say the reply ended normally (the output limit, or an ending it did not name), so its end may be missing. */
+  cutShort?: true;
 }
 
 interface SdkUsage {
@@ -244,7 +257,12 @@ function strictInputSchema(
 export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
   if (!Number.isInteger(opts.maxSteps) || opts.maxSteps < 1)
     throw new RangeError('maxSteps must be a positive integer.');
+  if (opts.stream && (opts.maxSteps !== 1 || Object.keys(opts.tools).length > 0))
+    throw new RangeError('Only a single call without tools is streamed.');
   if (opts.signal?.aborted) throw new DOMException('The agent run was aborted.', 'AbortError');
+  // Ollama's OpenAI-style address takes no context size, and Ollama then cuts off the beginning of a long request without saying so.
+  // Preparing a project uses no tools, so its calls go through the app's own client. A run with tools still goes through the SDK.
+  if (opts.provider === 'ollama' && Object.keys(opts.tools).length === 0) return runOllama(opts);
 
   const baseModel = await MODEL_FACTORIES[opts.provider](opts);
   const ai = await import('ai');
@@ -295,7 +313,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
     messages: markLastMessage(current),
   });
 
-  const result = await generateText({
+  const request = {
     model,
     instructions: opts.instructions,
     messages,
@@ -317,7 +335,10 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
         usage: toUsage(opts.provider, opts.model, step.usage),
       });
     },
-  });
+  };
+  if (opts.stream) return readStreamed(ai.streamText, request, opts);
+  const result = await generateText(request);
+  if (isDeclined(result.finishReason, result.rawFinishReason)) throw declined();
 
   const toolCalls: AgentToolCall[] = [];
   for (const step of result.steps) {
@@ -343,5 +364,102 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
     toolCalls,
     usage: toUsage(opts.provider, opts.model, result.totalUsage),
     stoppedAtStepLimit: result.finishReason === 'tool-calls' && result.steps.length >= opts.maxSteps,
+    // A run that ends on a tool call stopped at its step limit, which is said above.
+    ...(isWhole(result.finishReason, result.rawFinishReason) || result.finishReason === 'tool-calls'
+      ? {}
+      : { cutShort: true as const }),
+  };
+}
+
+/** One call without tools through ollama.ts, with the result `runAgent` gives. No retry of its own: the stages wait and try again. */
+async function runOllama(opts: RunAgentOptions): Promise<RunAgentResult> {
+  let text = '';
+  let end: StreamEnd = 'length';
+  let tokens = { inputTokens: 0, outputTokens: 0 };
+  const reply = ollamaProvider.stream(
+    {
+      system: [{ text: opts.instructions }],
+      messages: opts.messages,
+      model: opts.model,
+      maxTokens: opts.maxOutputTokens ?? -1, // Ollama's "no limit"
+      purpose: 'preparation',
+    },
+    {
+      apiKey: opts.apiKey,
+      baseURL: needUrl(opts),
+      signal: opts.signal ?? new AbortController().signal,
+      onReply: opts.onReply,
+    },
+  );
+  try {
+    for await (const event of reply) {
+      if (event.type === 'delta') text += event.text;
+      else if (event.type === 'usage') tokens = event;
+      else if (event.type === 'done') end = event.end;
+    }
+  } catch (err) {
+    // The code the retry rules read as a dropped connection.
+    if (err instanceof ConnectionClosedError) throw Object.assign(err, { code: 'UND_ERR_SOCKET' });
+    throw err;
+  }
+  const usage = makeUsage(opts.provider, opts.model, tokens);
+  opts.onStep?.({ stepNumber: 0, text, toolCalls: [], usage });
+  return {
+    text,
+    toolCalls: [],
+    usage,
+    stoppedAtStepLimit: false,
+    ...(end === 'complete' ? {} : { cutShort: true as const }),
+  };
+}
+
+/** A reply the provider's safety rules broke off: what arrived of it is not the text, so none of it is handed on. */
+const declined = (): Error => new AnswerRefusedError('The provider declined the reply');
+
+/** The library's name for a filtered reply, and the Gemini endings it has no name for that answers also take as a refusal. */
+const isDeclined = (finish: string, raw: string | undefined): boolean =>
+  finish === 'content-filter' || GEMINI_REFUSED.has(raw ?? '');
+
+/** A normal end, by the library's name for it or by a word only compatible servers use, which it calls `other`. */
+const isWhole = (finish: string, raw: string | undefined): boolean =>
+  finish === 'stop' || (finish === 'other' && NORMAL_ENDS.has(raw ?? ''));
+
+const droppedStream = (): Error =>
+  Object.assign(new ConnectionClosedError(STREAM_ENDED_EARLY), { code: 'UND_ERR_SOCKET' });
+
+/**
+ * What the adapter for compatible servers reports when a stream closes with no finish reason: invalid data, with no data to
+ * show. A record that could not be used comes with that record.
+ */
+const isStreamWithoutEnd = (err: unknown): boolean =>
+  err instanceof Error && err.name === 'AI_InvalidResponseDataError' && (err as { data?: unknown }).data === undefined;
+
+/**
+ * The reply of a streamed call, read to its end. A provider's error is thrown as the stream carries it, not as the library's
+ * "no output" wrapper, so the retry rules read the same thing as from an unstreamed call. A reply that stops with no end is a
+ * dropped connection: the SDK itself would hand over the part that arrived as the whole.
+ */
+async function readStreamed(
+  streamText: typeof StreamText,
+  request: Parameters<typeof StreamText>[0],
+  opts: RunAgentOptions,
+): Promise<RunAgentResult> {
+  // The default handler writes the provider's error, request and all, to the log.
+  const reply = streamText({ ...request, onError: () => {} });
+  for await (const part of reply.stream) {
+    if (part.type === 'start-step') opts.onReply?.();
+    if (part.type === 'error') throw isStreamWithoutEnd(part.error) ? droppedStream() : part.error;
+    if (part.type === 'abort') throw opts.signal?.reason ?? new DOMException('The run was aborted.', 'AbortError');
+  }
+  const finish: string = await reply.finishReason;
+  const raw = await reply.rawFinishReason;
+  if (finish === 'interrupted' || (finish === 'other' && raw === undefined)) throw droppedStream();
+  if (isDeclined(finish, raw)) throw declined();
+  return {
+    text: await reply.text,
+    toolCalls: [],
+    usage: toUsage(opts.provider, opts.model, await reply.totalUsage),
+    stoppedAtStepLimit: false,
+    ...(isWhole(finish, raw) ? {} : { cutShort: true as const }),
   };
 }

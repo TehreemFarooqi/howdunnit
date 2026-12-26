@@ -33,6 +33,9 @@ export interface ExcludedSession {
   outsidePaths: string[];
 }
 
+/** Why the files of a git repository could not be listed. */
+export type RepoProblem = 'no-git' | 'not-trusted' | 'remote' | 'other' | 'nothing-read';
+
 /** What the index knows about a project, reported after every sync. */
 export interface Coverage {
   projectDir: string;
@@ -59,6 +62,8 @@ export interface Coverage {
     skippedExamples?: Record<string, string[]>;
     tooLarge?: string[];
     problem?: string;
+    /** Why, as a code: what a window says is chosen by this. */
+    problemReason?: RepoProblem;
   };
   /** Commits on the checked-out branch (up to 500 back, shared with the other branches). */
   commits: number;

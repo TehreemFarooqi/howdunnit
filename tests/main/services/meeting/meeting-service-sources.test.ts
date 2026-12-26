@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { type MeetingDeps } from '../../../../src/main/services/meeting/meeting';
 import type { SttHandlers, SttSession } from '../../../../src/main/services/stt/provider';
 import { MIC_UNAVAILABLE_NOTICE, PC_UNAVAILABLE_NOTICE } from '../../../../src/shared/audio';
-import { OVERLAY, MIC_LIVE, MIC_LOST, frame, note, setup } from '../../../helpers/meeting-service';
+import { OVERLAY, MIC_LIVE, MIC_LOST, frame, note, setup, goneForGood } from '../../../helpers/meeting-service';
 import { MSG_SPEECH_DISCONNECTED } from '../../../../src/main/services/meeting/meeting-agreement';
+import { RECONNECT_LIMIT_MS } from '../../../../src/main/services/meeting/meeting-audio';
 
 describe('two speech sessions (microphone on)', () => {
   /** A provider whose open() hands out a fresh session per call, so each can be driven on its own. */
@@ -70,7 +71,7 @@ describe('two speech sessions (microphone on)', () => {
       autoAnswer: false,
       ...MIC_LIVE,
     });
-    s.mic().onClose('error');
+    goneForGood(s.mic());
     expect(s.svc.status()).toEqual({
       state: 'listening',
       microphone: false,
@@ -128,7 +129,7 @@ describe('two speech sessions (microphone on)', () => {
   it('keeps listening, with the notice, when the microphone session closes with an error later', async () => {
     const s = twoSessions();
     await s.svc.start(OVERLAY);
-    s.mic().onClose('error');
+    goneForGood(s.mic());
     expect(s.svc.status()).toEqual({
       state: 'listening',
       microphone: false,
@@ -146,7 +147,7 @@ describe('two speech sessions (microphone on)', () => {
   it('ends the meeting as before when the PC session closes, and closes the microphone one too', async () => {
     const s = twoSessions();
     await s.svc.start(OVERLAY);
-    s.others().onClose('error');
+    goneForGood(s.others());
     expect(s.svc.status().state).toBe('error');
     expect(s.sessions[1].close).toHaveBeenCalledOnce();
   });
@@ -247,7 +248,6 @@ describe('the PC audio and the microphone as two sources a meeting can lose or s
     return { ...s, handlers, sessions, ends };
   }
   const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
-  const UNREACHABLE = 'Could not reach the speech service. Check your Deepgram key and connection.';
   const DISCONNECTED = MSG_SPEECH_DISCONNECTED;
 
   it('a capture failure keeps the meeting listening, reports the PC audio unavailable and closes its stream on purpose', async () => {
@@ -306,7 +306,7 @@ describe('the PC audio and the microphone as two sources a meeting can lose or s
     expect(s.open).toHaveBeenCalledTimes(2);
     s.handlers[0].onClose('error'); // the first stream is long closed
     expect(s.svc.status().state).toBe('listening');
-    s.handlers[1].onClose('closed');
+    goneForGood(s.handlers[1], 'closed');
     expect(s.svc.status()).toEqual({ state: 'error', message: DISCONNECTED });
     expect(s.ends).toEqual([{ message: DISCONNECTED }]);
   });
@@ -414,30 +414,35 @@ describe('the PC audio and the microphone as two sources a meeting can lose or s
     s.svc.stop();
   });
 
-  it('a dropped microphone stream is unavailable and can be retried; a failed retry stays a notice', async () => {
-    const s = sources({}, true, [2]);
+  it('a dropped microphone stream is unavailable and can be retried; a failed retry is tried again', async () => {
+    const s = sources({}, true, [3]);
     await s.svc.start(OVERLAY);
-    s.handlers[1].onClose('error');
+    goneForGood(s.handlers[1]); // the third open is the one try made before the minute passed
     expect(s.svc.status()).toMatchObject({ state: 'listening', micOn: true, micUnavailable: true, microphone: false });
     expect(s.transcripts.at(-1)).toMatchObject({ notice: MIC_UNAVAILABLE_NOTICE, noticeCode: 'mic-unavailable' });
-    s.svc.setSource(OVERLAY, 'mic', true); // the third open is refused
+    s.svc.setSource(OVERLAY, 'mic', true); // the fourth open is refused, and tried again at once
     await settle();
-    expect(s.svc.status()).toMatchObject({ state: 'listening', micUnavailable: true });
+    expect(s.open).toHaveBeenCalledTimes(5);
+    expect(s.svc.status()).toMatchObject({ state: 'listening', micUnavailable: false, microphone: true });
     expect(s.ends).toEqual([]);
-    s.svc.setSource(OVERLAY, 'mic', true); // the fourth works
-    await settle();
-    expect(s.svc.status()).toMatchObject({ micUnavailable: false, microphone: true });
     s.svc.stop();
   });
 
-  it('a PC stream that cannot be opened again is the speech service being unreachable: the meeting ends', async () => {
-    const s = sources({}, false, [1]);
+  it('a PC stream that cannot be opened again is tried for a minute, then the meeting ends', async () => {
+    const s = sources({}, false, [1, 2, 3, 4, 5, 6, 7, 8]);
     await s.svc.start(OVERLAY);
     s.svc.setSource(OVERLAY, 'pc', false);
-    s.svc.setSource(OVERLAY, 'pc', true);
-    await settle();
-    expect(s.svc.status()).toMatchObject({ state: 'error', message: UNREACHABLE });
-    expect(s.ends).toEqual([{ message: UNREACHABLE }]);
+    vi.useFakeTimers();
+    try {
+      s.svc.setSource(OVERLAY, 'pc', true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(s.svc.status()).toMatchObject({ state: 'listening', reconnecting: true });
+      await vi.advanceTimersByTimeAsync(RECONNECT_LIMIT_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(s.svc.status()).toMatchObject({ state: 'error', message: DISCONNECTED });
+    expect(s.ends).toEqual([{ message: DISCONNECTED }]);
   });
 
   it('a stream that finishes opening after the source was switched off again is closed at once', async () => {
@@ -484,7 +489,7 @@ describe('the PC audio and the microphone as two sources a meeting can lose or s
   it('a real disconnect that arrives just before a deliberate close still ends the meeting', async () => {
     const s = sources({}, false);
     await s.svc.start(OVERLAY);
-    s.handlers[0].onClose('error');
+    goneForGood(s.handlers[0]);
     expect(s.svc.setSource(OVERLAY, 'pc', false)).toBe(false); // too late: the meeting is over
     expect(s.svc.status()).toEqual({ state: 'error', message: DISCONNECTED });
     expect(s.ends).toEqual([{ message: DISCONNECTED }]);
@@ -596,7 +601,7 @@ describe('the PC audio and the microphone as two sources a meeting can lose or s
   it('when both sources are unavailable the notice codes list both, the PC first', async () => {
     const s = sources();
     await s.svc.start(OVERLAY);
-    s.handlers[1].onClose('error');
+    goneForGood(s.handlers[1]);
     expect(s.transcripts.at(-1)).toMatchObject({ noticeCode: 'mic-unavailable', noticeCodes: ['mic-unavailable'] });
     s.svc.captureFailed(OVERLAY);
     expect(s.transcripts.at(-1)).toMatchObject({

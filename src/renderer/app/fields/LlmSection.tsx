@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import type { ModelInfo, ProviderInfo, VerifyResult } from '../../../shared/types';
 import { endpointOf } from '../../../shared/provider-endpoints';
 import { ollamaHint } from '../../../shared/provider-specs/ollama';
@@ -11,8 +11,9 @@ import { modelsRequest, resetModels } from './models-request';
 import { Success } from '../../common/Success';
 import type { SettingsProps } from '../useSettings';
 import { SettingsGroup } from '../settings/controls';
+import { addressProblem } from './address-check';
 import { CommitInput } from './CommitInput';
-import { KeyField } from './KeyField';
+import { KeyField, unsavedKeyResult } from './KeyField';
 import { modelHint, ProviderNotice, providerNoticeShown, providerSelectHandler } from './provider-change';
 
 /** Runs a connection test. A call that is rejected becomes a failed result with a readable sentence, so the screen always shows an outcome. */
@@ -93,6 +94,10 @@ export function LlmSection({
   // A reply is shown only for the settings it was asked about: each change that makes earlier replies stale invalidates these.
   const [modelsGate] = useState(requestGate);
   const [verifyGate] = useState(requestGate);
+  /** The address field holds text that was refused: the stored address is another one. */
+  const addressRefused = useRef(false);
+  /** The last change on its way to main: a test waits for it, so it is the new value that is tested. */
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
 
   const setVerify = (r: VerifyResult | null): void => {
     setVerifyState(r);
@@ -126,22 +131,36 @@ export function LlmSection({
   }, []);
 
   useEffect(() => {
-    resetModels(modelsGate, setModels);
     settingsChanged();
+  }, [llmId]);
+
+  // A key re-read after an address change must not drop the test already asked for that address; a key saved by hand does (onKeySaved).
+  useEffect(() => {
+    resetModels(modelsGate, setModels);
     loadModels();
   }, [llmId, keyStatus]);
 
-  const set = update;
+  const onKeySaved = (status: Record<string, boolean>): void => {
+    settingsChanged();
+    setKeyStatus(status);
+  };
+
+  const set = (patch: Parameters<typeof update>[0]): Promise<unknown> => (saving.current = update(patch));
   const onProvider = providerSelectHandler((patch) => {
     // At the event, before the save: a reply for the old provider must not land while the save is on its way.
     settingsChanged();
     setDestinationChanged(true);
     setTypingKey(false); // the key box is made again for the new provider
+    addressRefused.current = false; // and so is the address field
     modelsGate.invalidate();
     return set(patch);
   });
   const testConnection = async (): Promise<void> => {
     const show = verifyGate.guard(setVerify);
+    if (addressRefused.current)
+      return show({ ok: false, message: 'Correct the address first, then test the connection.' });
+    if (typingKey) return show(unsavedKeyResult(!!keyStatus[llmId]));
+    await saving.current;
     show(await verifyCall(() => window.howdunnit.providerVerify('llm', llmId)));
   };
 
@@ -176,7 +195,14 @@ export function LlmSection({
                 {spec.field.label}
               </label>
               <CommitInput
+                key={llmId}
                 id={addressId}
+                check={(v) => addressProblem(spec.settingsKey, v)}
+                onRefused={(refused) => {
+                  addressRefused.current = refused;
+                  // A result from the stored address says nothing about the text in the field.
+                  if (refused) settingsChanged();
+                }}
                 className="hd-field"
                 placeholder={spec.field.placeholder}
                 value={endpointOf(settings, llmId) ?? ''}
@@ -200,7 +226,7 @@ export function LlmSection({
                 key={llmId}
                 providerId={llmId}
                 hasKey={!!keyStatus[llmId]}
-                onSaved={setKeyStatus}
+                onSaved={onKeySaved}
                 onTypingChange={setTypingKey}
               />
             )}
@@ -211,7 +237,7 @@ export function LlmSection({
               key={llmId}
               providerId={llmId}
               hasKey={!!keyStatus[llmId]}
-              onSaved={setKeyStatus}
+              onSaved={onKeySaved}
               onTypingChange={setTypingKey}
             />
           )
@@ -237,6 +263,7 @@ export function LlmSection({
               className="hd-field"
               data-testid="llm-model"
               list="model-options"
+              maxLength={128}
               value={settings.llm.model}
               onCommit={(v) => {
                 settingsChanged();
@@ -266,7 +293,12 @@ export function LlmSection({
           <button
             className="hd-btn hd-btn--secondary hd-btn--sm"
             data-testid="llm-test"
-            onClick={() => void testConnection()}
+            // A field being typed in keeps the focus until the click has landed: the sentence its blur may add would move the button away.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.currentTarget.focus(); // the field commits now, before the test
+              void testConnection();
+            }}
           >
             Test connection
           </button>

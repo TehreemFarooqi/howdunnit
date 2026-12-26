@@ -16,15 +16,41 @@ export interface AudioHost {
   cut(speaker: Speaker): void;
   /** What the bar is shown about the sources changed. */
   changed(): void;
-  /** The current PC stream closed by itself: the speech service is gone. */
+  /** The PC stream was lost and could not be opened again, or was lost while the meeting was starting: the speech service is gone. */
   disconnected(): void;
-  /** The PC stream could not be opened again: the speech service cannot be reached. */
-  unreachable(): void;
+  /** The speech service refuses the stored key. */
+  keyRefused(): void;
   /** The account server refused to let a stream listen: the meeting ends with the sentence for this code. */
   refused(reason: ListenReason): void;
 }
 
+/** The pauses before the tries to open a lost stream again; the last one repeats. */
+export const RECONNECT_DELAYS_MS = [0, 2_000, 4_000, 8_000, 15_000] as const;
+/** With the account a try that reached its server used a pass, so the pauses after one are longer: at most four in the minute. */
+export const RECONNECT_PASS_DELAYS_MS = [0, 5_000, 15_000, 30_000] as const;
+/** Sound missing for this long means the computer slept: the meeting is not taken up again. */
+export const SLEPT_MS = 5 * 60_000;
+/** A loss this soon after sound came back from such a gap is the sleep's. */
+const WOKE_MS = 60_000;
+/** After this long without the stream the tries end. */
+export const RECONNECT_LIMIT_MS = 60_000;
+/** A reopened stream that stays up this long was a new start; one lost sooner goes on with the pauses of the loss before. */
+export const RECONNECT_STEADY_MS = 30_000;
+
 const speakerOf = (source: SourceName): Speaker => (source === 'pc' ? 'others' : 'you');
+
+interface Recovery {
+  /** The stream was lost and is not open again yet. */
+  lost: boolean;
+  tries: number;
+  /** Tries that used a pass. */
+  passes?: number;
+  /** Checks in a row that said the key is refused. */
+  refusals?: number;
+  next?: ReturnType<typeof setTimeout>;
+  limit?: ReturnType<typeof setTimeout>;
+  steady?: ReturnType<typeof setTimeout>;
+}
 
 /** The two speech streams of one meeting, the PC audio's and the microphone's, and the bar's two switches over them. */
 export class AudioSources {
@@ -44,6 +70,11 @@ export class AudioSources {
    * open result from that stream is stale and is never taken for the speech service failing.
    */
   private readonly epoch: Record<SourceName, number> = { pc: 0, mic: 0 };
+  /** What is under way to get a lost stream back, per source. */
+  private readonly recovery: Record<SourceName, Recovery> = {
+    pc: { lost: false, tries: 0 },
+    mic: { lost: false, tries: 0 },
+  };
   /** The epoch of a stream that is still opening, per source. */
   private readonly opening: Record<SourceName, number | null> = { pc: null, mic: null };
   /** The epoch of a microphone stream that closed while the meeting was still starting; keep() consumes it. */
@@ -51,6 +82,9 @@ export class AudioSources {
   /** A reopened stream counts its turns from 0 again: its numbers are moved up past the ones already used, so a new turn never replaces an old one. */
   private readonly turnBase: Record<Speaker, number> = { others: 0, you: 0 };
   private readonly lastIndex: Record<Speaker, number> = { others: -1, you: -1 };
+  /** When sound last came (or was last asked for), and when it came back after a long gap, by the wall clock. */
+  private lastSound = Date.now();
+  private woke = -Infinity;
 
   constructor(
     private readonly host: AudioHost,
@@ -82,6 +116,7 @@ export class AudioSources {
 
   /** The start went through: these are the meeting's streams. A microphone that did not open is unavailable; a PC capture that failed while starting stays closed. */
   keep(pc: SttSession, mic: SttSession | null): void {
+    this.lastSound = Date.now();
     // A microphone stream that closed while the start was still going has no speech left in it: it is not adopted as the meeting's.
     const dropped = this.micClosedAtStart !== null && this.micClosedAtStart === this.epoch.mic;
     this.micClosedAtStart = null;
@@ -98,11 +133,14 @@ export class AudioSources {
    * "unavailable", so a source that failed gets another try), also for a microphone that was off when the meeting started.
    */
   setOn(source: SourceName, on: boolean): boolean {
+    this.lastSound = Date.now(); // no sound was due while a source was off
+    this.woke = -Infinity; // the page's sound arrives before its switch: that gap was not a sleep
     if (source === 'pc') this.pcOn = on;
     else this.micOn = on;
     // Off and on both start from "not unavailable": a source that is off has nothing to fail, and one pressed on gets a clean try.
     if (source === 'pc') this.pcUnavailable = false;
     else this.micUnavailable = false;
+    this.endRecovery(source); // the person decides now: one try by this press, or none
     if (on) this.openSource(source);
     else this.closeSource(source);
     this.host.changed();
@@ -113,6 +151,7 @@ export class AudioSources {
   captureFailed(): void {
     if (!this.pcOn) return; // switched off by the user: there is nothing to capture, so nothing failed
     this.pcUnavailable = true;
+    this.endRecovery('pc'); // there is nothing to send to a new stream
     if (!this.host.listening()) return; // a start still opening finishes without this stream, see keep()
     this.closeSource('pc');
     this.host.changed();
@@ -123,14 +162,28 @@ export class AudioSources {
    * is accepted and dropped here.
    */
   send(frame: ArrayBuffer, tag: AudioSourceTag): boolean {
+    const now = Date.now();
+    if (now - this.lastSound > SLEPT_MS) this.woke = now;
+    this.lastSound = now;
     const session = tag === 'you' ? this.micSession : this.session;
     const on = tag === 'you' ? this.micOn : this.pcOn;
-    return on && session ? session.sendAudio(frame) : true;
+    if (!on || !session) return true;
+    const sent = session.sendAudio(frame);
+    // A stream that takes no more sound (not open, or its buffer full: after sleep, or a network gone without a sign) is a lost one.
+    if (!sent && this.host.listening()) this.lost(tag === 'you' ? 'mic' : 'pc');
+    return sent;
   }
 
   /** The live value of the microphone while a meeting is on: what the start asked for while starting, then whether its session is open. */
-  facts(starting: boolean): Pick<MeetingStatus, 'microphone' | 'pcOn' | 'pcUnavailable' | 'micOn' | 'micUnavailable'> {
+  facts(
+    starting: boolean,
+  ): Pick<
+    MeetingStatus,
+    'microphone' | 'pcOn' | 'pcUnavailable' | 'micOn' | 'micUnavailable' | 'reconnecting' | 'micReconnecting'
+  > {
     return {
+      ...(this.recovery.pc.lost ? { reconnecting: true } : {}),
+      ...(this.recovery.mic.lost ? { micReconnecting: true } : {}),
       microphone: starting ? this.startMic : this.micSession !== null,
       pcOn: this.pcOn,
       pcUnavailable: this.pcUnavailable,
@@ -149,6 +202,8 @@ export class AudioSources {
 
   /** At the end: both streams closed, each on its own. */
   closeAll(): void {
+    this.endRecovery('pc');
+    this.endRecovery('mic');
     if (this.session) closeQuietly(this.session);
     if (this.micSession) closeQuietly(this.micSession);
   }
@@ -172,7 +227,7 @@ export class AudioSources {
   }
 
   /** Closes a source's stream on purpose. It does not report back as a close, whatever it does afterwards, and the numbers of a stream opened later go on from here. */
-  private closeSource(source: SourceName, closeIt = true): void {
+  private closeSource(source: SourceName): void {
     this.epoch[source]++;
     this.opening[source] = null;
     const speaker = speakerOf(source);
@@ -183,7 +238,7 @@ export class AudioSources {
     const session = source === 'pc' ? this.session : this.micSession;
     if (source === 'pc') this.session = null;
     else this.micSession = null;
-    if (session && closeIt) closeQuietly(session);
+    if (session) closeQuietly(session);
   }
 
   /**
@@ -205,6 +260,7 @@ export class AudioSources {
         this.opening[source] = null;
         if (source === 'pc') this.session = session;
         else this.micSession = session;
+        this.recovered(source);
         this.host.changed();
       },
       (err: unknown) => {
@@ -214,18 +270,112 @@ export class AudioSources {
         // which is optional like any microphone that cannot be had.
         if (err instanceof ListenRefusal && !(source === 'mic' && err.reason === 'rate_limited'))
           return this.host.refused(err.reason);
-        // The PC stream cannot be had: that is the speech service not being reachable, and it ends the meeting. The microphone is optional.
-        if (source === 'pc') return this.host.unreachable();
-        this.micUnavailable = true;
-        this.host.changed();
+        if (err instanceof ListenRefusal) {
+          this.endRecovery(source); // the microphone's: it is optional, and more tries would be refused too
+          this.micUnavailable = true;
+          return this.host.changed();
+        }
+        if (source === 'pc') this.checkKey(provider);
+        const r = this.recovery[source];
+        // The account server was reached, so a pass was used.
+        const used = provider.usesPasses === true && (err as { unsent?: boolean }).unsent !== true;
+        if (used) r.passes = (r.passes ?? 0) + 1;
+        this.recover(source, used);
       },
     );
+  }
+
+  /** A PC stream that did not open may be a refused key, which no wait mends. Said twice in a row, so that one passing answer ends nothing. */
+  private checkKey(provider: SttProvider): void {
+    const r = this.recovery.pc;
+    void provider.keyRefused?.().then(
+      (refused) => {
+        if (!r.lost || !this.host.listening()) return;
+        r.refusals = refused ? (r.refusals ?? 0) + 1 : 0;
+        if (r.refusals >= 2) this.host.keyRefused();
+      },
+      () => {},
+    );
+  }
+
+  /** A stream of a listening meeting is gone without our closing it: it is closed, and opened again while the meeting goes on. */
+  private lost(source: SourceName): void {
+    if (this.slept()) return this.host.disconnected();
+    this.closeSource(source);
+    const r = this.recovery[source];
+    clearTimeout(r.steady);
+    // A stream that used a pass and was soon lost: the next try waits like one after a failed pass.
+    this.recover(source, (r.passes ?? 0) > 0);
+  }
+
+  /** Tries to get a source's stream, for a minute from the first failure. */
+  private recover(source: SourceName, used: boolean): void {
+    const r = this.recovery[source];
+    // A stream lost again before it was open is the same loss: its minute runs on.
+    if (!r.lost) {
+      r.lost = true;
+      r.limit = setTimeout(() => this.giveUp(source), RECONNECT_LIMIT_MS);
+      this.host.changed();
+    }
+    this.tryAgain(source, used);
+  }
+
+  private slept(): boolean {
+    const now = Date.now();
+    return now - this.lastSound > SLEPT_MS || now - this.woke < WOKE_MS;
+  }
+
+  /** `used`: what came before used a pass of the account. */
+  private tryAgain(source: SourceName, used: boolean): void {
+    const r = this.recovery[source];
+    const delays: readonly number[] = used ? RECONNECT_PASS_DELAYS_MS : RECONNECT_DELAYS_MS;
+    const step = used ? (r.passes ?? 0) : r.tries;
+    r.tries++;
+    const wait = delays[Math.min(step, delays.length - 1)]!;
+    const open = (): void => {
+      if (this.slept()) return this.host.disconnected();
+      this.openSource(source);
+    };
+    if (wait === 0) open();
+    else r.next = setTimeout(open, wait);
+  }
+
+  /** A stream is open again after a loss. */
+  private recovered(source: SourceName): void {
+    const r = this.recovery[source];
+    if (!r.lost) return;
+    r.lost = false;
+    clearTimeout(r.limit);
+    r.refusals = 0;
+    if (this.provider?.usesPasses) r.passes = (r.passes ?? 0) + 1;
+    r.steady = setTimeout(() => (r.tries = r.passes = 0), RECONNECT_STEADY_MS);
+  }
+
+  /** The time for tries is up. The PC audio's stream is what the meeting is: without it, it ends. */
+  private giveUp(source: SourceName): void {
+    this.endRecovery(source);
+    this.closeSource(source); // a try still on its way is stale from here, and closed when it arrives
+    if (source === 'pc') return this.host.disconnected();
+    this.micUnavailable = true;
+    this.host.changed();
+  }
+
+  private endRecovery(source: SourceName): void {
+    const r = this.recovery[source];
+    clearTimeout(r.next);
+    clearTimeout(r.limit);
+    clearTimeout(r.steady);
+    r.lost = false;
+    r.tries = 0;
+    r.passes = 0;
+    r.refusals = 0;
   }
 
   /** The PC stream closed. There is no state check: a close while the meeting is still starting ends the start too. */
   private onPcClose(epoch: number): void {
     if (!this.host.current() || epoch !== this.epoch.pc) return;
-    this.host.disconnected();
+    if (!this.host.listening()) return this.host.disconnected();
+    this.lost('pc');
   }
 
   /** The microphone session ended or failed. The meeting stays up on PC audio. */
@@ -236,8 +386,6 @@ export class AudioSources {
       if (this.host.current()) this.micClosedAtStart = epoch;
       return;
     }
-    this.closeSource('mic', false);
-    this.micUnavailable = true;
-    this.host.changed();
+    this.lost('mic');
   }
 }

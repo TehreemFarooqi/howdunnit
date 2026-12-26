@@ -41,7 +41,7 @@ const HISTORY_KINDS: ReadonlySet<DocKind> = new Set([
   'decision',
 ]);
 export const EVIDENCE_KINDS: ReadonlySet<DocKind> = new Set([...CODE_KINDS, ...HISTORY_KINDS]);
-/** What an answer is given besides the pages of the project notes: the history and the decision records. Repository code is never sent with an answer. */
+/** What an answer is given besides the pages of the project notes: the history and the decision records. The lines of code that fit a question come from the lookup (`answer/given.ts`). */
 export const ANSWER_KINDS: ReadonlySet<DocKind> = HISTORY_KINDS;
 
 export interface Evidence {

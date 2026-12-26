@@ -177,6 +177,55 @@ describe('no secret fragment reaches any table', () => {
   });
 });
 
+describe('no secret reaches a piece', () => {
+  it('in code or settings, wherever a piece ends', async () => {
+    const fx = createFixtureProject(tempDir('leak-pieces-'));
+    try {
+      const { slackToken, npmToken } = SECRET_SHAPES;
+      const block = [pkHeader, ...pkLines, '-----END RSA PRIVATE KEY-----'];
+      // The key and the tokens start one line further down in each file, so some file has them across the end of a piece.
+      for (let shift = 0; shift < 14; shift++) {
+        const filler = (line: (i: number) => string): string[] => Array.from({ length: 12 + shift }, (_, i) => line(i));
+        put(
+          join(fx.project, 'src', `cut${shift}.ts`),
+          [
+            ...filler((i) => `export const filler${i} = 'some ordinary words to make the piece longer';`),
+            '/*',
+            ...block,
+            '*/',
+            `const a = "${slackToken}";`,
+            `const apiKey = "${generic}";`,
+            '',
+          ].join('\n'),
+        );
+        put(
+          join(fx.project, 'config', `cut${shift}.yaml`),
+          [
+            ...filler((i) => `setting${i}: some ordinary words to make the piece longer`),
+            'key: |',
+            ...block.map((l) => `  ${l}`),
+            `npm: ${npmToken}`,
+            `password: ${generic}`,
+            '',
+          ].join('\n'),
+        );
+      }
+      const db = join(fx.base, 'i.db');
+      await syncProject({ projectDir: fx.project, dbPath: db, claudeDir: fx.claudeDir });
+      const d = new DatabaseSync(db, { readOnly: true });
+      try {
+        const kinds = d.prepare('SELECT DISTINCT kind FROM pieces ORDER BY kind').all() as Array<{ kind: string }>;
+        expect(kinds.map((k) => k.kind)).toEqual(expect.arrayContaining(['code', 'config']));
+      } finally {
+        d.close();
+      }
+      expectNoFragments(dumpAll(db));
+    } finally {
+      rmSync(fx.base, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('large code files are read in redacted windows', () => {
   it('stores no secret fragment from a file just over the whole-read limit, which is read in windows, and covers every line', async () => {
     const fx = createFixtureProject(tempDir('leak-big-'));
@@ -216,6 +265,18 @@ describe('large code files are read in redacted windows', () => {
       const coverage = await syncProject({ projectDir: fx.project, dbPath: db, claudeDir: fx.claudeDir });
       expect(coverage.repo.skipped['too-large']).toBeUndefined();
       expectNoFragments(dumpAll(db));
+      const s = new DatabaseSync(db, { readOnly: true });
+      try {
+        // A file read in windows has no pieces.
+        const n = s
+          .prepare(
+            "SELECT COUNT(*) AS n FROM pieces p JOIN file_index f ON f.id = p.file_id WHERE f.rel = 'src/big.ts'",
+          )
+          .get() as { n: number };
+        expect(Number(n.n)).toBe(0);
+      } finally {
+        s.close();
+      }
       const d = new DatabaseSync(db, { readOnly: true });
       try {
         const ranges = (

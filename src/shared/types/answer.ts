@@ -66,8 +66,11 @@ export interface AnswerDone {
 /** A thumb on a finished answer. */
 export type FeedbackRating = 'up' | 'down';
 
-/** Why an answer failed, when the window must treat it differently from other errors: `refused` is the provider declining, so no text of that answer is kept. */
-export type AnswerErrorReason = 'refused';
+/**
+ * Why an answer failed, when the window must treat it differently from other errors: `refused` is the provider declining, so no text of that
+ * answer is kept; `nothing-heard` is a meeting Ask before anything was said, which is not a failure.
+ */
+export type AnswerErrorReason = 'refused' | 'nothing-heard';
 
 /** How an `ask:start` call ended, returned in its reply so the window does not depend on event order. */
 export type AskOutcome =

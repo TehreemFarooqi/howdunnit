@@ -520,7 +520,7 @@ describe('classifyAgentError', () => {
       status: 529,
     });
     expect(classifyAgentError({ lastError: { statusCode: 422 } }, 'anthropic')).toEqual({
-      category: 'provider error',
+      category: 'request refused',
       status: 422,
     });
     expect(classifyAgentError({ cause: { status: 504 } }, 'anthropic')).toEqual({ category: 'timeout', status: 504 });
@@ -542,7 +542,7 @@ describe('classifyAgentError', () => {
         Object.assign(new Error('the tool_choice parameter is invalid'), { statusCode: 400 }),
         'anthropic',
       ).category,
-    ).toBe('provider error');
+    ).toBe('request refused');
     expect(
       classifyAgentError(Object.assign(new Error('model does not support tools'), { statusCode: 503 }), 'anthropic')
         .category,

@@ -1,3 +1,4 @@
+import type { Piece } from '../../model/piece';
 /** A span of the file, zero-based rows and columns (columns in UTF-16 units, as web-tree-sitter reports them); the end is exclusive. */
 export interface CommentRange {
   startRow: number;
@@ -88,17 +89,9 @@ export interface CallEdge {
   via?: string;
 }
 
-/** A call edge with the two functions it joins. */
-export interface CallEdgeRow extends CallEdge {
-  srcName: string;
-  srcRel: string;
-  srcLine: number;
-  dstName: string;
-  dstRel: string;
-  dstLine: number;
-}
-
 export interface FileIndexInput {
+  /** The file's pieces; a file read in windows has none. */
+  pieces?: Piece[];
   path: string;
   rel: string;
   lang: string;

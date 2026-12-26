@@ -32,14 +32,14 @@ Connect a repo, prepare it once, and *Catch up on changes* to keep its understan
 Start a meeting from your prepared project. Ask about what was just said or enable auto-answer to pick up questions from the conversation. Refer to the answer and its sources without switching away from the call.
 
 <p align="center">
-  <img src="docs/media/live-meeting.png" width="860" alt="The meeting bar hears 'So if someone signs up on the fifteenth of the month, what do they pay?' and shows the answer, 3.5 seconds later, with the source files it came from.">
+  <img src="docs/media/live-meeting.png" width="860" alt="The meeting bar hears 'So if someone signs up on the fifteenth of the month, what do they pay?' and shows the answer with the source files it came from.">
 </p>
 
 Tell participants before transcribing a call and obtain any required consent. Use AI assistance where permitted. [Meeting setup](docs/getting-started.md#meetings) · [Responsible use](ETHICS.md)
 
 ### Explore a technical detail
 
-Type a question about how a feature works or why a decision was made. Get an answer from the project notes and history, with source references when available.
+Type a question about how a feature works or why a decision was made. Get an answer from the project's code, notes and history, with source references when available.
 
 <p align="center">
   <img src="docs/media/demo.png" width="860" alt="Howdunnit answers a typed question about why the sample billing service moved its queue from Redis to Postgres, with sources.">
@@ -47,7 +47,7 @@ Type a question about how a feature works or why a decision was made. Get an ans
 
 ## Install
 
-**0.4.0** installs from source. You’ll need [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/dist/latest-v24.x/), version 24.22.1 or later. Node 25 and newer are refused, because Electron 45 runs on Node 24.
+**0.5.0** installs from source. You’ll need [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/dist/latest-v24.x/), version 24.22.1 or later. Node 25 and newer are refused, because Electron 45 runs on Node 24.
 
 `npm run setup` builds an unsigned package on your computer and installs it for your user. The one exception is Debian and Ubuntu, where it installs a system package. It does not sign the Windows installer, notarize the macOS app, or sign the Linux AppImage. It does not publish to Homebrew, apt, or any other package manager, and it does not auto-update. Running it again replaces the previous install.
 
@@ -58,7 +58,7 @@ Windows 10 or 11, x64 or arm64. In PowerShell, run these one at a time, and stop
 ```powershell
 git clone https://github.com/TehreemFarooqi/howdunnit
 cd howdunnit
-git checkout v0.4.0
+git checkout v0.5.0
 npm ci
 npm run setup
 ```
@@ -74,7 +74,7 @@ x64 or arm64. In a terminal:
 ```bash
 git clone https://github.com/TehreemFarooqi/howdunnit
 cd howdunnit
-git checkout v0.4.0
+git checkout v0.5.0
 npm ci
 npm run setup
 ```
@@ -92,7 +92,7 @@ Apple Silicon (arm64) only, on macOS 14.2 or later. Intel Macs are not supported
 ```bash
 git clone https://github.com/TehreemFarooqi/howdunnit
 cd howdunnit
-git checkout v0.4.0
+git checkout v0.5.0
 npm ci
 npm run setup
 ```
@@ -126,33 +126,34 @@ For live meetings, add a [Deepgram](https://deepgram.com/pricing) key. Deepgram 
 
 The build you install from source has no account, telemetry or backend of its own. The project index and project notes are stored on your PC. You choose the answer provider and pay it directly.
 
-- **Prepare:** Project files and development history are redacted before being sent to your chosen provider. Redaction can miss secrets. There is no spending cap. The prepare sheet says who bills you and gives a typical time, and your provider's bill is the real figure. You can stop and resume preparation.
-- **Ask:** Questions, relevant project notes and history go to the answer provider. For local-only typed Q&A, use Ollama running on your PC.
+- **Prepare:** Your project's code, settings and development history are redacted before being sent to your chosen provider. Redaction can miss secrets. There is no spending cap. The prepare sheet says who bills you and gives a typical time, and your provider's bill is the real figure. You can stop and resume preparation.
+- **Ask:** Your question goes to the answer provider as you typed it, with redacted lines of code and settings that fit it, the project notes that fit it and history excerpts. For local-only typed Q&A, use Ollama running on your PC.
 - **Meetings:** System audio and the microphone, if enabled, go to Deepgram. Recent speech can also go to the answer provider. Questions and meeting speech are not redacted.
 
 Changing your answer provider also changes where existing projects send data. Check that you have permission to share it. [Privacy and consent](docs/privacy-and-consent.md) · [Provider costs](docs/providers.md#costs)
 
 ## How well it answers
 
-- **48 of 61** typed questions about two real projects were answered correctly from the project notes alone, and **59** correctly or in part. None went unanswered.
+- **67 of 84** questions about six projects were answered in full, most of them from recorded meetings, and **79** in full or in part.
 - **113 of 122** questions people asked in recordings of 8 real meetings were picked up (93 percent).
-- **3 to 4 seconds** until an answer starts, in the recorded demos.
+- **3.6 to 4.6 seconds** from the last sound of a spoken question to the first words of its answer, for 7 questions in one staged meeting.
 
 [How it was measured, and the full results](docs/experiments.md)
 
 ## Known limitations
 
 - Answers can be wrong or incomplete. Check the cited sources before relying on important details.
-- Project notes reflect the last preparation. After editing the repo, select **Catch up on changes**.
+- Project notes and the code sent with a question are as of the last reading. After editing the repo, select **Catch up on changes**.
+- A project prepared with 0.4.0 or earlier has to be removed and connected again.
 - Git history includes commit messages and changed file names, not diffs. Information found only in a README or runbook can be missed.
 - Cursor chats are matched to a project by their folder. A chat opened in a multi-root or remote workspace is not used.
 - Howdunnit runs on Windows 10 and 11 (x64 or arm64), Linux (x64 or arm64), and macOS 14.2 or later on Apple Silicon (arm64). Intel Macs are not supported. The app asks the operating system for PC audio on all three, and hiding the meeting bar from screen shares is not available on Linux. The package setup builds is unsigned. An unsigned Mac app from another computer stays blocked until Gatekeeper is allowed to open it. See the [roadmap](docs/roadmap.md) for planned features.
 
 ## How it works
 
-Preparing a project indexes the repo and its history on your PC. Then the app's writer, using your answer provider's model, reads the code and writes project notes: a page for each thing the system does.
+Preparing a project indexes the repo and its history on your PC. A small model from your answer provider then writes a sentence about each place in the code that decides something, and the notes model reads the code and writes the project notes: the whole system first, then one page for each thing it does.
 
-When you ask, a local lookup picks the matching pages and history without calling any provider, and one streamed call writes the answer. In a meeting, the speech is transcribed and the question written out first. The details are in the [architecture](docs/architecture.md).
+When you ask, a program on your PC picks the notes, the lines of code and the history that fit, without calling any provider, and one streamed call writes the answer. In a meeting, the speech is transcribed and the question written out first. The details are in the [architecture](docs/architecture.md).
 
 ## Help and contributing
 

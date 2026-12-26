@@ -19,6 +19,7 @@ describe('built notes job', () => {
         .filter((l) => l.startsWith('{'))
         .at(-1) ?? '';
     const r = JSON.parse(line) as {
+      redacted: string;
       reason: string;
       written: string[];
       steps: number;
@@ -29,14 +30,15 @@ describe('built notes job', () => {
       pages: { written: number; planned: number };
       stages: string[];
     };
+    expect(r.redacted).toBe('[REDACTED:digitalocean]');
     expect(r.reason).toBe('finished');
-    expect(r.written).toEqual(['t-a', 't-b', 't-c', 'system']);
-    expect(r.steps).toBe(14); // three pages (a tracing run that takes no note, then the single run, two steps each) and the overview, two steps
+    expect([...r.written].sort()).toEqual(['a', 'b', 'c', 'settings', 'system']);
+    expect(r.steps).toBe(5); // the files in one batch, the opening, the parts in two calls and the closing chapters
     expect(r.stored).toBe(true);
-    expect(r.links).toEqual([{ path: 'a.ts', start: 1, end: 3, section: '## How it flows' }]);
+    expect(r.links).toEqual([{ path: 'a.ts', start: 1, end: 1, section: '' }]);
     expect(r.hosts).toEqual(['api.anthropic.com']);
-    expect(r.calls).toBe(14);
+    expect(r.calls).toBe(5);
     expect(r.pages).toEqual({ written: 3, planned: 3 });
-    expect(r.stages).toEqual(['pages', 'system']);
+    expect(r.stages.sort()).toEqual(['files', 'map', 'pages']);
   }, 90_000);
 });

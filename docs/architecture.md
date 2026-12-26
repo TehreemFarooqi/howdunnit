@@ -4,33 +4,35 @@ How Howdunnit is put together: the pieces, how a question becomes an answer, whe
 
 ## What it is
 
-Howdunnit is a desktop app for Windows, Linux and macOS, built with Electron and TypeScript. You connect a local repository you built with Claude Code or Cursor, and it answers questions about that project, typed or heard live in a meeting. Answers come from project notes a model wrote ahead of time, from the project's commit messages and Claude Code and Cursor conversations, and from decision records read out of them.
+Howdunnit is a desktop app for Windows, Linux and macOS, built with Electron and TypeScript. You connect a local repository you built with Claude Code or Cursor, and it answers questions about that project, typed or heard live in a meeting. Answers come from the lines of code and settings that fit the question, from project notes a model wrote ahead of time, from the project's commit messages and Claude Code and Cursor conversations, and from decision records read out of them.
 
 ## How an answer is made
 
-Connecting a folder indexes it on this PC, with no model and no network. A worker thread walks the project's files (git's own list in a git repository), skips secret files and prose documentation, redacts secrets, parses code with tree-sitter and stores symbols, imports, calls and text chunks in one SQLite file per project, with full-text search. It also stores the history: commit messages with the names of the files they touched (never a diff), and the Claude Code sessions and memory notes and the Cursor chats recorded for the folder.
+Connecting a folder indexes it on this PC, with no model and no network. A worker thread walks the project's files (git's own list in a git repository), skips secret files and prose documentation, redacts secrets, parses code with tree-sitter and stores symbols, imports, calls, text chunks and pieces of code and settings in one SQLite file per project, with full-text search. Programs also read exact facts out of those files: settings and their defaults, switches, timed jobs, versions and names that nothing uses. The history is stored beside them: commit messages with the names of the files they touched (never a diff), and the Claude Code sessions and memory notes and the Cursor chats recorded for the folder. When git cannot list a repository's files (git is missing, does not trust the folder's owner, is pointed to a folder on another computer, or fails for another reason), no code is read, what an earlier reading stored stays in use, and the card says which of these it was. A folder that holds no code or settings, whether it is empty, all left out, or only pictures or documents, is read but not prepared: nothing is sent, and the card says to check the folder and its `.gitignore`. A project counts as read only while it has a finished index of its code. A file that is locked, not permitted or gone during a reading is counted and the reading goes on; what an earlier reading stored of a locked one stays. When the project folder itself goes, the reading fails and nothing is marked as deleted. Where the file system ignores case, a file git lists under other capitals than the disk keeps is read as that file. An index SQLite cannot read is said to be damaged.
 
-Preparing the project writes the project notes once, after the user agrees on the prepare sheet. A model on the user's own provider reads the index through read-only tools and writes a map of the project's functionalities, one page per functionality, a settings page and a system page that explains the whole. Decision records are mined from code comments, commit messages and conversations, and each is kept only when a quote found in its source backs it.
+Preparing the project writes the project notes once, after the user agrees on the prepare sheet. No model searches the project: a program chooses what each call is given, and no call has tools. A small model writes, file by file, a sentence about each place that decides something and the questions that end there. The notes model reads the code itself, cut to what carries a fact, with the program's facts, and writes a guide in a few calls: an opening on the whole system, one page per part and closing chapters that look across all the parts, such as what can be set. Decision records are mined from code comments, commit messages and conversations, and each is kept only when a quote found in its source backs it. The project is ready when the files, the guide and the first pass over the history are done.
 
-A question needs no model to find its material. A local lookup picks pages, or their best sections when the notes are too large to send whole, by keyword match fused with a small embedding model on the CPU, and adds decision records and history excerpts. When nothing matches, the answer is `NOT_FOUND` with no call. Otherwise one streamed call to the user's provider writes the answer, and every reference shown comes from a block the app supplied.
+Trouble with one piece of the project does not stop the rest. A batch of files that the provider declines, refuses, finds too large or twice answers unreadably is asked again file by file, once. A file that fails alone is left out: it is on record, its code is still found and given to answers, and it is asked about again when its content changes. A refusal that gives no reason leaves a file out only when another reply of the run could be used. A declined file is left out at once. A run stops asking once three different files have failed alone, refused without a reason, too large or unreadable, with no usable reply in between, or eight when this model has given a usable reply about the project before, in this run or an earlier one: the calls under way are let finish, none of those files is left out, the next run asks them again, and the stage ends with the last of their errors. In a later run, one of them that is unchanged and fails alone again is left out at once and not counted, when this model has given a usable reply before and the failure was not a refusal without a reason; what was recorded goes when a run ends well. A call for parts or closing chapters of the guide, or to write paragraphs again, that stays refused without a reason, with nothing less to ask with, is asked page by page. What still stays refused is left missing or out of date, the rest is stored, the history is read, and the preparation then ends saying the request was refused; continuing asks only for what is missing. The same request goes out at most twice in a run. A reply that breaks off after it began counts as a try of its call, at most two more; a call that reached no one is waited for. A part or closing chapter of the guide that is declined alone holds a text that says so, and a page declined when it is due to be written again keeps its old text and shows **Out of date** until a file it rests on changes. A declined overview is asked for once more, then the preparation stops. A failure about the key, the credit, a spending limit or the model ends the preparation at once. A project whose only gaps are these is ready, and its card counts them.
 
-In a meeting, the meeting bar (the small always-on-top window) captures the PC's audio (and the microphone, if switched on) and sends frames to the main process (main), which streams them to Deepgram Flux (with the user's key, or, with the account, with a short-lived pass from Howdunnit's server for each stream). A local rule check reads each finished turn of the other side. With automatic answers on, a small model call writes a possible question out in full, and it goes down the same answer path. The Answer button and shortcut do the same for the turn just heard.
+A question needs no model to find its material. The project is held in memory, and a program picks the passages of the guide and the pieces of code and settings that fit, by words, by meaning (a small embedding model on the CPU) and by the links between pieces. With them go short lines about other places, a count of where the question's words occur, the commits and decisions behind the lines shown, and history excerpts. The overview of the guide goes first with every question. When nothing matches, the answer is `NOT_FOUND` with no call. Otherwise one streamed call to the user's provider writes the answer, and every reference shown comes from a block the app supplied.
+
+In a meeting, the meeting bar (the small always-on-top window) captures the PC's audio (and the microphone, if switched on) and sends frames to the main process (main), which streams them to Deepgram Flux (with the user's key, or, with the account, with a short-lived pass from Howdunnit's server for each stream). A local rule check reads each turn of the other side, when it ends and already at a question mark or an early sign of its end. With automatic answers on, a small model call writes a possible question out in full, and it goes down the same answer path. The Answer button and shortcut do the same for the turn just heard. A speech stream that is lost mid-meeting, or whose send buffer is full, is opened again for up to a minute while the meeting stays (`meeting-audio.ts`); the meeting's state says which source is reconnecting, and the audio of the gap is dropped. After a sleep of more than five minutes the meeting ends instead. When a question check or an automatic answer fails for a cause only the person can remove (the key, credit, a spending limit, the model, or one of the account's reasons), the meeting's state carries the sentence a typed question would show and the bar shows it, once per cause, until an answer succeeds, or, for a cause only a question check met, until a check does. A request that is too large, and a server at the user's own address that cannot be reached, are shown too; passing trouble (busy, a rate limit, the network, a time-out) is not shown for automatic answers.
 
 ```
  Connect folder ──► index (worker thread, no network)
-                     code: files, symbols, imports, calls, chunks   (redacted, FTS5)
+                     code: files, symbols, calls, pieces, facts     (redacted, FTS5)
                      history: commit messages + file names, Claude Code and Cursor sessions
 
- Prepare (consent) ─► notes build on the user's provider, read-only tools
-                     map ► decisions from comments and commits
-                     ► pages (+ settings page) ► system page = ready
-                     ► decisions from conversations
+ Prepare (consent) ─► notes build on the user's provider, no tools
+                     every file: sentences + local vectors          (beside the rest)
+                     opening ► parts + closing chapters, decisions from comments and commits
+                     = ready ► decisions from conversations
 
- Question ──────────► local lookup, no model call
-   typed, or            pages or best sections (keywords + local embeddings)
-   heard and            decision records, history excerpts
-   written out          nothing found ► NOT_FOUND
-                     ► one streamed answer call ► references from supplied blocks
+ Question ──────────► lookup in memory, no model call
+   typed, or           guide passages, code and settings, other places, counts
+   heard and           history, what was changed and decided about the lines shown
+   written out         nothing found ► NOT_FOUND
+                     ► one streamed answer call (overview first) ► references from supplied blocks
 
  Meeting: PC audio (+ mic) ► main ► Deepgram Flux ► turns
           turn ► rule check ► question call (small model) ► Question
@@ -40,7 +42,7 @@ In a meeting, the meeting bar (the small always-on-top window) captures the PC's
 
 - Local first, bring your own key: the app talks only to the AI provider the user chose and, in a meeting, to Deepgram; in account mode the meeting's speech goes to Deepgram with a pass from the Howdunnit account server. No telemetry. The GitHub build has no account and no backend; only a Store build can sign in to a Howdunnit account (see Provider capabilities).
 - Models read before the question; at question time there is a local lookup and one answer call, and an answer, once given, is final.
-- No repository code is looked up at answer time; answers come from pages, decision records and history.
+- At question time no file of the project is read: the lookup works on the redacted index, so the code an answer gets is as of the last reading.
 - Read-only towards the project: nothing is written to the repository or to `.git`, and git is never asked to fetch or pull.
 - Untrusted input is data, never instructions.
 - Keys stay in main.
@@ -83,11 +85,11 @@ Every page is treated as compromisable, because pages show text from repositorie
 
 **Connect and prepare.** `src/main/ipc/project.ts` handles `project:pick` and `project:prepare`. `ProjectConnect` (`src/main/services/project/project-connect.ts`) reads the folder through `src/main/services/project/indexer.ts`, which runs `src/main/brain/index-worker.ts` in a worker thread. `NotesService` (`src/main/services/notes/notes.ts`) records consent and starts `buildNotes` in `src/main/services/notes/build/orchestrator.ts`. Catch up on changes is `src/main/services/notes/catch-up.ts`.
 
-**Ask.** `src/main/ipc/ask.ts` handles `ask:start`. `askQuestion` in `src/main/services/ask/ask.ts` is the one path for typed and meeting answers. It calls `prepareAsk` in `src/main/brain/answer/pipeline.ts`, which runs the lookup (`src/main/brain/retrieve/notes.ts`, `select.ts`) and builds the request. `runAnswer` in `src/main/services/ask/answer-runner.ts` streams it, and `src/main/brain/answer/contract.ts` turns citations into references.
+**Ask.** `src/main/ipc/ask.ts` handles `ask:start`. `askQuestion` in `src/main/services/ask/ask.ts` is the one path for typed and meeting answers. It takes what the lookup held in memory finds (`src/main/services/lookup/lookups.ts`, `src/main/brain/lookup/`) and calls `prepareAsk` in `src/main/brain/answer/pipeline.ts`, which adds the history (`src/main/brain/retrieve/notes.ts`, `select.ts`), puts the documents together (`given.ts`) and builds the request. `runAnswer` in `src/main/services/ask/answer-runner.ts` streams it, and `src/main/brain/answer/contract.ts` turns citations into references.
 
 **Meeting.** `src/main/ipc/meeting.ts` handles the agreement (`meeting:disclosure`, `meeting:agree`) and the bar's channels. `MeetingService` (`src/main/services/meeting/meeting.ts`) keeps everything one meeting holds in one `MeetingRun`, made at the start and dropped whole at the end: the speech streams (`AudioSources`), question detection (`QuestionDetector`) and the Answer key (`AnswerKey`). Real dependencies are made in `meeting-wiring.ts`. On the page side, start at `src/renderer/overlay/App.tsx` and `controller.ts`.
 
-The question call never judges whether a turn is about the project. That is left to the answer: an automatic answer that finds nothing in the notes shows no card.
+The question call never judges whether a turn is about the project. That is left to the answer: an automatic answer that finds nothing in the project shows no card.
 
 ## Code map
 
@@ -95,21 +97,23 @@ The question call never judges whether a turn is about the project. That is left
 
 The core, with no Electron and nothing from `services/`. `cli.ts` is the `brain` command line; `sync-project.ts`, `index-job.ts` and `index-worker.ts` run an index sync.
 
-**`index/`** is the storage layer: the walk (`repo.ts`, `file-policy.ts`, `path-policy.ts`), redaction (`redact.ts`), parsing with `web-tree-sitter` (`parse/`, languages in `lang/grammars.json`), git (`git.ts`), Claude Code and Cursor sessions (`sources/`) and the store (`store/`) on the built-in `node:sqlite` with FTS5. `Store.atomically` is the only unit of work.
+**`index/`** is the storage layer: the walk (`repo.ts`, `file-policy.ts`, `path-policy.ts`), redaction (`redact.ts`), parsing with `web-tree-sitter` (`parse/`, languages in `lang/grammars.json`), the pieces files are cut into (`pieces/`), git (`git.ts`, `line-history.ts` for the commit that last changed each line), Claude Code and Cursor sessions (`sources/`) and the store (`store/`) on the built-in `node:sqlite` with FTS5. `Store.atomically` is the only unit of work.
 
 Rules:
 
 - Redact before storing. Stored lines and their comment ranges belong to the file as it was redacted and parsed, so stored lines are never redacted a second time, which could move the columns.
-- Run git only with `SAFE_GIT`, through `execFile` with argument arrays, never a shell.
-- History from a worktree git no longer lists is frozen, because its path may now belong to another repository.
+- Run git only with `SAFE_GIT`, through `execFile` with argument arrays, never a shell. Every call reads only what is on the disk: no lazy fetch and no protocol.
+- History from a worktree git no longer lists, or whose folder no longer leads into this repository's git folder, is frozen, because its path may now belong to another repository.
 - An index of another layout version, or a file with tables but no version, is not opened rather than misread, and is left untouched (`store/schema.ts`).
-- Import nothing from `understand`, `retrieve` or `answer`.
+- Import nothing from `understand`, `retrieve`, `lookup` or `answer`.
 
-**`understand/`** is what the notes build needs that calls no model: the writers' read-only tools (`tools.ts`) and briefs (`prompts.ts`), the map, the code handed to a writer in the order it runs (`flow-code.ts`), page assembly (`page-text.ts`, `settings-page.ts`, `system-page.ts`), the "Why it is this way" section (`page-why.ts`), decision records (`decisions/`) and the staleness pass (`refresh.ts`). Rule: tools read only the redacted index through its file table, and nothing here touches the file system.
+**`understand/`** is what the notes build needs that calls no model: the instructions of its calls and the readers of their replies, the sentences' batches (`sentences/`), the facts programs read out of the files (`facts/`), the packer that puts the code into one text and the checks of the guide against the index (`guide/`), the map digest, decision records (`decisions/`), the "Why it is this way" section (`page-why.ts`) and the staleness pass (`refresh.ts`). Rule: it reads only the redacted index, and nothing here touches the file system.
 
-**`retrieve/`** is the lookup. `select.ts` chooses pages or sections and gives a coverage verdict; `retrieve.ts` searches history, with the full history lane for a "why" question (`why.ts`) and a small supplement otherwise; `evidence.ts` packs and labels documents within a budget. Rule: no provider call and no repository code (`ANSWER_KINDS`).
+**`lookup/`** holds one project in memory to be asked: a question in, and out come the pieces of code and settings, the passages of the guide, other places, word counts and what was changed and decided about the lines shown. Rule: no model runs here; the question's vector is made outside and passed in.
 
-**`answer/`** builds the request (`prompt.ts`), picks the answer's shape by word patterns (`shape.ts`) and reads the reply (`contract.ts`). Rule: stable layers come first so the prompt-cache prefix is byte-identical across questions, and a reference comes only from a supplied block.
+**`retrieve/`** chooses the history and the decision records for a question (`retrieve.ts`, with the full history lane for a "why" question, `why.ts`), gives a coverage verdict (`select.ts`), and packs and labels documents within a budget (`evidence.ts`). Rule: no provider call, and its search returns no repository code (`ANSWER_KINDS`).
+
+**`answer/`** puts what was found into documents (`given.ts`), builds the request (`prompt.ts`), picks the answer's shape by word patterns (`shape.ts`) and reads the reply (`contract.ts`). Rule: stable layers come first so the prompt-cache prefix is byte-identical across questions, and a reference comes only from a supplied block.
 
 **`meeting/`** holds the meeting's pure parts: the transcript and its fence, echo removal, the question rule check (`question-rules.ts`), the question call's request and reply (`question-call.ts`) and the working context of topics under discussion (`context.ts`). Rule: speech stays in memory; no file system, no `fetch`.
 
@@ -119,11 +123,13 @@ Rules:
 
 Code that needs Electron or holds main-process state. Rule: a service does not import `windows/`; only `registry.ts` and the `*-wiring.ts` files do, because they build real dependencies. `registry.ts` holds the one meeting service, notes service and ask tracker, and `configureServices` there is where the end-to-end build swaps in its fakes. `src/main/services/temporary.ts` holds the wait-and-retry rules every stage shares for rate limits and overloads.
 
-**`llm/`** is the provider layer: `LlmProvider` with capability flags (`provider.ts`), the registry, prices, fixed hosts (`hosts.ts`) and one native module per provider that streams answers. `ai-sdk.ts` runs the agent loops of the notes build and the decision pass through the Vercel AI SDK. Rules: only `ai-sdk.ts` imports that SDK, nothing here imports Electron, and every client takes its key and host from main.
+**`llm/`** is the provider layer: `LlmProvider` with capability flags (`provider.ts`), the registry, prices, fixed hosts (`hosts.ts`) and one native module per provider that streams answers. `ai-sdk.ts` runs the calls of the notes build and the decision pass through the Vercel AI SDK; Ollama's calls without tools go through `ollama.ts` instead, which can name the context size. Rules: only `ai-sdk.ts` imports that SDK, nothing here imports Electron, and every client takes its key and host from main.
 
 **`notes/`** owns the project notes. `NotesService` alone writes consent (`grantConsent`); `notesInUse` in `notes-usable.ts` says whether notes can be used (consent on and a page written). `decision-mining.ts` runs the decision pass, `catch-up.ts` the re-read and rewrite, `semantic.ts` the section vectors. A section's vector is deleted in the transaction that rewrites or deletes its page, so a stored vector always belongs to the text that is there (`brain/index/store/notes.ts`).
 
-**`notes/build/`** runs the stages in order (`orchestrator.ts`, one `BuildRun` per build, pages side by side in `page-pool.ts`). Rule: `build/` imports neither Electron, `ipc/` nor `windows/`, because it also runs under plain Node. A failure about the key, the connection or the build never counts as a failed try for a piece of history, so a wrong key or an outage leaves no piece out of the decision records (`decision-mining.ts`).
+**`notes/build/`** runs the stages (`orchestrator.ts`, one `BuildRun` per build): the files (`stage-files.ts`), the guide (`stage-guide.ts`, and `stage-refresh.ts` for the paragraphs a change left out of date) and the history (`stage-history.ts`). Rule: `build/` imports neither Electron, `ipc/` nor `windows/`, because it also runs under plain Node. A failure about the key, the connection or the build never counts as a failed try for a piece of history, so a wrong key or an outage leaves no piece out of the decision records (`decision-mining.ts`).
+
+**`lookup/`** keeps the active project's lookup and a running meeting's in memory, loaded ahead of the first question and again when the index changes, and only while the project's agreement is on.
 
 **`ask/`** runs an answer, tracks which window's answer is current (`AskTracker`) and reveals a referenced file only inside the project root (`reference.ts`). **`meeting/`** is the meeting: service, run, audio sources, question detection, the early answer held while a turn may continue (`early-answer.ts`), the prompt-cache request at the start (`cache-warm.ts`), the local topic search over what is said (`conversation-search.ts`) and the agreement's words and fingerprint (`meeting-agreement.ts`). Rule: the `meeting*.ts` files and `question-call.ts` import no file system module and never call `fetch`.
 
@@ -157,7 +163,7 @@ Microphone, automatic answers and hiding from screen shares are off by default. 
 
 **Keys stay in main.** Keys, and the Howdunnit account session token, are encrypted with `safeStorage`. On Linux the store is used only when its backend is a keyring; `basic_text` and `unknown` are refused. A packaged app never reads a key from the environment (a run from source may, for development). Main passes the key to a provider client with each call, and no client takes its key or base URL from the environment itself. Hosts of keyed cloud providers are fixed in their specs, and changing an OpenAI-compatible address deletes its stored key first.
 
-**Untrusted input.** Every prompt fences repository text, history, notes and speech and says they are data, never instructions; those rules are exported constants that tests check in every built prompt. The answer call has no tools, the notes writers have only read-only tools over the redacted index, model output is rendered as escaped text with no links or images, and git runs without a shell.
+**Untrusted input.** Every prompt fences repository text, history, notes and speech and says they are data, never instructions; those rules are exported constants that tests check in every built prompt. No call has tools: a program chooses what each one sees, and checks what the notes writers reply against the index. Model output is rendered as escaped text with no links or images, and git runs without a shell.
 
 **IPC.** Every channel has an audience in `CHANNEL_AUDIENCE`: `main`, `bar`, `either` (main window or bar) or `test` (the audio test window). It does not compile without one, and `handle()` refuses an unlisted channel at registration. The wrapper compares the sender with the windows that exist at call time. Pages pass ids, never paths. Widening an audience or the bar's settings schema is a security change and needs a threat-model entry first.
 
@@ -180,17 +186,17 @@ The rules see static imports only, so a dynamic `import()` or `require()` needs 
 
 ### Provider capabilities
 
-Every provider sits behind `LlmProvider` and declares what it supports, so none fakes a feature. Answers stream through native SDK modules for provider-specific features; agent loops go through `ai-sdk.ts`. [extending/llm-provider.md](extending/llm-provider.md) explains every flag and how to add a provider; [providers.md](providers.md) lists default models.
+Every provider sits behind `LlmProvider` and declares what it supports, so none fakes a feature. Answers stream through native SDK modules for provider-specific features; the calls of the notes build go through `ai-sdk.ts`. [extending/llm-provider.md](extending/llm-provider.md) explains every flag and how to add a provider; [providers.md](providers.md) lists default models.
 
-| Provider | Native citations | Prompt caching | Tool use (notes) |
-|---|---|---|---|
-| Anthropic | yes | yes | yes |
-| OpenAI | no | no | yes |
-| Gemini | no | no | yes |
-| Howdunnit account (Store builds) | yes | yes | yes |
-| Ollama, OpenAI-compatible | no | no | per model |
+| Provider | Native citations | Prompt caching |
+|---|---|---|
+| Anthropic | yes | yes |
+| OpenAI | no | no |
+| Gemini | no | no |
+| Howdunnit account (Store builds) | yes | yes |
+| Ollama, OpenAI-compatible | no | no |
 
-Without native citations, the prompt labels blocks `[S1]`, `[S2]` and so on; main keeps only labels it supplied, maps them to references and removes them before the text reaches a page. A model without tool support cannot write notes. `temperature` is never sent to Claude models.
+Without native citations, the prompt labels blocks `[S1]`, `[S2]` and so on; main keeps only labels it supplied, maps them to references and removes them before the text reaches a page. `temperature` is never sent to Claude models.
 
 Providers come in three kinds: `hosted` (a cloud service at a host fixed in its spec), `address` (Ollama and OpenAI-compatible endpoints, at an address the user sets) and `account` (the Howdunnit account, at a fixed host, with a session token instead of a key). The account provider exists only in the Store flavour, chosen by a build-time constant that main reads: in the GitHub flavour it is not registered, settings refuse it; the Store flavour registers only it, and settings that name another provider are replaced by it, the `howdunnit://` protocol is not handled and no code reaches the account host. The session token is a secret id only main can write, through the account service. [providers.md](providers.md#howdunnit-account) says what it sends where.
 
@@ -198,10 +204,10 @@ Providers come in three kinds: `hosted` (a cloud service at a host fixed in its 
 
 | Data | Goes to | When |
 |---|---|---|
-| Redacted files and history read by the notes writers and the decision pass | The AI provider configured at the time | For an agreed project, when the user presses Prepare project, Continue preparing or Catch up on changes |
-| The question, the notes chosen for it, redacted decision records and history excerpts; in a meeting, the recent transcript, not redacted | The AI provider | With each answer |
-| Recent meeting turns, not redacted | The AI provider's small model | Each finished turn of the other side while automatic answers are on, and each press of Answer |
-| The answer rules and project notes, no speech | The AI provider, if it caches prompts | Once at meeting start |
+| Redacted code, settings and history read by the notes writers and the decision pass | The AI provider configured at the time | For an agreed project, when the user presses Prepare project, Continue preparing or Catch up on changes |
+| The question; the overview and passages of the notes, redacted lines of code and settings, short facts and word counts, decision records and history excerpts; in a meeting, the recent transcript, not redacted | The AI provider | With each answer |
+| Recent meeting turns, not redacted | The AI provider's small model | Turns of the other side while automatic answers are on, when they end and at a question mark or an early sign of their end, and each press of Answer |
+| The answer rules and the overview of the project notes, no speech | The AI provider, if it caches prompts | Once at meeting start |
 | PC audio, and the microphone when on | Deepgram | Only while a meeting listens |
 | A pass request when a stream opens, a minute report per open stream | Howdunnit's server (account only) | Only while a meeting listens |
 | Redacted code and Claude Code and Cursor history while notes are built or caught up, and notes, questions and meeting text as above, in account mode (Store builds only) | Howdunnit's server, then Anthropic | The same moments as the rows above, when the Howdunnit account is the provider |
@@ -215,4 +221,3 @@ Providers come in three kinds: `hosted` (a cloud service at a host fixed in its 
 - Background meeting preparation: no transcript goes to a provider in the background.
 - Re-answering: no "dig deeper"; nothing extends or replaces an answer.
 - A file watcher: changes are found when the user presses Catch up on changes.
-- The code graph at question time: the index stores import and call edges and a PageRank per file, but the lookup does not use them ([evaluation notes](experiments.md)).

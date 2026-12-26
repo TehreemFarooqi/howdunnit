@@ -40,19 +40,41 @@ describe('planCheckOf', () => {
 describe('pageGateOf', () => {
   const none = { newPages: 0, pageUpdates: 0 };
   it('no page work means no refusal, whatever the room', () => {
-    expect(pageGateOf(none, { updates: 0, created: 0, mapMayAdd: false })).toBeNull();
+    expect(pageGateOf(none, { updates: 0, created: 0, mapMayAdd: false, noGuide: false })).toBeNull();
   });
   it('work with room for at least one kind goes ahead', () => {
-    expect(pageGateOf({ newPages: 0, pageUpdates: 3 }, { updates: 2, created: 1, mapMayAdd: false })).toBeNull();
-    expect(pageGateOf({ newPages: 3, pageUpdates: 0 }, { updates: 2, created: 1, mapMayAdd: false })).toBeNull();
+    expect(
+      pageGateOf({ newPages: 0, pageUpdates: 3 }, { updates: 2, created: 1, mapMayAdd: false, noGuide: false }),
+    ).toBeNull();
+    expect(
+      pageGateOf({ newPages: 3, pageUpdates: 0 }, { updates: 2, created: 1, mapMayAdd: false, noGuide: false }),
+    ).toBeNull();
   });
   it('a first build with no new-page room is refused with the new-pages code', () => {
-    expect(pageGateOf(none, { updates: 0, created: 0, mapMayAdd: true })).toBe('new_pages_used');
+    expect(pageGateOf(none, { updates: 0, created: 0, mapMayAdd: true, noGuide: true })).toBe('new_pages_used');
   });
   it('only updates and none left is the updates code', () => {
-    expect(pageGateOf({ newPages: 9, pageUpdates: 0 }, { updates: 2, created: 0, mapMayAdd: false })).toBe(
-      'page_updates_used',
-    );
+    expect(
+      pageGateOf({ newPages: 9, pageUpdates: 0 }, { updates: 2, created: 0, mapMayAdd: false, noGuide: false }),
+    ).toBe('page_updates_used');
+  });
+});
+
+describe('the room a project needs for new pages', () => {
+  const begun = (created: number) => ({ updates: 0, created, mapMayAdd: false, noGuide: false });
+  const gate = (newPages: number, work: ReturnType<typeof begun>) => pageGateOf({ newPages, pageUpdates: 0 }, work);
+
+  it.each([
+    ['no guide yet: eight', { updates: 0, created: 0, mapMayAdd: true, noGuide: true }, 8],
+    ['a guide begun with three parts missing: all of them', begun(3), 3],
+    ['a guide begun with twenty missing: eight', begun(20), 8],
+  ])('%s', (_name, work, needed) => {
+    expect(gate(needed - 1, work)).toBe('new_pages_used');
+    expect(gate(needed, work)).toBeNull();
+  });
+
+  it('does not stop the updates a project can have', () => {
+    expect(pageGateOf({ newPages: 1, pageUpdates: 3 }, { ...begun(5), updates: 2 })).toBeNull();
   });
 });
 

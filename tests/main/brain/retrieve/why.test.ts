@@ -70,6 +70,12 @@ describe('retrieve lanes', () => {
       searched.push(kinds ?? []);
       return real(m, k, kinds);
     });
+    // The history is searched by a read of its own.
+    const ranked = s.lookup.ranked.bind(s.lookup);
+    vi.spyOn(s.lookup, 'ranked').mockImplementation((m, kinds, limit) => {
+      searched.push(kinds as DocKind[]);
+      return ranked(m, kinds, limit);
+    });
     return { s, searched };
   };
 

@@ -7,15 +7,14 @@ import { MAX_COMMENT_RANGES } from '../../../../src/main/brain/index/comments';
 import { Store } from '../../../../src/main/brain/index/store';
 import { syncProject } from '../../../../src/main/brain/sync-project';
 import { fakeGit } from '../../../helpers/fake-git';
-import { blankComments } from '../../../../src/main/brain/understand/comment-free';
-import { understandTools, type AgentTool, type UnderstandTools } from '../../../../src/main/brain/understand/tools';
+import { blankSpans } from '../../../helpers/blank-spans';
 
-// Comments are found by the parsers when a folder is read, and their positions are stored; a writer's tools blank exactly
-// those positions. Only a comment or a docstring is ever blanked: nothing else is touched.
+// Comments are found by the parsers when a folder is read, and their positions are stored: exactly the characters of a comment
+// or a docstring, nothing else.
 
 const blanked = async (rel: string, text: string): Promise<string> => {
   const f = await extractFacts(rel, text);
-  return blankComments(text.split('\n'), f.comments ?? []).join('\n');
+  return blankSpans(text.split('\n'), f.comments ?? []).join('\n');
 };
 
 describe('comment positions per language', () => {
@@ -105,47 +104,19 @@ describe('comment positions per language', () => {
   });
 });
 
-describe('blankComments', () => {
-  it('replaces only the given span, by column, across lines', () => {
-    const lines = ['ab /* cd', 'ef', 'gh */ ij'];
-    expect(blankComments(lines, [{ startRow: 0, startCol: 3, endRow: 2, endCol: 5 }])).toEqual([
-      'ab      ',
-      '  ',
-      '      ij',
-    ]);
-  });
-  it('clamps a span that runs past a line, and ignores one past the file', () => {
-    expect(
-      blankComments(
-        ['abc'],
-        [
-          { startRow: 0, startCol: 1, endRow: 0, endCol: 99 },
-          { startRow: 5, startCol: 0, endRow: 5, endCol: 3 },
-        ],
-      ),
-    ).toEqual(['a  ']);
-  });
-});
-
-describe('stored positions and what the tools show', () => {
+describe('stored positions', () => {
   let base = '';
   let project = '';
   let db = '';
   let store: Store;
-  let t: UnderstandTools;
   const put = (rel: string, text: string): void => {
     const p = join(project, rel);
     mkdirSync(dirname(p), { recursive: true });
     writeFileSync(p, text);
   };
-  const call = async (name: keyof UnderstandTools['tools'], input: unknown): Promise<string> => {
-    const tool = t.tools[name] as AgentTool<unknown>;
-    return String(await tool.execute(tool.inputSchema.parse(input), { signal: undefined }));
-  };
   const open = (): void => {
     store?.close();
     store = new Store(db);
-    t = understandTools(store, { maxCalls: 1000 });
   };
   const idOf = (rel: string): number => store.fileTable.fileIndexRows().find((r) => r.rel === rel)!.id;
 
@@ -174,30 +145,6 @@ describe('stored positions and what the tools show', () => {
     expect(store.symbols.commentRangesOf(idOf('src/run.lua'))).toEqual([]);
   });
 
-  it('shows a read with comments blanked in place, trailing ones included, and strings untouched', async () => {
-    const out = (await call('read_range', { path: 'src/queue.ts', start: 1, end: 5 })).split('\n').slice(1);
-    expect(out).toHaveLength(5);
-    expect(out[1]).toBe(`2:   return 1; ${' '.repeat(13)}`);
-    expect(out[3]).toBe(`4: ${' '.repeat(13)}`);
-    expect(out[4]).toContain('"// zebrakeep"');
-  });
-
-  it('shows a search result blanked the same way, while the index still finds the file by the comment', async () => {
-    expect(await call('search', { query: 'zebratrail' })).not.toMatch(/zebratrail|zebrawhole/);
-    expect(store.docs.search('zebratrail', 5, ['code']).length).toBeGreaterThan(0);
-    const row = store.fileTable.fileIndexRows().find((r) => r.rel === 'src/queue.ts')!;
-    expect(
-      store.docs
-        .chunksOf(row.path)
-        .map((c) => c.text)
-        .join('\n'),
-    ).toContain('zebratrail');
-  });
-
-  it('reads a file with no stored positions (a language with no grammar, an older index) as it is', async () => {
-    expect(await call('read_range', { path: 'src/run.lua', start: 1, end: 1 })).toContain('-- zebralua');
-  });
-
   it('replaces the positions when the file is read again, and removes them with the file', async () => {
     put('src/queue.ts', 'export function claimJobs() {}\n// zebranew\n');
     await syncProject({ git: fakeGit(), projectDir: project, dbPath: db, claudeDir: join(base, 'no-claude') });
@@ -208,21 +155,6 @@ describe('stored positions and what the tools show', () => {
     const id = idOf('src/queue.ts');
     store.fileTable.deleteFileIndex(store.fileTable.fileIndexRows().find((r) => r.rel === 'src/queue.ts')!.path);
     expect(store.symbols.commentRangesOf(id)).toEqual([]);
-  });
-});
-
-describe('a link into a range with blanked lines', () => {
-  it('is still accepted, because the line count does not change', async () => {
-    const { resolveRef } = await import('../../../../src/main/brain/understand/page-text');
-    const text = '// zz\nconst a = 1; // zz\nconst b = 2;\n';
-    const f = await extractFacts('a.ts', text);
-    const shown = blankComments(text.split('\n'), f.comments ?? []);
-    const lines = (rel: string): number | undefined => (rel === 'a.ts' ? shown.length - 1 : undefined);
-    expect(resolveRef({ file: 'a.ts', start: 1, end: 3 }, { lines, rels: () => ['a.ts'] })).toEqual({
-      path: 'a.ts',
-      start: 1,
-      end: 3,
-    });
   });
 });
 

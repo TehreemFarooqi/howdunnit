@@ -4,7 +4,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import type { PathLike, Stats, StatSyncOptions } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Store } from '../../../../src/main/brain/index/store';
+import { DatabaseSync } from 'node:sqlite';
+import { OTHER_VERSION } from '../../../../src/main/brain/index/coverage';
+import { SCHEMA_VERSION } from '../../../../src/main/brain/index/store/schema';
+import { IndexSchemaError, Store } from '../../../../src/main/brain/index/store';
 import { syncProject } from '../../../../src/main/brain/sync-project';
 import { fakeGit } from '../../../helpers/fake-git';
 import { createFixtureProject } from '../../../helpers/fixture-project';
@@ -292,6 +295,20 @@ describe('the index of a project', () => {
     expect(() => deleteIndex('0123456789abcdef')).toThrow('Unknown project.');
   });
 
+  it('delete drops the lookup held of that index, before it removes the files', async () => {
+    const { addProject, deleteIndex, indexPathFor } = await load();
+    const { lookups } = await import('../../../../src/main/services/lookup/lookups');
+    const folder = join(base, 'held');
+    mkdirSync(folder);
+    const { id } = addProject(folder);
+    const db = indexPathFor(id);
+    mkdirSync(join(h.dir, 'projects'), { recursive: true });
+    writeFileSync(db, 'x');
+    const drop = vi.spyOn(lookups, 'drop').mockImplementation((path) => expect(existsSync(path)).toBe(true));
+    deleteIndex(id);
+    expect(drop).toHaveBeenCalledExactlyOnceWith(db);
+  });
+
   it('delete asks a running background vector sync of that index to stop, before it removes the files', async () => {
     const { addProject, deleteIndex, indexPathFor } = await load();
     const { beginWarm } = await import('../../../../src/main/services/notes/semantic-sync');
@@ -449,5 +466,89 @@ describe('robustness', () => {
     const stored = sanitizeStoredSettings(JSON.parse(JSON.stringify({ projects: [entry] })));
     expect(stored.projects).toHaveLength(1);
     expect(listProjects()).toHaveLength(1);
+  });
+});
+
+const unreadCoverage = {
+  repo: { files: 0, skipped: {}, problem: 'git could not read this repo (x)', problemReason: 'other' },
+  sessions: { included: 0, keptFromDeleted: 0, subagentRuns: 0 },
+  excludedSessions: [],
+  commits: 0,
+  memoryFiles: 0,
+  historyAvailable: false,
+  tookMs: 1,
+};
+
+describe('a project whose code git could not read', () => {
+  it('is not listed as read until there is an index of its code', async () => {
+    const { addProject, listProjects, indexPathFor } = await load();
+    const folder = join(base, 'unread');
+    mkdirSync(folder);
+    const { id } = addProject(folder);
+    mkdirSync(join(indexPathFor(id), '..'), { recursive: true });
+    const store = new Store(indexPathFor(id));
+    store.meta.set('coverage', JSON.stringify(unreadCoverage));
+    store.close();
+    expect(listProjects()[0]).toMatchObject({ indexed: false, hasIndexFile: true });
+  });
+});
+
+describe('a project with no current index of its code', () => {
+  it('is not listed as read, though a summary of an earlier read is stored', async () => {
+    const { addProject, listProjects, indexPathFor } = await load();
+    const fx = createFixtureProject(base);
+    const { id } = addProject(fx.project);
+    await syncProject({ git: fakeGit(), projectDir: fx.project, dbPath: indexPathFor(id), claudeDir: fx.claudeDir });
+    const store = new Store(indexPathFor(id));
+    // What a full re-read that did not end leaves behind.
+    store.meta.set('repo-schema', '0');
+    store.close();
+    expect(listProjects()[0]).toMatchObject({ indexed: false, hasIndexFile: true });
+    expect(listProjects()[0].summary).not.toBeNull();
+  });
+
+  it('says why when the index is of another version, also when read from disk again', async () => {
+    const { addProject, listProjects, indexPathFor } = await load();
+    const folder = join(base, 'older');
+    mkdirSync(folder);
+    const { id } = addProject(folder);
+    mkdirSync(join(indexPathFor(id), '..'), { recursive: true });
+    const old = new DatabaseSync(indexPathFor(id));
+    old.exec('CREATE TABLE t (x); PRAGMA user_version = 2');
+    old.close();
+    for (let i = 0; i < 2; i++)
+      expect(listProjects()[0]).toMatchObject({ indexed: false, hasIndexFile: true, indexProblem: OTHER_VERSION });
+    expect(SCHEMA_VERSION).toBe(3);
+  });
+});
+
+describe('a project whose index file is damaged', () => {
+  it('says so and what helps', async () => {
+    const { addProject, listProjects, indexPathFor } = await load();
+    const folder = join(base, 'damaged');
+    mkdirSync(folder);
+    const { id } = addProject(folder);
+    mkdirSync(join(indexPathFor(id), '..'), { recursive: true });
+    writeFileSync(indexPathFor(id), 'this is not a database, '.repeat(50));
+    expect(listProjects()[0]).toMatchObject({ indexed: false, indexProblem: expect.stringMatching(/damaged.*Remove/) });
+  });
+});
+
+describe('removing a project whose index is of another version', () => {
+  it('deletes the old index, so that adding the folder again starts afresh', async () => {
+    const { addProject, removeProject, indexPathFor } = await load();
+    const folder = join(base, 'old');
+    mkdirSync(folder);
+    const { id } = addProject(folder);
+    mkdirSync(join(indexPathFor(id), '..'), { recursive: true });
+    const old = new DatabaseSync(indexPathFor(id));
+    old.exec('CREATE TABLE t (x); PRAGMA user_version = 99');
+    old.close();
+    expect(() => new Store(indexPathFor(id))).toThrow(IndexSchemaError);
+
+    removeProject(id);
+    expect(existsSync(indexPathFor(id))).toBe(false);
+    expect(addProject(folder).id).toBe(id);
+    new Store(indexPathFor(id)).close();
   });
 });

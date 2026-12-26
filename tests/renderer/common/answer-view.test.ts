@@ -10,7 +10,13 @@ import {
   StatusLive,
 } from '../../../src/renderer/common/AnswerView';
 import { AskBox } from '../../../src/renderer/common/AskBox';
-import { initialAsk, STATUS_CUT_SHORT, STATUS_WORKING, type AskState } from '../../../src/renderer/common/ask-state';
+import {
+  initialAsk,
+  STATUS_CUT_SHORT,
+  STATUS_WORKING,
+  type AskState,
+  askReducer,
+} from '../../../src/renderer/common/ask-state';
 import type * as UseAsk from '../../../src/renderer/common/useAsk';
 import { DEFAULT_SETTINGS } from '../../../src/shared/constants';
 import { sourceLines } from '../../../src/renderer/common/sources';
@@ -93,6 +99,19 @@ describe('AnswerView', () => {
     expect(tag).toContain('aria-label="Copy answer"');
     expect(tag).toContain('title="Copy answer"');
   });
+  it('does not dress up "nothing was heard" as a failure', () => {
+    const state = askReducer(
+      { ...initialAsk, status: 'working', projectId: 'p1' },
+      { type: 'error', message: 'Nothing has been heard yet.', reason: 'nothing-heard' },
+    );
+    const html = view(state);
+    expect(html).toContain('Nothing has been heard yet.');
+    expect(html).not.toContain('hd-error');
+    // A failure still is one.
+    const failed = askReducer({ ...initialAsk, status: 'working', projectId: 'p1' }, { type: 'error', message: 'No.' });
+    expect(view(failed)).toContain('hd-error');
+  });
+
   it('shows the working status while working with no text, and no answer text', () => {
     const html = view({ ...initialAsk, status: 'working', projectId: 'p1' });
     expect(html).not.toContain('answer-text');

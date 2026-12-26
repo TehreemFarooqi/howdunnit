@@ -13,6 +13,7 @@ import {
   capturing,
   noticeSentence,
   sourceState,
+  stateNotices,
   stateWord,
   type CaptureFailed,
   type SourceState,
@@ -47,6 +48,8 @@ export interface BarInput {
   expanded: boolean;
   /** An answer is being written: a second one must wait. */
   answering: boolean;
+  /** A press or a choice on a source is being worked out; for the microphone that can be Windows' own question. */
+  busy?: Readonly<Record<SourceName, boolean>>;
 }
 
 /** One of the two audio controls: its state, the words that say what pressing does (the accessible name and the tooltip), and its menu button. */
@@ -55,6 +58,8 @@ export interface SourceControlView {
   name: string;
   title: string;
   disabled: boolean;
+  /** Set while the control waits for the microphone to be given. */
+  busy?: boolean;
   /** The icon is drawn crossed: the source is off or unavailable. */
   crossed: boolean;
   menuLabel: string;
@@ -81,16 +86,25 @@ function sourceNames(platform: string): Record<SourceName, Record<SourceState, s
   };
 }
 
-export function sourceControl(m: MeetingStatus, failed: CaptureFailed, name: SourceName): SourceControlView {
+export function sourceControl(
+  m: MeetingStatus,
+  failed: CaptureFailed,
+  name: SourceName,
+  /** A press on this control has not been answered yet. */
+  pending = false,
+): SourceControlView {
   const state = sourceState(m, failed, name);
   const platform = rendererPlatform();
-  const text = sourceNames(platform)[name][state];
+  // A live microphone being switched off is not waiting for anything, so only one that is not yet on says so.
+  const waiting = name === 'mic' && pending && (state === 'off' || state === 'unavailable');
+  const text = waiting ? 'Waiting for the microphone' : sourceNames(platform)[name][state];
   const locked = state === 'starting';
   return {
     state,
     name: text,
     title: text,
-    disabled: locked,
+    disabled: locked || waiting,
+    ...(waiting ? { busy: true } : {}),
     crossed: state !== 'on' && state !== 'starting',
     menuLabel: name === 'pc' ? `${systemAudioName(platform)} device` : 'Choose microphone',
     menuDisabled: locked,
@@ -138,7 +152,7 @@ export function barView(i: BarInput): BarView {
     capturing: capturing(i.meeting, i.failed),
     level: listening ? Math.min(3, Math.max(0, Math.floor(i.level))) : 0,
     pc: sourceControl(i.meeting, i.failed, 'pc'),
-    mic: sourceControl(i.meeting, i.failed, 'mic'),
+    mic: sourceControl(i.meeting, i.failed, 'mic', i.busy?.mic),
     autoLine: autoLine(settingOn, i.autoPaused),
     autoOn: settingOn,
     // Nothing has been heard while connecting, so there is nothing to answer yet; a typed question waits for the meeting like it.
@@ -147,7 +161,7 @@ export function barView(i: BarInput): BarView {
     askEnabled: hasProject && listening,
     shown: i.expanded ? [...i.turns] : latest ? [latest] : [],
     expandLabel: i.expanded ? 'Show one line' : 'Show the last lines',
-    notices: i.notices.map(noticeSentence),
+    notices: [...stateNotices(i.meeting), ...i.notices.map(noticeSentence)],
     alpha: alphas((i.settings ?? BAR_DEFAULTS).overlay.opacity),
   };
 }

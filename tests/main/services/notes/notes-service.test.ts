@@ -4,9 +4,8 @@ import { Store } from '../../../../src/main/brain/index/store';
 import { NoteTree } from '../../../../src/main/brain/understand/tree';
 import { CatchUp } from '../../../../src/main/services/notes/catch-up';
 import { ProjectConnect } from '../../../../src/main/services/project/project-connect';
-import type { NotesService } from '../../../../src/main/services/notes/notes';
+import type { NotesDeps, NotesService } from '../../../../src/main/services/notes/notes';
 import { buildNotes } from '../../../../src/main/services/notes/build/orchestrator';
-import { stagedAgent } from '../../../helpers/staged-agent';
 import { INVOKE_ARGS, IPC } from '../../../../src/shared/ipc-contract';
 import { rawSql } from '../../../helpers/raw-sql';
 import {
@@ -15,15 +14,14 @@ import {
   usage,
   FQ,
   FN,
-  fixtureMap,
-  fixturePage,
-  fixtureOverview,
+  fixturePart,
   fixtureRun,
   setup,
   storeRecord,
   settled,
   markHistoryMined,
 } from '../../../helpers/notes-service';
+import { systemPagePending } from '../../../../src/main/services/notes/build/stored-notes';
 import { MEETING_RUNNING, PREPARE_FIRST } from '../../../../src/main/services/project/consent-text';
 import { ACCOUNT_SENTENCES } from '../../../../src/shared/account-reasons';
 
@@ -196,15 +194,16 @@ describe('build', () => {
     expect(s.running).toBe(false);
     expect(s.last).toMatchObject({
       reason: 'finished',
-      written: 4,
+      written: 5, // the overview, three parts and the settings page
       pages: { written: 3, planned: 3 },
       historyRemaining: 0,
     });
-    expect(s.last!.stages!.map((st) => st.name)).toEqual(['map', 'pages', 'system']);
+    expect(s.last!.stages!.map((st) => st.name)).toEqual(['map', 'pages', 'files']);
     expect(s.notes.map((n) => [n.id, n.kind]).sort()).toEqual([
       ['a', 'feature'],
       ['b', 'feature'],
       ['c', 'feature'],
+      ['settings', 'feature'],
       ['system', 'system'],
     ]);
     expect(s.notes[0]).not.toHaveProperty('chars');
@@ -341,17 +340,23 @@ describe('build', () => {
 });
 
 describe('build and the plan check', () => {
-  const room = { kind: 'room' as const, room: { newPages: 1, pageUpdates: 0 }, projects: { limit: 2 } };
+  const room = (newPages: number) => ({
+    kind: 'room' as const,
+    room: { newPages, pageUpdates: 0 },
+    projects: { limit: 2 },
+  });
 
-  it('hands the build the room the account check found: one page fits, the rest wait', async () => {
+  it('hands the build the room the account check found: less than the parts need, so they wait', async () => {
     markHistoryMined();
     const log: string[] = [];
-    const { svc } = setup({ run: fixtureRun(log), plan: async () => room });
+    // Room enough to start, and by the time the parts are known another project has used most of it.
+    let asked = 0;
+    const { svc } = setup({ run: fixtureRun(log), plan: async () => room(asked++ === 0 ? 8 : 1) });
     svc.grantConsent('p1');
     await svc.build('p1');
     await settled(svc);
-    expect(svc.status('p1').last).toMatchObject({ reason: 'plan-pages', pages: { written: 1, planned: 3 } });
-    expect(log.filter((e) => e.startsWith('page:'))).toHaveLength(1);
+    expect(svc.status('p1').last).toMatchObject({ reason: 'plan-pages', pages: { written: 0, planned: 3 } });
+    expect(log.filter((e) => e.startsWith('page:'))).toHaveLength(0);
   });
 
   it.each([
@@ -375,7 +380,7 @@ describe('delete', () => {
     svc.grantConsent('p1');
     await svc.build('p1');
     await settled(svc);
-    expect(svc.status('p1').notes.length).toBe(4);
+    expect(svc.status('p1').notes.length).toBe(5);
     svc.delete('p1');
     const s = svc.status('p1');
     expect(s.notes).toEqual([]);
@@ -409,15 +414,41 @@ describe('delete', () => {
 
 describe('pages not written yet', () => {
   const consentOn = { on: true };
-  /** Finished notes where topic c could not be written, so the final overview names only a and b. */
+  /** A run over the fixture project that never gets part c. */
+  const withoutC = (): NonNullable<NotesDeps['run']> =>
+    fixtureRun([], {
+      reply: (c) =>
+        c.kind === 'parts'
+          ? c.titles
+              .filter((t) => t !== 'C')
+              .map(fixturePart)
+              .join('\n\n')
+          : undefined,
+    });
+  /** A build of `store` that a meeting stops once parts a and b are stored. */
+  const stoppedBeforeC = (store: Store): ReturnType<typeof buildNotes> => {
+    let meeting = false;
+    return buildNotes({
+      store,
+      projectName: 'example',
+      llm: () => ({ provider: 'anthropic', model: MODEL, apiKey: 'k-test', pricing: 'known' }),
+      currentProvider: () => 'anthropic',
+      consent: () => ({ ...consentOn }),
+      isIndexing: () => false,
+      meetingActive: () => meeting,
+      run: fixtureRun([], {
+        onCall: async (c) => {
+          if (c.kind !== 'parts' || !c.titles.includes('C')) return;
+          await vi.waitFor(() => expect(store.notes.get('b')).toBeDefined());
+          meeting = true;
+        },
+      }),
+    });
+  };
+  /** Finished notes where part c could not be written. */
   async function seedFailedTopic(): Promise<void> {
     const s = new Store(dbPath);
     try {
-      const run = stagedAgent({
-        map: fixtureMap,
-        page: (id) => (id === 'c' ? null : fixturePage(id)),
-        system: () => fixtureOverview,
-      }).run;
       const r = await buildNotes({
         store: s,
         projectName: 'example',
@@ -426,7 +457,7 @@ describe('pages not written yet', () => {
         consent: () => ({ ...consentOn }),
         isIndexing: () => false,
         meetingActive: () => false,
-        run,
+        run: withoutC(),
       });
       expect(r.reason).toBe('finished');
       s.meta.delete('changes-baseline');
@@ -438,55 +469,32 @@ describe('pages not written yet', () => {
     }
   }
 
-  it('counts the topics with no stored page, also when the final overview does not list them', async () => {
+  it('counts the topics with no stored page, also when the final overview lists them', async () => {
     await seedFailedTopic();
     const s = new Store(dbPath);
-    expect(new NoteTree(s).node('system')!.related.sort()).toEqual(['a', 'b']);
+    expect(new NoteTree(s).node('system')!.related).toContain('c');
+    expect(new NoteTree(s).node('c')).toBeUndefined();
     s.close();
     const { svc } = setup();
-    expect(svc.status('p1').missing).toBe(1);
+    expect(svc.status('p1').missing).toBe(2); // part c, and the project is not final without it
   });
 
   it('counts the topics a stopped build left without a page', async () => {
     const s = new Store(dbPath);
-    // The build is stopped (a meeting starts) once the planner and one page are done.
-    const agent = stagedAgent({ map: fixtureMap, page: fixturePage, system: () => fixtureOverview });
-    const r = await buildNotes({
-      store: s,
-      projectName: 'example',
-      llm: () => ({ provider: 'anthropic', model: MODEL, apiKey: 'k-test', pricing: 'known' }),
-      currentProvider: () => 'anthropic',
-      consent: () => ({ ...consentOn }),
-      isIndexing: () => false,
-      meetingActive: () => agent.completed() >= 2,
-      pageConcurrency: 2, // one page at a time after the planner: the stop comes with one page written
-      run: agent.run,
-    });
+    const r = await stoppedBeforeC(s);
     expect(r.reason).toBe('meeting');
     const unwritten = s.topics.all().filter((t) => !new NoteTree(s).node(t.id)).length;
     s.meta.set('notes-consent', JSON.stringify({ ...consentOn, history: true }));
     s.close();
     expect(unwritten).toBeGreaterThan(0);
-    expect(setup().svc.status('p1').missing).toBe(unwritten + 1); // and the system page, which a stopped build has not written
+    expect(setup().svc.status('p1').missing).toBe(unwritten + 1); // and the system page, which a stopped build has not marked final
   });
 
-  it('starts a refresh after a code change on notes that have pages and no overview yet (a build stopped before the overview)', async () => {
+  it('starts a refresh after a code change on notes that a stopped build left without a final overview', async () => {
     const s = new Store(dbPath);
-    // The build is stopped (a meeting starts) once the planner and one page are done.
-    const agent = stagedAgent({ map: fixtureMap, page: fixturePage, system: () => fixtureOverview });
-    const r = await buildNotes({
-      store: s,
-      projectName: 'example',
-      llm: () => ({ provider: 'anthropic', model: MODEL, apiKey: 'k-test', pricing: 'known' }),
-      currentProvider: () => 'anthropic',
-      consent: () => ({ ...consentOn }),
-      isIndexing: () => false,
-      meetingActive: () => agent.completed() >= 2,
-      pageConcurrency: 2, // as in the test above: one page is written before the stop
-      run: agent.run,
-    });
+    const r = await stoppedBeforeC(s);
     expect(r.reason).toBe('meeting');
-    expect(new NoteTree(s).node('system')).toBeUndefined();
+    expect(systemPagePending(s)).toBe(true);
     s.meta.delete('changes-baseline');
     rawSql(s, 'DELETE FROM file_changes').run();
     rawSql(s, 'DELETE FROM meta WHERE key = ?').run('notes-stale-because');
@@ -508,7 +516,7 @@ describe('pages not written yet', () => {
     const system = tree.node('system')!;
     tree.put({ ...system, related: [...system.related, 'old-note-1', 'old-note-2'] });
     s.close();
-    expect(setup().svc.status('p1').missing).toBe(1); // only topic c
+    expect(setup().svc.status('p1').missing).toBe(2); // part c and the final mark, neither of the old ids
   });
 
   it('starts a refresh after a code change for a topic that failed, although the overview does not list it', async () => {
@@ -525,17 +533,10 @@ describe('pages not written yet', () => {
   });
 
   describe('the system page', () => {
-    /** A build over the fixture project whose system page is `system` (null: the writer hands none in). */
-    async function seedNotes(
-      system: (() => { text: string } | null) | 'rewrite-cut',
-    ): Promise<{ result: Awaited<ReturnType<typeof buildNotes>> }> {
+    /** A build over the fixture project; with `cut`, the closing chapters never come. */
+    async function seedNotes(how?: 'cut' | 'rewrite-cut'): Promise<{ result: Awaited<ReturnType<typeof buildNotes>> }> {
       const s = new Store(dbPath);
       try {
-        const agent = stagedAgent({
-          map: fixtureMap,
-          page: fixturePage,
-          system: system === 'rewrite-cut' ? () => fixtureOverview : system,
-        });
         const result = await buildNotes({
           store: s,
           projectName: 'example',
@@ -544,10 +545,10 @@ describe('pages not written yet', () => {
           consent: () => ({ ...consentOn }),
           isIndexing: () => false,
           meetingActive: () => false,
-          run: agent.run,
+          run: fixtureRun([], how === 'cut' ? { reply: (c) => (c.kind === 'chapters' ? '' : undefined) } : {}),
         });
-        // What a crash leaves when a page was written after the system page and the app ended before the system page was written again.
-        if (system === 'rewrite-cut') s.meta.set('overview-final', '0');
+        // What a crash leaves when a page was written and the app ended before the project was marked final.
+        if (how === 'rewrite-cut') s.meta.set('overview-final', '0');
         s.meta.delete('changes-baseline');
         rawSql(s, 'DELETE FROM file_changes').run();
         s.meta.set('notes-consent', JSON.stringify({ ...consentOn, history: true }));
@@ -558,31 +559,31 @@ describe('pages not written yet', () => {
     }
 
     it('finished notes with their system page have nothing missing', async () => {
-      await seedNotes(() => fixtureOverview);
+      await seedNotes();
       expect(setup().svc.status('p1').missing).toBe(0);
     });
 
-    it('a crash between the last feature page and the system page counts as missing work, and a build writes only that page', async () => {
+    it('a crash before the final mark counts as missing work, and a build marks it without asking for a page', async () => {
       await seedNotes('rewrite-cut');
-      const agent = stagedAgent({ map: fixtureMap, page: fixturePage, system: () => fixtureOverview });
-      const { svc } = setup({ run: agent.run });
+      const log: string[] = [];
+      const { svc } = setup({ run: fixtureRun(log) });
       expect(svc.status('p1').missing).toBe(1);
       expect(svc.status('p1').last).toBeNull();
       await svc.build('p1');
       await settled(svc);
-      expect(agent.kinds().filter((k) => k !== 'mining')).toEqual(['system-final']);
+      expect(log).toEqual([]);
       expect(svc.status('p1').missing).toBe(0);
     });
 
-    it('a system page that failed without a crash counts as missing work, and a later build writes it', async () => {
-      const { result } = await seedNotes(() => null);
-      expect(result.reason).toBe('finished'); // the build itself ends as finished: this is why the card read Ready
+    it('chapters that never came count as missing work, and a later build writes them alone', async () => {
+      const { result } = await seedNotes('cut');
+      expect(result.reason).toBe('finished'); // the build itself ends as finished: the count is what keeps the card from Ready
       expect(setup().svc.status('p1').missing).toBe(1);
-      const agent = stagedAgent({ map: fixtureMap, page: fixturePage, system: () => fixtureOverview });
-      const { svc } = setup({ run: agent.run });
+      const log: string[] = [];
+      const { svc } = setup({ run: fixtureRun(log) });
       await svc.build('p1');
       await settled(svc);
-      expect(agent.kinds().filter((k) => k !== 'mining')).toEqual(['system-final']);
+      expect(log).toEqual(['chapters']);
       expect(svc.status('p1').missing).toBe(0);
     });
   });

@@ -7,7 +7,7 @@ import { readSpent, saveSpent } from '../build-record';
 import { combineMining, type MiningResult } from '../decision-mining';
 import { coverageOf, hasPage, live } from './stored-notes';
 import { SYSTEM_FINAL_KEY, createBuildContext } from './context';
-import { ERROR_TEXT, stopMessage, withPages } from './messages';
+import { errorText, stopMessage, withPages } from './messages';
 import type {
   BuildContext,
   BuildProgress,
@@ -22,15 +22,14 @@ import type {
 /** How often the running spend is written to the project's index. */
 const SPEND_SAVE_EVERY_MS = 15_000;
 
-const stageOf = (name: string): StageName =>
-  name === 'planner' ? 'map' : name === 'system:final' ? 'system' : 'pages';
+const stageOf = (name: string): StageName => (name === 'opening' ? 'map' : name === 'files' ? 'files' : 'pages');
 
 /** The per-run records folded into one entry per stage, in stage order. */
 function foldStages(
   runs: StageStats[],
   decisions: StageStats | null,
   history: StageStats | null,
-  wall: { pages: number | null },
+  wall: Partial<Record<StageName, number>>,
 ): StageStats[] {
   const by = new Map<StageName, StageStats>();
   if (decisions) by.set('decisions', decisions);
@@ -44,7 +43,7 @@ function foldStages(
     s.outputTokens += r.outputTokens;
     s.costUsd += r.costUsd;
     // Runs of this stage overlap, so their own times add up to more than the stage took.
-    if (name === 'pages' && wall.pages !== null) s.wallMs = wall.pages;
+    if (wall[name] !== undefined) s.wallMs = wall[name];
     by.set(name, s);
   }
   return STAGE_ORDER.flatMap((n) => {
@@ -76,15 +75,12 @@ export interface HistoryTally {
 export class BuildRun {
   readonly store: Store;
   readonly tree: NoteTree;
-  /** A page or settings-page rewrite is not a whole preparation: it neither starts from the stored spend nor adds to it. */
-  readonly wholePreparation: boolean;
   /** Null until the preconditions pass. */
   ctx: (BuildContext & { dispose(): void }) | null = null;
-  readonly written: string[] = [];
+  /** The notes this build stored, whether or not a word of them changed. */
+  private readonly stored: string[] = [];
+  private readonly textAtStart: ReadonlyMap<string, string>;
   readonly failed = new Set<string>();
-  /** Set when the settings page was tried and not handed in; the next build tries again. */
-  settingsFailed = false;
-  systemFailed = false;
   readonly reading: HistoryTally = {
     remaining: 0,
     leftOut: 0,
@@ -96,8 +92,8 @@ export class BuildRun {
   atReady: BuildResult['atReady'];
   /** When the project became ready, as time since the build started; null until then. */
   readyMs: number | null = null;
-  /** Time from entering the pages stage to leaving it, once it has been left. */
-  pagesWallMs: number | null = null;
+  /** Time from entering a stage to leaving it, once it has been left; for the stages whose runs go side by side. */
+  readonly wallMs: Partial<Record<StageName, number>> = {};
   /** The background vector sync started when the project became ready. */
   readyVectors: Promise<void> | undefined;
   /** Topic pages written side by side: at the start of the build, and now (a rate limit halves it). */
@@ -116,13 +112,13 @@ export class BuildRun {
 
   constructor(
     readonly deps: NotesBuildDeps,
-    opts: { wholePreparation: boolean; pageConcurrency: number },
+    opts: { pageConcurrency: number },
   ) {
     this.store = deps.store;
     this.tree = new NoteTree(this.store);
+    this.textAtStart = new Map(this.tree.catalogue().map((c) => [c.id, this.tree.node(c.id)!.text]));
     this.buildStart = Date.now();
     this.concurrency = { start: opts.pageConcurrency, now: opts.pageConcurrency };
-    this.wholePreparation = opts.wholePreparation;
   }
 
   /** The context of a build that passed its preconditions; the stored spend, the expected rows and the progress hook. */
@@ -133,17 +129,16 @@ export class BuildRun {
       tree,
       projectName: deps.projectName,
       start,
-      pageConcurrency: this.concurrency.start,
     });
     this.ctx = bc;
     // What earlier unfinished runs of this preparation spent counts in this run's total.
-    if (this.wholePreparation) bc.sunkUsd = readSpent(store);
+    bc.sunkUsd = readSpent(store);
     // A build of notes with no final system page yet (a first or continued build) lists its stages from the first report; any other build lists a stage once it starts.
     // Decisions is listed only when the history read can run: the provider has an extract model.
     this.estimated = store.meta.get(SYSTEM_FINAL_KEY) !== '1';
     const canReadHistory = extractModelFor(start.llm.provider, start.llm.model) !== null;
     this.rows = createStageRows(
-      this.estimated ? ['map', ...(canReadHistory ? (['decisions'] as const) : []), 'pages', 'system'] : [],
+      this.estimated ? ['map', ...(canReadHistory ? (['decisions'] as const) : []), 'pages', 'files'] : [],
     );
     this.priced = bc.llm.pricing === 'known';
     bc.progress = () => this.progress();
@@ -151,7 +146,12 @@ export class BuildRun {
   }
 
   markWritten(id: string): void {
-    if (!this.written.includes(id)) this.written.push(id);
+    if (!this.stored.includes(id)) this.stored.push(id);
+  }
+
+  /** The notes this build wrote: those it stored with other text than they had before it. */
+  get written(): string[] {
+    return this.stored.filter((id) => this.tree.node(id)?.text !== this.textAtStart.get(id));
   }
 
   counts(): { written: number; planned: number } {
@@ -165,7 +165,7 @@ export class BuildRun {
 
   /** Store the spend of the preparation so far, so a run that continues it counts the whole. A failed write is not the build's failure. */
   keepSpent(): void {
-    if (!this.ctx || !this.wholePreparation) return;
+    if (!this.ctx) return;
     try {
       saveSpent(this.store, this.ctx.spentUsd());
     } catch {
@@ -188,7 +188,9 @@ export class BuildRun {
 
   /** The progress of a history pass: its own stage and pieces, with no steps and no refresh, and no spend saved. */
   readingProgress(name: 'decisions' | 'history', done: number, total: number): void {
-    this.emit(name, { steps: 0, reading: { done, total } });
+    // The first pass runs beside the pages being written again, which the card goes on naming.
+    const updating = name === 'decisions' && this.refresh ? { refresh: this.refresh } : {};
+    this.emit(name, { steps: 0, reading: { done, total }, ...updating });
   }
 
   /** The one place a progress event is made; what differs between a stage and a history pass is `extra`. */
@@ -231,6 +233,12 @@ export class BuildRun {
     this.progress();
   }
 
+  /** This stage has ended; others may still run. */
+  leave(name: StageName): void {
+    this.rows.end(name);
+    this.progress();
+  }
+
   result(reason: StopReason, message?: string): BuildResult {
     const { ctx, reading } = this;
     if (reason !== 'finished') this.keepSpent();
@@ -257,9 +265,7 @@ export class BuildRun {
       steps: ctx?.stages.reduce((n, st) => n + st.steps, 0) ?? 0,
       pages,
       coverage: ctx ? coverageOf(this.store) : null,
-      stages: foldStages(ctx?.stages ?? [], reading.decisions, reading.history, { pages: this.pagesWallMs }),
-      pageLosses: { ...(ctx?.pageLosses ?? { codeBlocks: 0, unresolvedSources: 0, systemUnresolved: 0 }) },
-      mapDropped: [...(ctx?.mapDropped ?? [])],
+      stages: foldStages(ctx?.stages ?? [], reading.decisions, reading.history, this.wallMs),
       historyRemaining: reading.remaining,
       historyLeftOut: reading.leftOut,
       ...(reading.first || reading.later
@@ -279,20 +285,19 @@ export class BuildRun {
 
   /** The result for a stage that ended with something other than success. */
   ended(reason: StopReason): BuildResult {
-    if (reason === 'error')
-      return this.result(
-        'error',
-        ERROR_TEXT[this.ctx!.errorCategory ?? 'provider error'] ?? ERROR_TEXT['provider error'],
-      );
+    if (reason === 'error') {
+      const { errorCategory = 'provider error', llm } = this.ctx!;
+      return this.result('error', errorText(errorCategory, llm.provider, llm.model));
+    }
     return this.result(reason);
   }
 
   /** The ready point: rows ended, vectors started in the background, the history figures at that moment. */
   reachReady(): void {
-    // The project is ready: the pages, the settings page and the system page are written. What is read from here on reaches answers through the ledger.
+    // The project is ready: the guide is written and the files are gone through. What is read from here on reaches answers through the ledger.
     this.readyMs = Date.now() - this.buildStart;
     if (!this.ready) {
-      // No system page was written in this build (it is already final, or it failed): the ready point is reached all the same.
+      // The rows are ended here, and the event that says so is sent.
       this.markReady();
       this.progress();
     }

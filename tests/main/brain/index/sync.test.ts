@@ -89,6 +89,41 @@ describe('syncProject', () => {
     }
   });
 
+  it('keeps the pieces of a file that did not change, and drops those of one that is gone', async () => {
+    const t = setup();
+    writeFileSync(join(t.project, 'src', 'gone.ts'), 'export const gone = 1;\n');
+    const ids = async (): Promise<Array<[string, number]>> => {
+      await syncProject({ projectDir: t.project, dbPath: t.db, claudeDir: t.claude });
+      const s = new Store(t.db);
+      try {
+        return s.pieces.all().map((p) => [p.rel, p.id]);
+      } finally {
+        s.close();
+      }
+    };
+    const first = await ids();
+    expect(new Set(first.map(([rel]) => rel))).toEqual(new Set(['src/gone.ts', 'src/queue.ts']));
+    expect(await ids()).toEqual(first);
+    rmSync(join(t.project, 'src', 'gone.ts'));
+    expect(new Set((await ids()).map(([rel]) => rel))).toEqual(new Set(['src/queue.ts']));
+  });
+
+  it('gives no piece for a secret file, an ignored one or a document', async () => {
+    const t = setup();
+    mkdirSync(join(t.project, 'private'), { recursive: true });
+    writeFileSync(join(t.project, '.env'), 'PIECEMARK_ENV=1\n');
+    writeFileSync(join(t.project, 'private', 'notes.ts'), 'export const PIECEMARK_PRIVATE = 1;\n');
+    writeFileSync(join(t.project, 'notes.md'), '# PIECEMARK_DOCUMENT\n');
+    await syncProject({ projectDir: t.project, dbPath: t.db, claudeDir: t.claude, excludeGlobs: ['private'] });
+    const s = new Store(t.db);
+    try {
+      expect(s.pieces.all().length).toBeGreaterThan(0);
+      expect(s.pieces.all().filter((p) => p.text.includes('PIECEMARK'))).toEqual([]);
+    } finally {
+      s.close();
+    }
+  });
+
   it('skips a file with a generated header, counts it, and still counts it on a later sync', async () => {
     const t = setup();
     writeFileSync(
@@ -497,7 +532,6 @@ describe('syncProject', () => {
       const t = setup();
       const wt = rel(t.project);
       mkdirSync(wt, { recursive: true });
-      writeFileSync(join(wt, '.git'), 'gitdir: ../../.git/worktrees/x\n'); // a worktree's link file
       const wtHistory = join(t.claude, 'projects', encodeProjectPath(wt));
       t.session('wt', [t.line(wt, 'worktreenote about flags')], wtHistory);
       let listed = `worktree ${t.project}${nl}${nl}worktree ${wt}${nl}`;
@@ -523,7 +557,6 @@ describe('syncProject', () => {
       const t = setup();
       const wt = rel(t.project);
       mkdirSync(wt, { recursive: true });
-      writeFileSync(join(wt, '.git'), 'gitdir: ../../.git/worktrees/x\n'); // a worktree's link file
       const history = join(t.claude, 'projects', encodeProjectPath(wt));
       let listed = `worktree ${t.project}${nl}${nl}worktree ${wt}${nl}`;
       const git = fakeGit({ files: () => filesUnder(t.project), worktrees: () => listed });
@@ -690,7 +723,6 @@ the memory key is ${key}`,
     mkdirSync(project, { recursive: true });
     mkdirSync(wt, { recursive: true });
     writeFileSync(join(project, 'README.md'), '# My app\n');
-    writeFileSync(join(wt, '.git'), 'gitdir: ../../.git/worktrees/x\n');
     const claude = join(base, 'claude');
     const dir = join(claude, 'projects', encodeProjectPath(project));
     mkdirSync(dir, { recursive: true });

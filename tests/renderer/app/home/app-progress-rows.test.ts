@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { backgroundLine, progressView } from '../../../../src/renderer/app/home/progress-rows';
 import {
-  SETTINGS_PAGE_RUNS,
-  TYPICAL_FEATURES,
   TYPICAL_PREPARE_MINUTES,
+  WAITING_ROWS,
   estimateStages,
+  rangeText,
   remainingText,
   stageRemainingMs,
+  totalRemainingMs,
 } from '../../../../src/shared/estimate';
 import type {
   BuildStageRow,
@@ -41,19 +42,15 @@ const status = (over: Partial<NotesStatus> = {}): NotesStatus =>
 /** The estimates of the four build stages before anything is known of them, as the card shows them. */
 const typicalEstimates = (): string[] => {
   const typical = estimateStages({});
-  return [typical.map, typical.decisions, typical.pages, typical.system].map((e) => remainingText(e.seconds * 1000));
+  return [typical.map, typical.decisions, typical.pages, typical.files].map((e) => remainingText(e.seconds * 1000));
 };
-/** The most features the estimate covers, and the page runs of such a project. */
-const MOST_FEATURES = TYPICAL_FEATURES.max;
-const MOST_PAGE_RUNS = MOST_FEATURES + SETTINGS_PAGE_RUNS;
-/** The range every screen gives before the features are known. */
-const TYPICAL_RANGE_LEFT = `About ${TYPICAL_PREPARE_MINUTES.min} to ${TYPICAL_PREPARE_MINUTES.max} min left`;
-/** The time left for these rows and this clock: the sum of what each row still needs, at the estimates of `features` features. */
-const sumOfRows = (rows: BuildStageRow[], features: number): string => {
-  const est = estimateStages({ topics: features });
-  const ms = rows.reduce((n, r) => n + stageRemainingMs(r, NOW, est), 0);
-  return `About ${Math.round(ms / 60_000)} min left`;
-};
+/** The range every screen gives before the files are counted. */
+const TYPICAL_RANGE_LEFT = `About ${rangeText(TYPICAL_PREPARE_MINUTES.min, TYPICAL_PREPARE_MINUTES.max)} min left`;
+/** The project of these tests has no count of files with the code role. */
+const EST = estimateStages({});
+/** The time left for these rows and this clock: the longest way through them, the stages running side by side. */
+const longest = (rows: BuildStageRow[]): string =>
+  `About ${Math.round(totalRemainingMs(rows, NOW, EST)! / 60_000)} min left`;
 
 const done = (name: BuildStageRow['name'], ms: number, extra: Partial<BuildStageRow> = {}): BuildStageRow => ({
   name,
@@ -98,7 +95,7 @@ describe('progressView: reading the folder', () => {
       ['map', 'waiting'],
       ['decisions', 'waiting'],
       ['pages', 'waiting'],
-      ['system', 'waiting'],
+      ['files', 'waiting'],
     ]);
     expect(v.note).toBe(true);
     // The features are not known yet: the range of the empty Home and the sheet, and each row at its typical estimate.
@@ -119,17 +116,16 @@ describe('progressView: preparing', () => {
       done('map', 125_000, { topics: 31 }),
       running('decisions', NOW - 128_000, { done: 64, total: 150 }),
       waiting('pages', { total: 20 }),
-      waiting('system'),
+      waiting('files'),
     ];
     const v = progressView(project(), status({ progress: progress({ rows }) }), null, NOW)!;
-    // The decisions row runs at its own pace (64 done in 128 s, 86 left); the waiting rows follow the estimate for 20 features.
-    const est = estimateStages({ topics: 20 });
+    // The decisions row runs at its own pace (64 done in 128 s, 86 left); the waiting rows follow the typical estimates.
     expect(v.rows.map((r) => [r.key, r.state, r.time, r.estimate])).toEqual([
       ['index', 'done', '', ''],
       ['map', 'done', '2 min 5 s', ''],
       ['decisions', 'running', '', 'about 3 min'],
-      ['pages', 'waiting', '', remainingText(stageRemainingMs(rows[2], NOW, est))],
-      ['system', 'waiting', '', remainingText(est.system.seconds * 1000)],
+      ['pages', 'waiting', '', remainingText(stageRemainingMs(rows[2], NOW, EST))],
+      ['files', 'waiting', '', remainingText(EST.files.seconds * 1000)],
     ]);
     expect(v.rows[0].detail).toContain('412');
     expect(v.rows[1].detail).toContain('31');
@@ -139,48 +135,41 @@ describe('progressView: preparing', () => {
     expect(v.note).toBe(true);
   });
 
-  it('the total is the sum of what each row still needs', () => {
-    // A row with three or more done runs at its own pace; a waiting row follows the estimate for the features the pages row counts.
-    const running_: BuildStageRow[] = [
+  it('the total is the longest way through what each row still needs', () => {
+    // A row with three or more done runs at its own pace; the files run beside the other three.
+    const mapAndHistory: BuildStageRow[] = [
       done('map', 50_000),
       running('decisions', NOW - 128_000, { done: 64, total: 150 }),
-      waiting('pages', { total: MOST_PAGE_RUNS }),
-      waiting('system'),
+      waiting('pages', { total: 4 }),
+      waiting('files', { total: 40 }),
     ];
-    const short: BuildStageRow[] = [
+    const manyFiles: BuildStageRow[] = [
       done('map', 50_000),
       done('decisions', 140_000, { total: 150 }),
-      running('pages', NOW - 300_000, { done: 6, total: MOST_PAGE_RUNS }),
-      waiting('system'),
+      running('pages', NOW - 100_000, { done: 2, total: 4 }),
+      // All but pace: nearly every file is in.
+      running('files', NOW - 1_900_000, { done: 1900, total: 2000 }),
     ];
-    const twelve: BuildStageRow[] = [
-      waiting('map'),
-      waiting('decisions'),
-      running('pages', NOW - 150_000, { done: 3, total: 12 }),
-      waiting('system'),
-    ];
-    for (const [rows, features] of [
-      [running_, MOST_FEATURES],
-      [short, MOST_FEATURES],
-      [twelve, 12],
-    ] as const) {
+    for (const rows of [mapAndHistory, manyFiles]) {
       const v = progressView(project(), status({ progress: progress({ rows: [...rows] }) }), null, NOW)!;
-      expect(v.left).toBe(sumOfRows([...rows], features));
+      expect(v.left).toBe(longest([...rows]));
     }
+    // 100 files are left, which take longer than the parts.
+    expect(totalRemainingMs(manyFiles, NOW, EST)).toBe(stageRemainingMs(manyFiles[3], NOW, EST));
   });
 
-  it('shows a longer time left for a build with more features still to write', () => {
+  it('shows a longer time left for a build with more files still to go through', () => {
     const left = (total: number): number => {
       const rows: BuildStageRow[] = [
         done('map', 1),
         done('decisions', 1),
-        waiting('pages', { total }),
-        waiting('system'),
+        done('pages', 1),
+        waiting('files', { total }),
       ];
       const text = progressView(project(), status({ progress: progress({ rows }) }), null, NOW)!.left!;
       return Number(/\d+/.exec(text)![0]);
     };
-    expect(left(8)).toBeLessThan(left(24));
+    expect(left(400)).toBeLessThan(left(4000));
   });
 
   it('says Under 1 min left when little remains, and a row that runs long never goes below zero', () => {
@@ -188,7 +177,7 @@ describe('progressView: preparing', () => {
       done('map', 1),
       done('decisions', 1),
       done('pages', 1, { done: 3 }),
-      running('system', NOW - 400_000),
+      running('pages', NOW - 400_000),
     ];
     const v = progressView(project(), status({ progress: progress({ rows }) }), null, NOW)!;
     expect(v.left).toBe('Under 1 min left');
@@ -204,7 +193,7 @@ describe('progressView: preparing', () => {
         ['map', 'waiting'],
         ['decisions', 'waiting'],
         ['pages', 'waiting'],
-        ['system', 'waiting'],
+        ['files', 'waiting'],
       ]);
     }
   });
@@ -227,7 +216,7 @@ describe('progressView: preparing', () => {
       done('map', 125_000, { topics: 31 }),
       running('decisions', NOW - 128_000, { done: 64, total: 150 }),
       waiting('pages', { total: 20 }),
-      waiting('system'),
+      waiting('files'),
     ];
     const off = progressView(project(), status({ progress: progress({ rows, estimated: false }) }), null, NOW)!;
     expect(off.left).toBeNull();
@@ -259,24 +248,24 @@ describe('progressView: preparing', () => {
   });
 
   it('a running history row is not drawn; the rows after ready belong to the background line', () => {
-    const rows: BuildStageRow[] = [done('map', 1), done('system', 1), running('history', NOW, { done: 1, total: 8 })];
+    const rows: BuildStageRow[] = [done('map', 1), done('files', 1), running('history', NOW, { done: 1, total: 8 })];
     const v = progressView(project(), status({ progress: progress({ rows, ready: false }) }), null, NOW)!;
-    expect(v.rows.map((r) => r.key)).toEqual(['index', 'map', 'system']);
+    expect(v.rows.map((r) => r.key)).toEqual(['index', 'map', 'files']);
   });
 
   it('a done pages row shows its count and a done decisions row its pieces', () => {
     const rows: BuildStageRow[] = [
       done('decisions', 140_000, { done: 150, total: 150 }),
       done('pages', 365_000, { done: 20, total: 20 }),
-      running('system', NOW - 5_000),
+      running('files', NOW - 5_000),
     ];
     const v = progressView(project(), status({ progress: progress({ rows }) }), null, NOW)!;
     expect(v.rows[1].time).toBe('2 min 20 s');
     expect(v.rows[1].detail).toContain('150');
     expect(v.rows[2].time).toBe('6 min 5 s');
     expect(v.rows[2].detail).toContain('20');
-    const systemLeft = estimateStages({ topics: 20 }).system.seconds * 1000 - 5_000;
-    expect(v.rows[3]).toMatchObject({ state: 'running', detail: '', estimate: remainingText(systemLeft) });
+    const filesLeft = estimateStages({}).files.seconds * 1000 - 5_000;
+    expect(v.rows[3]).toMatchObject({ state: 'running', detail: '', estimate: remainingText(filesLeft) });
   });
 
   it('counts the features while the row runs', () => {
@@ -310,68 +299,39 @@ describe('progressView: estimates from what is known', () => {
     expect(v.left).toBe(TYPICAL_RANGE_LEFT);
   });
 
-  it('after the read and before the map, the code-file count changes nothing: the same range and the same rows', () => {
-    for (const files of [undefined, 0, 1000]) {
+  it('after the read, the count of files with the code role gives every row and one total', () => {
+    const { filesMax } = TYPICAL_PREPARE_MINUTES;
+    for (const files of [undefined, 0]) {
       const v = progressView(project({ summary: sized(files) }), status({ progress: progress() }), null, NOW)!;
       expect(estimates(v), String(files)).toEqual(['', ...typicalEstimates()]);
       expect(v.left, String(files)).toBe(TYPICAL_RANGE_LEFT);
     }
+    const files = Math.round(filesMax / 2);
+    const est = estimateStages({ codeRoleFiles: files });
+    const v = progressView(project({ summary: sized(files) }), status({ progress: progress() }), null, NOW)!;
+    expect(v.rows[4].estimate).toBe(remainingText(est.files.seconds * 1000));
+    expect(v.left).toBe(`About ${Math.round(totalRemainingMs(WAITING_ROWS, NOW, est)! / 60_000)} min left`);
   });
 
-  it('after the map, the feature count gives every row and one total from the same model', () => {
-    const FEATURES = MOST_FEATURES - 4; // inside the measured range
-    const rows: BuildStageRow[] = [
-      done('map', 50_000, { topics: FEATURES }),
-      done('decisions', 1),
-      waiting('pages'),
-      waiting('system'),
-    ];
-    const est = estimateStages({ topics: FEATURES });
-    const v = progressView(project(), status({ progress: progress({ rows }) }), null, NOW)!;
-    expect(v.rows[3].estimate).toBe(remainingText(est.pages.seconds * 1000));
-    expect(v.rows[4].estimate).toBe(remainingText(est.system.seconds * 1000));
-    expect(v.left).toBe(sumOfRows(rows, FEATURES));
-  });
-
-  it('past the measured range an estimate reads more than', () => {
-    const rows: BuildStageRow[] = [
-      done('map', 50_000, { topics: 3 * MOST_FEATURES }),
-      done('decisions', 1),
-      waiting('pages', { total: 3 * MOST_FEATURES }),
-      waiting('system'),
-    ];
-    const v = progressView(project(), status({ progress: progress({ rows }) }), null, NOW)!;
-    expect(v.rows[3].estimate).toMatch(/^more than \d+ min$/);
-    expect(v.left).toMatch(/^More than \d+ min left$/);
-    // Inside the range nothing says more than.
-    const inside: BuildStageRow[] = [
-      done('map', 50_000, { topics: MOST_FEATURES }),
-      done('decisions', 1),
-      waiting('pages', { total: MOST_FEATURES }),
-      waiting('system'),
-    ];
-    expect(
-      JSON.stringify(progressView(project(), status({ progress: progress({ rows: inside }) }), null, NOW)),
-    ).not.toContain('more than');
-  });
-
-  it('counts features, not page runs: the pages row total includes the settings page', () => {
-    // The most features plan one more page run (the settings page), and are still inside the measured range.
-    const rows: BuildStageRow[] = [
-      done('map', 50_000, { topics: MOST_FEATURES }),
-      done('decisions', 1),
-      waiting('pages', { total: MOST_PAGE_RUNS }),
-      waiting('system'),
-    ];
-    const v = progressView(project(), status({ progress: progress({ rows }) }), null, NOW)!;
-    expect(v.left).not.toMatch(/more than/i);
-    // Without the map row, the page runs less the settings run are the features.
-    const noMap: BuildStageRow[] = [
-      done('decisions', 1),
-      waiting('pages', { total: MOST_PAGE_RUNS }),
-      waiting('system'),
-    ];
-    expect(progressView(project(), status({ progress: progress({ rows: noMap }) }), null, NOW)!.left).toBe(v.left);
+  it('past the measured files an estimate reads more than', () => {
+    const { filesMax } = TYPICAL_PREPARE_MINUTES;
+    const rows: BuildStageRow[] = [done('map', 50_000), done('decisions', 1), waiting('pages'), waiting('files')];
+    const over = progressView(
+      project({ summary: sized(3 * filesMax) }),
+      status({ progress: progress({ rows }) }),
+      null,
+      NOW,
+    )!;
+    expect(over.rows[4].estimate).toMatch(/^more than \d+ min$/);
+    expect(over.left).toMatch(/^More than \d+ min left$/);
+    // Inside the measured files nothing says more than.
+    const inside = progressView(
+      project({ summary: sized(filesMax) }),
+      status({ progress: progress({ rows }) }),
+      null,
+      NOW,
+    );
+    expect(JSON.stringify(inside)).not.toMatch(/more than/i);
   });
 });
 
@@ -399,28 +359,28 @@ describe('progressView: when nothing is running', () => {
   });
 
   it('gives null once the project is ready: the rest is one quiet line', () => {
-    const rows: BuildStageRow[] = [done('map', 1), done('system', 1), running('history', NOW, { done: 1, total: 8 })];
+    const rows: BuildStageRow[] = [done('map', 1), done('files', 1), running('history', NOW, { done: 1, total: 8 })];
     const notes = [{ id: 'n1', kind: 'overview', title: 'Overview', status: 'fresh' as const, updatedAt: NOW }];
     expect(progressView(project(), status({ notes, progress: progress({ rows, ready: true }) }), null, NOW)).toBeNull();
   });
 
   it('draws the rows when ready is reported but no notes are stored yet', () => {
-    const rows: BuildStageRow[] = [done('map', 1), running('system', NOW)];
+    const rows: BuildStageRow[] = [done('map', 1), running('files', NOW)];
     expect(
       progressView(project(), status({ notes: [], progress: progress({ rows, ready: true }) }), null, NOW)!.rows.map(
         (r) => r.key,
       ),
-    ).toEqual(['index', 'map', 'system']);
+    ).toEqual(['index', 'map', 'files']);
   });
 });
 
 describe('backgroundLine', () => {
   const ready = (rows: BuildStageRow[]): NotesStatus => status({ progress: progress({ rows, ready: true }) });
   it('names the stage after ready, with its count when known', () => {
-    expect(backgroundLine(ready([done('system', 1), running('history', NOW, { done: 3, total: 8 })]))).toContain(
+    expect(backgroundLine(ready([done('files', 1), running('history', NOW, { done: 3, total: 8 })]))).toContain(
       '3 of 8',
     );
-    expect(backgroundLine(ready([done('system', 1), running('history', NOW, { done: 20, total: 86 })]))).toContain(
+    expect(backgroundLine(ready([done('files', 1), running('history', NOW, { done: 20, total: 86 })]))).toContain(
       '20 of 86',
     );
   });
@@ -431,7 +391,7 @@ describe('backgroundLine', () => {
     expect(backgroundLine(ready([running('history', NOW, { done: 3 })]))).toBe(noCount);
   });
   it('has a line, without counts, when no stage is running yet', () => {
-    const idle = backgroundLine(ready([done('system', 1)]))!;
+    const idle = backgroundLine(ready([done('files', 1)]))!;
     expect(idle).toBeTruthy();
     expect(idle).not.toMatch(/\d/);
     expect(backgroundLine(status({ progress: progress({ ready: true }) }))).toBe(idle);

@@ -3,7 +3,7 @@ import type { MeetingNoticeCode, SourceName } from '../../shared/audio';
 import type { BarSettings } from '../../shared/bar-settings';
 import type { HeardTurn, MeetingStatus } from '../../shared/types';
 import { rememberQuestion } from './bar-view';
-import { noticeCodesShown, noticeSentence, sawOwnMeeting, type CaptureFailed } from './status';
+import { noticeCodesShown, noticeSentence, sawOwnMeeting, stateNotices, type CaptureFailed } from './status';
 
 interface OverlayState {
   /** Only the fields the bar reads: main gives this page no other setting (T31). */
@@ -20,6 +20,8 @@ interface OverlayState {
   notices: MeetingNoticeCode[];
   /** Counts every time the lines change to something that has words, so the collapsed bar comes back for each (bar-view.ts). */
   noticeSeq: number;
+  /** The sentences from main's state that have been news already: each brings a collapsed bar back once. */
+  told: readonly string[];
   /** The id of the microphone this page has open, or null. For the menu's ticked line. */
   micDeviceId: string | null;
   /** A press or a choice on that source is being worked out: its menu offers no choice meanwhile. */
@@ -53,7 +55,7 @@ interface OverlayState {
 /** The change of the two sources of a notice, with the lines worked out again. The counter moves only when the lines change and say something. */
 function withNotices(
   s: OverlayState,
-  change: Partial<Pick<OverlayState, 'mainNotices' | 'failed' | 'micDeviceId'>>,
+  change: Partial<Pick<OverlayState, 'mainNotices' | 'failed' | 'micDeviceId' | 'told'>>,
 ): Partial<OverlayState> {
   const mainNotices = change.mainNotices ?? s.mainNotices;
   const failed = change.failed ?? s.failed;
@@ -72,6 +74,7 @@ export const useOverlayStore = create<OverlayState>((set) => ({
   failed: { pc: false, mic: false },
   notices: [],
   noticeSeq: 0,
+  told: [],
   micDeviceId: null,
   busy: { pc: false, mic: false },
   level: 0,
@@ -83,11 +86,16 @@ export const useOverlayStore = create<OverlayState>((set) => ({
   setSaveError: (saveError) => set({ saveError }),
   // The meeting is counted from the first moment this page sees it listening, and again from nothing if it stops listening.
   setMeeting: (meeting, now = Date.now()) =>
-    set((s) => ({
-      meeting,
-      ownMeetingSeen: sawOwnMeeting(s.ownMeetingSeen, meeting),
-      listeningSince: meeting.state === 'listening' ? (s.listeningSince ?? now) : null,
-    })),
+    set((s) => {
+      // A sentence from main's state is news as a new notice code is, so a collapsed bar comes back for it (bar-view.ts), once.
+      const news = stateNotices(meeting).filter((n) => !s.told.includes(n));
+      return {
+        ...(news.length > 0 ? { noticeSeq: s.noticeSeq + 1, told: [...s.told, ...news] } : {}),
+        meeting,
+        ownMeetingSeen: sawOwnMeeting(s.ownMeetingSeen, meeting),
+        listeningSince: meeting.state === 'listening' ? (s.listeningSince ?? now) : null,
+      };
+    }),
   setTurns: (turns) => set({ turns }),
   setMainNotices: (codes) => set((s) => withNotices(s, { mainNotices: [...codes] })),
   setFailed: (source, failed) =>
@@ -98,7 +106,7 @@ export const useOverlayStore = create<OverlayState>((set) => ({
     set((s) =>
       withNotices(
         { ...s, noticeSeq: s.noticeSeq },
-        { mainNotices: [], failed: { pc: false, mic: false }, micDeviceId: null },
+        { mainNotices: [], failed: { pc: false, mic: false }, micDeviceId: null, told: [] },
       ),
     ),
   setLevel: (level) => set((s) => (s.level === level ? s : { level })),

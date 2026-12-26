@@ -1,39 +1,19 @@
 import { redactTexts } from '../../../brain/index/redact';
-import { MAX_TRACE_RUNS } from '../../../brain/understand/page-notes';
 import type { Usage } from '../../../../shared/types';
-import { runAgent, type AgentStep, type AgentTools } from '../../llm/ai-sdk';
+import { runAgent, type AgentStep } from '../../llm/ai-sdk';
 import { classifyAgentError, retryAfterMs } from '../../llm/errors';
 import { getLlmProvider } from '../../llm/registry';
 import { providerFingerprint } from '../../project/consent-text';
-import { Limiter } from '../../limiter';
 import { isAccountProviderId } from '../../../../shared/providers';
 import { PageKeys } from './page-key';
 import { mayWait, realClock, TemporaryTrouble } from '../../temporary';
-import { TOOL_STOPPED } from './messages';
 import type { BuildContext, ContextInit, NotesLlm, RunDeps, StageStats, StopReason } from './types';
 
-// The shared path every build stage runs through: one agent run under the stop rules. Before every
-// step it checks that consent, provider, model, address, key and indexing are unchanged. A stopped build executes no tool. Nothing limits what a build spends.
+// The shared path every build stage runs through: one model call under the stop rules. Before every
+// call it checks that consent, provider, model, address, key and indexing are unchanged. Nothing limits what a build spends.
 
-/** The most a single model call may write. */
-export const MAX_STEP_OUTPUT_TOKENS = 8000;
-
-/** Whether the system page is final: written after the last page change. The key is `overview-final`, the name the system page had when it was called the overview; the stored key is not renamed. */
+/** Whether the preparation is final: '1' once the guide is whole and every file is gone through. The key is `overview-final`, after the name the system page had when it was called the overview; the stored key is not renamed. */
 export const SYSTEM_FINAL_KEY = 'overview-final';
-
-/**
- * Steps of a tracing run. Tracing a function takes about three steps (who it calls, its lines, a note), so 60 steps follow roughly twenty
- * functions, which is more than the outline of an ordinary functionality shows; the 30 steps of a single reading run were spent by
- * writers on two or three reads, which is the summary this replaces. A larger functionality is split between runs (SPLIT_CODE_CHARS),
- * each with its own budget, instead of being given more steps.
- */
-export const TRACE_STEPS = 60;
-/** Steps of the writing run: a few reads of a detail a note leaves open, then the hand-in. */
-export const WRITE_STEPS = 8;
-/** Steps of the single run that reads the material and hands the page in, used when tracing took no note. */
-export const PAGE_STEPS = 30;
-/** Steps of the run that hands in the settings page or the system page when no run came before it. */
-export const TEXT_PAGE_STEPS = 30;
 
 /**
  * Where a build's requests go: the provider, the model and the address, as one value (the fingerprint the prepare sheet's agreement is
@@ -79,7 +59,6 @@ export function createBuildContext(deps: RunDeps, init: ContextInit): BuildConte
     stages: [],
     spentUsd: () => ctx.sunkUsd + ctx.stages.reduce((s, st) => s + st.costUsd, 0),
     llm: start.llm,
-    ...(deps.pageModel !== undefined ? { pageModel: deps.pageModel } : {}),
     run: deps.run ?? runAgent,
     maxRetries: deps.maxRetries,
     clock: deps.clock ?? realClock,
@@ -90,13 +69,36 @@ export function createBuildContext(deps: RunDeps, init: ContextInit): BuildConte
       controller.abort();
     },
     sunkUsd: 0,
-    pageLosses: { codeBlocks: 0, unresolvedSources: 0, systemUnresolved: 0 },
-    mapDropped: [],
-    pageRuns: new Limiter(init.pageConcurrency ?? MAX_TRACE_RUNS),
     pageKeys: new PageKeys(isAccountProviderId(start.llm.provider)),
     dispose: () => deps.signal?.removeEventListener('abort', onOuterAbort),
   };
   return ctx;
+}
+
+/**
+ * The context of one of the stages that run side by side. A provider's error stops that stage alone; whatever stops the whole
+ * build (the stop rules of `parent`, or a stop recorded on it) reaches every stage at once. What a run spends and reads is
+ * counted in the parent's records; the category of a failure is each stage's own.
+ */
+export function stageScope(parent: BuildContext): BuildContext & { dispose(): void } {
+  const controller = new AbortController();
+  const onParentAbort = (): void => controller.abort();
+  if (parent.signal.aborted) controller.abort();
+  else parent.signal.addEventListener('abort', onParentAbort, { once: true });
+  let own: StopReason | null = null;
+  return {
+    ...parent,
+    signal: controller.signal,
+    checkStop: () => parent.checkStop() ?? own,
+    stopped: () => parent.stopped() ?? own,
+    stopWith: (reason) => {
+      own ??= reason;
+      controller.abort();
+    },
+    errorCategory: undefined,
+    errorRetryAfterMs: undefined,
+    dispose: () => parent.signal.removeEventListener('abort', onParentAbort),
+  };
 }
 
 /** Raise a stage's token counts and cost to the run's own total. Never lowers them: a total below the steps' sum is not believed. */
@@ -107,39 +109,31 @@ function wholeRun(stage: StageStats, total: Usage, priced: boolean): void {
   stage.costUsd = Math.max(stage.costUsd, cost);
 }
 
-/** One agent run under the stop rules. Tools are wrapped so a stopped build executes nothing. */
+/** One call without tools under the stop rules. */
 export async function runStage(
   ctx: BuildContext,
   o: {
     name: string;
     instructions: string;
     message: string;
-    tools: AgentTools;
-    maxSteps: number;
     model?: string;
     /** Headers for this run's requests (the page key of a topic-page write). */
     headers?: Record<string, string>;
+    /** See RunAgentOptions. */
+    onReply?: () => void;
+    /** What the call may write. */
+    maxOutputTokens: number;
+    /** See RunAgentOptions: a long call without tools, and one whose request is never read from the cache again. */
+    stream?: boolean;
+    cache?: boolean;
   },
-): Promise<{ stop: StopReason | null }> {
+): Promise<{ stop: StopReason | null; text?: string; cutShort?: true }> {
   const { llm } = ctx;
   const model = o.model ?? llm.model;
   const stage: StageStats = { name: o.name, ms: 0, steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 };
 
   const already = ctx.checkStop();
   if (already) return { stop: already };
-
-  const tools: AgentTools = {};
-  for (const [name, t] of Object.entries(o.tools)) {
-    tools[name] = {
-      description: t.description,
-      inputSchema: t.inputSchema,
-      ...(t.strict ? { strict: true } : {}),
-      execute: async (i, c) => {
-        if (ctx.checkStop()) return TOOL_STOPPED;
-        return t.execute(i, c);
-      },
-    };
-  }
 
   const onStep = (step: AgentStep): void => {
     stage.steps += 1;
@@ -151,11 +145,10 @@ export async function runStage(
     } catch {
       // A window that wanted progress may be gone; the build goes on.
     }
-    // Between steps: a change of consent, destination, key or indexing aborts the run before the next call.
-    if (step.toolCalls.length > 0) ctx.checkStop();
   };
 
   ctx.stages.push(stage);
+  let began = false;
   const t0 = Date.now();
   try {
     const done = await ctx.run({
@@ -167,10 +160,16 @@ export async function runStage(
       maxRetries: ctx.maxRetries,
       instructions: o.instructions,
       messages: [{ role: 'user', content: o.message }],
-      tools,
-      maxSteps: o.maxSteps,
-      maxOutputTokens: MAX_STEP_OUTPUT_TOKENS,
+      tools: {},
+      maxSteps: 1,
+      maxOutputTokens: o.maxOutputTokens,
+      ...(o.stream ? { stream: true } : {}),
+      ...(o.cache !== undefined ? { cache: o.cache } : {}),
       ...(o.headers ? { headers: o.headers } : {}),
+      onReply: () => {
+        began = true;
+        o.onReply?.();
+      },
       signal: ctx.signal,
       onStep,
     });
@@ -180,15 +179,22 @@ export async function runStage(
     wholeRun(stage, done.usage, llm.pricing === 'known');
     const s = ctx.stopped();
     if (s) return { stop: s };
-    return { stop: null };
+    return { stop: null, text: done.text, ...(done.cutShort ? { cutShort: done.cutShort } : {}) };
   } catch (err) {
     const s = ctx.checkStop();
     if (s) return { stop: s };
+    if (began && typeof err === 'object' && err !== null) brokenOff.add(err);
     throw err;
   } finally {
     stage.ms = Date.now() - t0;
   }
 }
+
+/** The errors of calls whose reply had begun. */
+const brokenOff = new WeakSet<object>();
+
+/** Whether the reply of the call that threw `err` had begun. */
+export const replyBegan = (err: unknown): boolean => typeof err === 'object' && err !== null && brokenOff.has(err);
 
 /**
  * A single-run stage (the map, a page written alone, the system page) that ends with a rate limit, an overload or a dropped connection is tried again after
@@ -200,8 +206,9 @@ export async function retryTemporary<T extends string>(ctx: BuildContext, run: (
   for (;;) {
     ctx.errorCategory = undefined;
     ctx.errorRetryAfterMs = undefined;
+    ctx.errorReplyBegan = undefined;
     const r = await run();
-    if (r !== 'error' || !mayWait(ctx.errorCategory, 'run', tries)) return r;
+    if (r !== 'error' || !mayWait(ctx.errorCategory, 'run', tries, ctx.errorReplyBegan)) return r;
     const wait = trouble.failed(ctx.errorRetryAfterMs);
     if (wait === null) return r;
     await ctx.clock.sleep(wait.waitMs, ctx.signal);
@@ -235,6 +242,7 @@ export function failRun(
   else {
     ctx.errorCategory = category;
     ctx.errorRetryAfterMs = retryAfterMs(err);
+    ctx.errorReplyBegan = replyBegan(err);
   }
   console.error(`${label} failed: ${category}`);
   return 'error';

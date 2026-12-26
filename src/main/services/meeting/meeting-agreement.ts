@@ -106,9 +106,9 @@ export function meetingDisclosure(i: MeetingDisclosureInput): MeetingDisclosure 
     {
       label: `To ${name}`,
       text:
-        'Each question you ask, or that is answered for you, with the project notes and the last part of the meeting.' +
+        'Each question you ask, or that is answered for you, with the last part of the meeting, the overview of the project notes, and what fits the question: redacted lines of code and settings, passages of the notes and history excerpts.' +
         (i.warmsCache
-          ? ' The project notes are also sent once when listening starts, before anyone speaks, to speed up the first answer.'
+          ? ' The overview of the project notes is also sent once when listening starts, before anyone speaks, to speed up the first answer.'
           : ''),
     },
   ];

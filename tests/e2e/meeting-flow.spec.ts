@@ -335,6 +335,29 @@ test.describe('meeting path', () => {
     }
   });
 
+  test('Ask on the bar puts the cursor into the field, so what is typed next goes there', async () => {
+    test.setTimeout(120_000);
+    const { app, main, cleanup } = await bootMeetingApp('silent');
+    try {
+      const bar = await startMeeting(app, main);
+      const input = bar.getByTestId('ask-input');
+      // Opened and closed several times: the field is drawn after main has answered, and the cursor must be there every time.
+      for (let i = 0; i < 5; i++) {
+        await bar.getByTestId('ask-open').click();
+        await expect(input).toBeFocused();
+        await bar.keyboard.type('who owns it');
+        await expect(input).toHaveValue('who owns it');
+        for (let n = 0; n < 11; n++) await bar.keyboard.press('Backspace');
+        await bar.keyboard.press('Escape');
+        await expect(input).toHaveCount(0);
+      }
+      await pressEnd(bar);
+    } finally {
+      await app.close();
+      cleanup();
+    }
+  });
+
   test('a second agree while a meeting runs is refused, and no second bar appears', async () => {
     test.setTimeout(120_000);
     const { app, main, cleanup } = await bootMeetingApp('silent');

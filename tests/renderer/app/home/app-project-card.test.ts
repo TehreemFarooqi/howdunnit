@@ -192,7 +192,7 @@ describe('cardView, rule by rule', () => {
   it('reading before a build: the four build rows wait under it, only when the event says a build follows', () => {
     const p = project({ indexing: true });
     const v = cardView(p, null, { projectId: 'p1', phase: 'git', thenBuild: true }, false, NOW);
-    expect(keys(v)).toEqual(['index:running', 'map:waiting', 'decisions:waiting', 'pages:waiting', 'system:waiting']);
+    expect(keys(v)).toEqual(['index:running', 'map:waiting', 'decisions:waiting', 'pages:waiting', 'files:waiting']);
     expect(v.stop).toBe('index');
     expect(cardView(p, null, { projectId: 'p1', phase: 'git' }, false, NOW).progress?.rows).toHaveLength(1);
   });
@@ -235,13 +235,13 @@ describe('cardView, rule by rule', () => {
 
   it('preparing with nothing reported yet: the four build rows wait', () => {
     const v = cardView(project(), status({ running: true, progress: null }), null, false, NOW);
-    expect(keys(v)).toEqual(['index:done', 'map:waiting', 'decisions:waiting', 'pages:waiting', 'system:waiting']);
+    expect(keys(v)).toEqual(['index:done', 'map:waiting', 'decisions:waiting', 'pages:waiting', 'files:waiting']);
     expect(v.stop).toBe('build');
   });
 
   it('ready and still running: Start meeting and Ask, no fix, one quiet line with the counts, Stop ends the build', () => {
     const rows = [
-      { name: 'system' as const, state: 'done' as const, ms: 40_000 },
+      { name: 'files' as const, state: 'done' as const, ms: 40_000 },
       { name: 'history' as const, state: 'running' as const, startedAt: NOW, done: 3, total: 8 },
     ];
     const v = cardView(
@@ -645,6 +645,8 @@ describe('factsLine', () => {
       note({ id: 'a', kind: 'feature', updatedAt: at(2026, 11, 2) }),
       note({ id: 'b', kind: 'feature', updatedAt: at(2026, 11, 13) }),
       note({ id: 'd', kind: 'system', updatedAt: at(2026, 11, 1) }),
+      // The settings page is stored as a page of its own, and is not a feature of the project.
+      note({ id: 'settings', kind: 'feature', updatedAt: at(2026, 11, 1) }),
     ];
     const line = factsLine(project(), status({ notes }), now)!;
     expect(line).toMatch(/^2 .*\b412\b/);
@@ -816,7 +818,7 @@ describe('cardView: a running build wins over a stale reading flag', () => {
       NOW,
     );
     expect(v).toMatchObject({ status: 'preparing', stop: 'build', startDisabled: true });
-    expect(keys(v)).toEqual(['index:done', 'map:waiting', 'decisions:waiting', 'pages:waiting', 'system:waiting']);
+    expect(keys(v)).toEqual(['index:done', 'map:waiting', 'decisions:waiting', 'pages:waiting', 'files:waiting']);
   });
   it('p.indexing true and a build that is ready with notes: ready and running with the build Stop', () => {
     const ready = status({
@@ -841,7 +843,7 @@ describe('cardView: a build that is ready but has no notes yet', () => {
   it('is the ordinary preparing card, with rows, an estimate and the build Stop', () => {
     const rows = [
       { name: 'map' as const, state: 'done' as const, ms: 50_000, topics: 3 },
-      { name: 'system' as const, state: 'running' as const, startedAt: NOW },
+      { name: 'files' as const, state: 'running' as const, startedAt: NOW },
     ];
     const v = cardView(
       project(),
@@ -855,7 +857,7 @@ describe('cardView: a build that is ready but has no notes yet', () => {
       NOW,
     );
     expect(v).toMatchObject({ status: 'preparing', stop: 'build', ask: false, background: null, start: 'none' });
-    expect(v.progress?.rows.map((x) => x.key)).toEqual(['index', 'map', 'system']);
+    expect(v.progress?.rows.map((x) => x.key)).toEqual(['index', 'map', 'files']);
     expect(v.progress?.left).not.toBeNull();
   });
 });
@@ -979,5 +981,156 @@ describe('cardView: a first read or a first prepare has no Start meeting', () =>
       NOW,
     );
     expect(v.facts).toBeNull();
+  });
+});
+
+describe('cardView: what is missing is said on the card', () => {
+  const notes = [note({ id: 'f', kind: 'feature', status: 'fresh' })];
+  const prepared = (over: Partial<NotesStatus> = {}): CardView => cardView(project(), status({ notes, ...over }), null);
+
+  it('has an ordinary line with the numbers on a ready card with files left out and parts declined', () => {
+    const v = prepared({ leftOut: { files: 3, parts: 2, outdated: 0 } });
+    expect(v.status).toBe('ready');
+    expect(v.stoppedLine).toMatchObject({ error: false });
+    expect(v.stoppedLine!.text).toMatch(/3 files/);
+    expect(v.stoppedLine!.text).toMatch(/2 parts/);
+    expect(liveText(v, null)).toContain('3 files');
+    expect(prepared().stoppedLine).toBeNull();
+  });
+
+  it('adds it to the line about history left to read', () => {
+    const v = prepared({ pendingHistory: 7, leftOut: { files: 1, parts: 0, outdated: 0 } });
+    expect(v.status).toBe('history-left');
+    expect(v.stoppedLine!.text).toMatch(/7 pieces of history.*1 file /);
+  });
+
+  it('says on an out-of-date card how many pages were declined, and offers Catch up', () => {
+    const v = prepared({
+      notes: [note({ id: 'f', kind: 'feature', status: 'stale' })],
+      leftOut: { files: 0, parts: 0, outdated: 2 },
+    });
+    expect(v.status).toBe('out-of-date');
+    expect(v.stoppedLine!.text).toMatch(/2 pages/);
+    expect(v.fix).toMatchObject({ kind: 'catch-up', disabled: false });
+  });
+
+  it.each([
+    ['a preparation that was cut off', () => prepared({ missing: 2 }), 'Continue preparing'],
+    [
+      'a reading that was cut off',
+      () => cardView(project({ indexed: false, hasIndexFile: true }), status({ notes: [] }), null),
+      'Prepare project',
+    ],
+  ])('says what to press after %s', (_name, view, label) => {
+    const v = view();
+    expect(v.fix!.label).toBe(label);
+    expect(v.stoppedLine!.text).toContain(label);
+    expect(v.stoppedLine!.error).toBe(false);
+  });
+
+  it('says why a folder that is not there is a problem', () => {
+    const v = cardView(project({ folderExists: false }), status({ notes }), null);
+    expect(v.stoppedLine).toMatchObject({ error: true });
+    expect(v.menu.remove).toBe(true);
+  });
+});
+
+describe('cardView: code that could not be read', () => {
+  const summary = { ...project().summary!, codeProblem: 'why the code was not read' };
+  const notes = [note({ id: 'f', kind: 'feature', status: 'fresh' })];
+
+  it('says why on a project that was never read, with Prepare project usable', () => {
+    const v = cardView(
+      project({ indexed: false, hasIndexFile: true, summary }),
+      status({ notes: [], consent: null }),
+      null,
+    );
+    expect(v).toMatchObject({
+      status: 'not-read',
+      reason: summary.codeProblem,
+      stoppedLine: null,
+      fix: { kind: 'read', disabled: false },
+    });
+  });
+
+  it('says why on a project that was read before, which stays usable', () => {
+    const v = cardView(project({ summary }), status({ notes }), null);
+    expect(v).toMatchObject({ status: 'ready', reason: summary.codeProblem, start: 'start', ask: true });
+  });
+
+  it('has no catch-up line of its own', () => {
+    const result = {
+      changedFiles: 0,
+      stalePages: 0,
+      started: false,
+      off: false,
+      blocked: 'why',
+      codeUnread: true as const,
+    };
+    expect(catchUpLine(result, status({ notes }), '13 Nov')).toBeNull();
+  });
+});
+
+describe('cardView: an index another version made', () => {
+  const p = homeProject({ indexed: false, summary: null, indexProblem: 'WHY' });
+  it.each([
+    ['with a status', notesStatus()],
+    ['before the status is in', null],
+  ])('says why and offers no button that cannot help, %s', (_name, status) => {
+    expect(cardView(p, status, null)).toMatchObject({
+      reason: 'WHY',
+      fix: null,
+      start: 'none',
+      ask: false,
+      menu: { remove: true },
+    });
+  });
+});
+
+describe('cardView: notes that are not complete', () => {
+  const notes = [note({ id: 'f', kind: 'feature', status: 'fresh' })];
+  const card = (over: Partial<NotesStatus>) => cardView(project(), status({ notes, missing: 1, ...over }), null);
+  const finished = { reason: 'finished', message: 'WHAT IS LEFT', spentUsd: 0, written: 1 };
+
+  it('claims no interruption that was not seen', () => {
+    expect(card({}).stoppedLine!.text).not.toMatch(/cut off/i);
+  });
+
+  it('shows what a finished build could name, and keeps what to press', () => {
+    const v = card({ last: { ...finished, incomplete: true } });
+    expect(v.stoppedLine!.text).toContain('WHAT IS LEFT');
+    expect(v.stoppedLine!.text).toContain('Continue preparing');
+  });
+
+  it('says nothing of a finished build that left nothing', () => {
+    expect(card({ last: finished }).stoppedLine!.text).not.toContain('WHAT IS LEFT');
+  });
+});
+
+describe('cardView: code that could not be read, on a prepared project', () => {
+  const p = project({ summary: { ...project().summary!, codeProblem: 'WHY' } });
+  const notes = [note({ id: 'f', kind: 'feature', status: 'fresh' })];
+  const stopped = { last: { reason: 'error', message: 'E', spentUsd: 0, written: 0 } };
+
+  const rows: Array<[string, Partial<NotesStatus>]> = [
+    ['stopped', stopped],
+    ['not finished', { missing: 2 }],
+    ['history left', { pendingHistory: 3 }],
+  ];
+
+  it.each(rows)('goes on from the code read before, with the button its line names: %s', (_name, over) => {
+    const v = cardView(p, status({ notes, ...over }), null);
+    expect(v).toMatchObject({ fix: { kind: 'continue', label: 'Continue preparing' }, reason: 'WHY' });
+    expect(v.fix).toEqual(cardView(project(), status({ notes, ...over }), null).fix);
+  });
+
+  it.each(rows)('offers to read again, and names no other button, when there is no code: %s', (_name, over) => {
+    const empty = project({ summary: { ...p.summary!, nothingRead: true } });
+    const v = cardView(empty, status({ notes, ...over }), null);
+    expect(v).toMatchObject({ fix: { kind: 'catch-up' }, reason: 'WHY', stoppedLine: null });
+  });
+
+  it('leaves the way in to a project with no agreement as it was', () => {
+    expect(cardView(p, status({ notes, consent: null, usable: false }), null).fix).toMatchObject({ kind: 'prepare' });
   });
 });

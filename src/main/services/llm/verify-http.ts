@@ -19,6 +19,8 @@ export async function verifyByGet(o: {
   headers: Record<string, string>;
   fetch?: typeof fetch;
   hasKey: boolean;
+  /** The provider, for the sentence of a call that could not be made. */
+  name?: string;
   statusMessage?: (status: number, res: Response) => string | Promise<string>;
   networkMessage?: (err: unknown) => string;
 }): Promise<VerifyResult> {
@@ -28,12 +30,13 @@ export async function verifyByGet(o: {
     if (res.ok) return { ok: true };
     return { ok: false, message: await (o.statusMessage ?? defaultStatusMessage)(res.status, res) };
   } catch (err) {
-    return { ok: false, message: (o.networkMessage ?? defaultNetworkMessage)(err) };
+    // The error's own text is not shown: it is in the runtime's words and can hold the address.
+    const unreached = `${o.name ?? 'The server'} could not be reached. Check your internet connection.`;
+    return { ok: false, message: o.networkMessage?.(err) ?? unreached };
   }
 }
 
 const defaultStatusMessage = (status: number): string => (status === 401 ? 'Invalid API key.' : `HTTP ${status}`);
-const defaultNetworkMessage = (err: unknown): string => `Network error: ${String(err)}`;
 
 /** The one line a failed model list leaves in the log: which provider and what kind of error, never the message, which can hold a key or a path. */
 export function logListFailure(id: string, err: unknown): void {

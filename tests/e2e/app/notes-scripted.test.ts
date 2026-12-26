@@ -1,30 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
-import { mapInput } from '../../../src/main/brain/understand/map';
-import { pageInput } from '../../../src/main/brain/understand/page-text';
-import { systemInput } from '../../../src/main/brain/understand/system-page';
-import { parseDecisions } from '../../../src/main/brain/understand/decisions/parse';
+import { chunkFile } from '../../../src/main/brain/index/chunks';
+import { buildNotes } from '../../../src/main/services/notes/build/orchestrator';
+import { NoteTree } from '../../../src/main/brain/understand/tree';
+import { codeStore } from '../../helpers/guide-agent';
+import { seed } from '../../helpers/decision-mining';
+import { buildDeps } from '../../helpers/staged-agent';
 import { scriptedNotesRun } from './notes-scripted';
-import type { RunAgentOptions } from '../../../src/main/services/llm/ai-sdk';
 
-// The scripted run calls each tool's execute directly, so the real schemas are never applied when Playwright runs.
-// This is the only check that what it hands in still satisfies them.
+// Playwright runs the app on the scripted run, where a reply in the wrong form shows only as a flow that cannot prepare.
+// This runs a whole preparation on it, with the real readers and storage.
 describe('scriptedNotesRun', () => {
-  const handIn = async (name: string): Promise<unknown> => {
-    const calls: unknown[] = [];
-    const tool = { description: '', inputSchema: z.any(), execute: async (i: unknown) => (calls.push(i), {}) };
-    await scriptedNotesRun(0)({ tools: { [name]: tool }, signal: undefined } as unknown as RunAgentOptions);
-    return calls[0];
-  };
-
-  it('hands in a map, a system page and a page that the real hand-in schemas accept', async () => {
-    expect(mapInput.safeParse(await handIn('submit_map')).success).toBe(true);
-    expect(systemInput.safeParse(await handIn('submit_system')).success).toBe(true);
-    expect(pageInput.safeParse(await handIn('submit_page')).success).toBe(true);
-  });
-
-  it('answers a history read (a call with no tools) with a reply the real parser accepts', async () => {
-    const out = await scriptedNotesRun(0)({ tools: {}, signal: undefined } as unknown as RunAgentOptions);
-    expect(parseDecisions(out.text).malformed).toBe(false);
+  it.each([
+    [
+      'the fixture project',
+      ['src/queue.ts', 'src/billing.ts', 'src/notes.ts'],
+      ['billing', 'job-queue', 'release-notes'],
+    ],
+    ['any other project', ['src/sender.ts', 'src/inbox.ts'], ['inbox', 'sender']],
+  ])('prepares %s in full', async (_name, files, parts) => {
+    const store = codeStore(':memory:', files);
+    try {
+      // The code as the index keeps it for the writer to read.
+      for (const rel of files)
+        store.docs.replaceSource(`/p/${rel}`, chunkFile(rel, 'export const value = 1;\n', `/p/${rel}`, 1));
+      seed(store, 1);
+      const run = scriptedNotesRun(0);
+      const out = await buildNotes(buildDeps(store, { run }));
+      expect(out.reason).toBe('finished');
+      expect(out.dropped).toEqual([]);
+      expect(
+        store.topics
+          .all()
+          .filter((t) => t.status === 'written')
+          .map((t) => t.id)
+          .sort(),
+      ).toEqual(parts);
+      const tree = new NoteTree(store);
+      for (const id of ['system', 'settings', ...parts]) expect(tree.node(id)?.status).toBe('ok');
+      // Every file has its sentence: nothing is left to ask for.
+      expect(store.entries.unreadCount()).toBe(0);
+      expect((await buildNotes(buildDeps(store, { run }))).reason).toBe('nothing-to-do');
+    } finally {
+      store.close();
+    }
   });
 });

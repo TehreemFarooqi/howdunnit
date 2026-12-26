@@ -74,7 +74,7 @@ describe('the early end of turn', () => {
     const s = await setup();
     s.say(0, 'Thanks a lot', 'eager');
     s.say(1, 'Yes', 'eager');
-    s.say(2, 'Hey Sam, how are you?', 'eager');
+    s.say(2, 'Hey, how are you?', 'eager');
     s.say(3, 'Okay then', 'eager');
     expect(s.calls).toHaveLength(0);
     const off = await setup({ autoAnswer: () => false });
@@ -287,5 +287,36 @@ describe('the early end of turn', () => {
     expect(s.calls).toHaveLength(2);
     s.calls[1].settle(question('Something else?'));
     expect(await written).toBe('Something else?');
+  });
+});
+
+describe('an early question check that fails', () => {
+  const asked = 'How does the worker retry a failed job';
+  const failed: QuestionCallOutcome = { ok: false, reason: 'failed' };
+
+  it('is not the verdict on the turn: its end is judged as usual', async () => {
+    const s = await setup();
+    s.say(0, asked, 'eager');
+    s.calls[0].settle(failed);
+    await flush();
+    s.say(0, asked, 'eager'); // the same signal again is not tried again
+    expect(s.calls).toHaveLength(1);
+    s.say(0, asked, 'end');
+    expect(s.calls).toHaveLength(2);
+    s.calls[1].settle(question('How does the worker retry a failed job?'));
+    await flush();
+    expect(s.onAuto).toHaveBeenCalledOnce();
+  });
+
+  it('is judged again also when the turn ended while the check was still out', async () => {
+    const s = await setup();
+    s.say(0, asked, 'eager');
+    s.say(0, asked, 'end');
+    s.calls[0].settle(failed);
+    await flush();
+    expect(s.calls).toHaveLength(2);
+    s.calls[1].settle(question('How does the worker retry a failed job?'));
+    await flush();
+    expect(s.onAuto).toHaveBeenCalledOnce();
   });
 });

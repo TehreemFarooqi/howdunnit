@@ -18,6 +18,14 @@ export class PlanRefusedError extends UserFacingError {
   }
 }
 
+/** The folder read failed for a reason the person can act on: the message says which and what to do. */
+export class IndexProblemError extends UserFacingError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'IndexProblemError';
+  }
+}
+
 /** The folder read ended because the user stopped it. Decided by this class, never by the words of the message; it is not a failure. */
 export class IndexCancelledError extends UserFacingError {
   constructor() {

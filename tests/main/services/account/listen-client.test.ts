@@ -99,6 +99,8 @@ describe('asking for a pass', () => {
       .catch((e: unknown) => e);
     expect(err).not.toBeInstanceOf(ListenRefusal);
     expect((err as Error).message).toBe('listen-unreachable');
+    // A request that never went out used no pass.
+    expect((err as { unsent?: true }).unsent).toBe(_n === 'a thrown fetch' ? true : undefined);
   });
 
   it('a request that takes longer than the time allowed cannot be reached', async () => {

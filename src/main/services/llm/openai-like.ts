@@ -5,6 +5,7 @@ import type { CloudProviderId } from '../../../shared/providers';
 import type { LlmEvent, LlmRequest, ModelInfo, StreamEnd, VerifyResult } from '../../../shared/types';
 import { EmptyAnswerError } from './errors';
 import { PROVIDER_HOSTS } from './hosts';
+import { failOnLongWait } from './long-wait';
 import {
   ConnectionClosedError,
   joinSystem,
@@ -31,6 +32,7 @@ export async function createOpenAiClient(
   const common = {
     apiKey: ctx.apiKey ?? 'not-needed',
     logLevel: 'off' as const,
+    fetch: failOnLongWait((input, init) => fetch(input, init)),
     ...(ctx.maxRetries !== undefined ? { maxRetries: ctx.maxRetries } : {}),
   };
   // A compatible provider with no address is refused before the SDK is loaded.
@@ -58,6 +60,8 @@ export interface OpenAiStyle {
   storeOptOut: boolean;
   /** A stream with no text is an error, not an empty answer. */
   emptyIsError: boolean;
+  /** How many characters of project text one preparation request may carry. */
+  promptChars: number;
 }
 
 /*
@@ -90,6 +94,8 @@ export const OPENAI_STYLE: OpenAiStyle = {
   hosted: openaiSpec.id,
   storeOptOut: true,
   emptyIsError: true,
+  // Its input price doubles above 272,000 tokens.
+  promptChars: 750_000,
 };
 
 /** Any endpoint that speaks the OpenAI API, at an address the user gives. */
@@ -101,6 +107,8 @@ export const COMPATIBLE_STYLE: OpenAiStyle = {
   hosted: null,
   storeOptOut: false,
   emptyIsError: false,
+  // The most code the page writer hands over, for a model nothing is known about.
+  promptChars: 200_000,
 };
 
 /**
@@ -108,7 +116,7 @@ export const COMPATIBLE_STYLE: OpenAiStyle = {
  * Some compatible servers end normally with `eos`, `eos_token`, `end_turn` or `stop_sequence`: those count as `stop`.
  * Anything else (`tool_calls` or `function_call` in a text answer, a value only some server sends) is not a clear normal end, so it is `length`.
  */
-const NORMAL_ENDS: ReadonlySet<string> = new Set(['stop', 'eos', 'eos_token', 'end_turn', 'stop_sequence']);
+export const NORMAL_ENDS: ReadonlySet<string> = new Set(['stop', 'eos', 'eos_token', 'end_turn', 'stop_sequence']);
 
 export function openAiEnd(finishReason: string): StreamEnd {
   if (NORMAL_ENDS.has(finishReason)) return 'complete';
@@ -138,6 +146,7 @@ export function makeOpenAiLike<Id extends string>(opts: {
       strictTools: false,
       cachedAgentSteps: false,
       storeOptOut: opts.style.storeOptOut,
+      promptChars: opts.style.promptChars,
     },
 
     async listModels(ctx): Promise<ModelInfo[]> {

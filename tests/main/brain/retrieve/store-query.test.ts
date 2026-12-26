@@ -38,15 +38,18 @@ describe('retrieve with a kinds filter', () => {
       ]);
     }
     const spy = vi.spyOn(s.docs, 'search');
+    const history = vi.spyOn(s.lookup, 'ranked');
     const onlyCode = retrieve(s, 'why queue claim', 4, { kinds: new Set(['code']) });
     expect(onlyCode).toHaveLength(4);
     expect(onlyCode.every((h) => h.kind === 'code')).toBe(true);
-    expect(spy).toHaveBeenCalledTimes(1); // the history lane has no allowed kind: not searched
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(history).not.toHaveBeenCalled(); // the history lane has no allowed kind: not searched
     spy.mockClear();
     const onlyHistory = retrieve(s, 'why queue claim', 4, { kinds: new Set(['message']) });
     expect(onlyHistory).toHaveLength(4);
     expect(onlyHistory.every((h) => h.kind === 'message')).toBe(true);
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).not.toHaveBeenCalled();
+    expect(history.mock.calls.every(([, kinds]) => kinds.join() === 'message')).toBe(true);
   });
 });
 

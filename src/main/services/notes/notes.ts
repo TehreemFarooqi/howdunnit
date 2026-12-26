@@ -1,20 +1,24 @@
+import { NOTES_DISK_FULL } from './build/messages';
 import type { NotesConsent, NotesNeeds, NotesStatus } from '../../../shared/types';
+import { nothingToRead } from '../../brain/index/coverage';
 import { ACCOUNT_SENTENCES } from '../../../shared/account-reasons';
-import { pageGateOf, type PlanCheck } from '../../../shared/plan-room';
+import { newPagesFor, newPagesShort, pageGateOf, type PlanCheck } from '../../../shared/plan-room';
 import { PLAN_NEEDED_SENTENCE } from '../../../shared/payments';
 import { isAccountProviderId } from '../../../shared/providers';
 import type { Store } from '../../brain/index/store';
 import { NoteTree } from '../../brain/understand/tree';
 import { episodePlan } from '../../brain/understand/episodes';
 import { markStaleNotes, saveStaleReasons } from '../../brain/understand/refresh';
-import { errorTag } from '../../brain/model/errors';
+import { errorTag, isDiskFull } from '../../brain/model/errors';
 import { CONSENT_KEY, consentRecord, notesInUse, readConsent } from './notes-usable';
 import { PlanRefusedError, UserFacingError } from '../../ipc/user-facing-error';
 import { buildNotes } from './build/orchestrator';
 import { pageWorkOf } from './build/plan-fit';
+import { countedParts, declinedIds } from '../../brain/understand/guide/kept';
+import { declinedOutOfDate } from './build/stage-refresh';
 import { systemPagePending } from './build/stored-notes';
 import { newImportantFiles } from './build/stage-map';
-import { buildMapDigest } from '../../brain/understand/map-digest';
+import { importantFiles } from '../../brain/understand/important-files';
 import type { BuildProgress, BuildResult, NotesLlm, NotesBuildDeps } from './build/types';
 import { getLlmProvider } from '../llm/registry';
 import { modelNeededSentence } from '../config/llm-gap';
@@ -71,11 +75,22 @@ export const projectsFullSentence = (limit: number): string =>
 export const OUT_OF_DATE = 'Some pages are out of date. Prepare the project to update them.';
 export const STILL_OUT_OF_DATE = 'Some pages are still out of date. Press Catch up on changes to finish.';
 
-/** What to tell the user about the notes: some pages are out of date, or null. */
-function staleNote(consent: NotesConsent | null, tree: NoteTree, running: boolean): string | null {
-  if (!consent?.on) return tree.catalogue().some((c) => c.status === 'stale') ? OUT_OF_DATE : null;
-  if (!running && tree.catalogue().some((c) => c.status === 'stale')) return STILL_OUT_OF_DATE;
-  return null;
+/**
+ * What to tell the user about the notes: some pages are out of date, or null. Of the pages the provider declined to write
+ * again (`declined` of them) a catch-up finishes none, so nothing says it will when they are all there is.
+ */
+function staleNote(consent: NotesConsent | null, tree: NoteTree, running: boolean, declined: number): string | null {
+  const stale = tree.catalogue().filter((c) => c.status === 'stale').length;
+  if (!consent?.on) return stale > 0 ? OUT_OF_DATE : null;
+  return !running && stale > declined ? STILL_OUT_OF_DATE : null;
+}
+
+function gapsOf(store: Store, tree: NoteTree): NonNullable<NotesStatus['leftOut']> {
+  return {
+    files: store.entries.leftOutCount(),
+    parts: declinedIds(store).length,
+    outdated: declinedOutOfDate({ store, tree }),
+  };
 }
 
 /**
@@ -252,8 +267,12 @@ export class NotesService {
       const connected = (this.deps.projectIds?.() ?? []).filter((p) => p !== id && this.agreed(p)).length;
       if (connected >= check.projects.limit) return projectsFullSentence(check.projects.limit);
     }
-    const work = this.withStore(id, (s) => pageWorkOf(s, newImportantFiles(s, buildMapDigest(s)).length > 0));
-    const gate = pageGateOf(check.room, work ?? { updates: 0, created: 0, mapMayAdd: true });
+    // A part whose page the account has counted is work that needs no room.
+    if (this.withStore(id, (s) => countedParts(s).size > 0)) return null;
+    const work = this.withStore(id, (s) => pageWorkOf(s, newImportantFiles(s, importantFiles(s)).length > 0));
+    const needed = work ?? { updates: 0, created: 0, mapMayAdd: true, noGuide: true };
+    const gate = pageGateOf(check.room, needed);
+    if (gate === 'new_pages_used') return newPagesShort(check.room.newPages, newPagesFor(needed));
     return gate === null ? null : ACCOUNT_SENTENCES[gate];
   }
 
@@ -288,11 +307,13 @@ export class NotesService {
       const missing = notes.length > 0 ? pagesMissing(store, tree) : 0;
       const pendingHistory = this.pendingOf(id, store, !!run);
       const consent = this.consentOf(id, store);
+      const gaps = gapsOf(store, tree);
       return {
+        ...(gaps.files + gaps.parts + gaps.outdated > 0 ? { leftOut: gaps } : {}),
         stored: readStopRecord(store),
         consent,
         usable: notesInUse(store),
-        staleNote: staleNote(consent, tree, !!run),
+        staleNote: staleNote(consent, tree, !!run, gaps.outdated),
         notes,
         missing,
         pendingHistory,
@@ -377,7 +398,7 @@ export class NotesService {
     try {
       const consent = this.consentOf(id, store);
       if (!consent?.on) throw new UserFacingError(PREPARE_FIRST);
-      const reason = this.blockedReason(id, store);
+      const reason = this.blockedReason(id, store) ?? nothingToRead(store);
       if (reason) throw new UserFacingError(reason);
       // The build counts as running from here: the plan check below can be a network call, and a status read during it must not see an idle project.
       state = { controller: new AbortController(), progress: null };
@@ -430,7 +451,6 @@ export class NotesService {
       return null;
     }
     let store: Store | null = null;
-    let started = false;
     try {
       const project = this.deps.project(id);
       store = this.deps.openStore(id);
@@ -449,7 +469,7 @@ export class NotesService {
       const report = markStaleNotes(store, Date.now());
       saveStaleReasons(store, report);
       // What the map has not looked at yet is read from the stored map (not from the change log this pass consumed), so a later Catch up on changes still sees it.
-      const newFiles = newImportantFiles(store, buildMapDigest(store));
+      const newFiles = newImportantFiles(store, importantFiles(store));
       const found: RefreshReport = {
         changedFiles,
         stalePages: report.stale.length,
@@ -469,14 +489,17 @@ export class NotesService {
       if (tree.catalogue().length === 0) return found; // no notes yet: the first build is the user's to start
       const stale = tree.catalogue().some((c) => c.status === 'stale');
       if (!stale && pagesMissing(store, tree) === 0 && newFiles.length === 0) return found;
-      this.launch(id, project.name, store);
-      started = true;
+      // Through `build`, so the plan is asked before anything is sent, as for a build the user starts.
+      void this.build(id).catch((err: unknown) => {
+        if (err instanceof PlanRefusedError) this.reportProblem(id, err.message);
+        else console.error(`[notes] the build after indexing could not start: ${errorTag(err)}`);
+      });
       return found;
     } catch (err) {
       console.error(`[notes] refresh after indexing failed: ${errorTag(err)}`);
       return null;
     } finally {
-      if (store && !started) {
+      if (store) {
         try {
           store.close();
         } catch {
@@ -521,7 +544,7 @@ export class NotesService {
       console.error(`[notes] build failed unexpectedly: ${errorTag(err)}`);
       result = {
         reason: 'error',
-        message: 'The build failed. Try again.',
+        message: isDiskFull(err) ? NOTES_DISK_FULL : 'The build failed. Try again.',
         written: [],
         dropped: [],
         spentUsd: readSpent(store),
@@ -529,8 +552,6 @@ export class NotesService {
         pages: { written: 0, planned: 0 },
         coverage: null,
         stages: [],
-        pageLosses: { codeBlocks: 0, unresolvedSources: 0, systemUnresolved: 0 },
-        mapDropped: [],
         historyRemaining: 0,
         historyLeftOut: 0,
         msUntilReady: 0,
@@ -555,12 +576,16 @@ export class NotesService {
       coverage: result.coverage,
       stages: result.stages,
       historyRemaining: result.historyRemaining,
+      ...(result.incomplete ? { incomplete: true } : {}),
     };
     this.last.set(id, last);
-    // Why a build stopped is kept with the project, so a restart still shows it; a finished build (or one with nothing to do) leaves none.
+    // Why a build stopped is kept with the project, so a restart still shows it; so is what a finished build left unwritten.
+    // A build that finished whole, or had nothing to do, leaves no record.
     try {
-      if (result.reason === 'finished') clearBuildState(store);
-      else if (result.reason === 'nothing-to-do') clearStopRecord(store);
+      if (result.reason === 'finished') {
+        clearBuildState(store);
+        if (result.incomplete) writeStopRecord(store, last);
+      } else if (result.reason === 'nothing-to-do') clearStopRecord(store);
       else writeStopRecord(store, last);
     } catch {
       // The record is a convenience; the in-memory result still stands.

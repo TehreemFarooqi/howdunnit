@@ -5,12 +5,13 @@ export const MISSING_ON_DISK = 'missing-on-disk';
 export const skipLabel = (reason: string): string =>
   reason === 'documentation' ? 'documentation (not used)' : reason === MISSING_ON_DISK ? 'not on disk' : reason;
 
-/** How to bring a skipped file back. Documentation and secrets cannot be re-included, and neither can a file that is not on disk. */
+/** How to bring a skipped file back. */
 export const REINCLUDE_HINT =
   'To include a skipped file, mark it -linguist-vendored or -linguist-generated in .gitattributes.';
 
-/** Whether a skip reason has files that a mark in .gitattributes could bring back, so its examples come with the hint. */
-export const canReinclude = (reason: string): boolean => reason !== MISSING_ON_DISK;
+/** The reasons a mark in .gitattributes undoes: the rules that go by a file's path or look. */
+const UNDONE_BY_MARK = new Set(['dependency', 'vendored', 'generated', 'lockfile', 'build-output', 'minified']);
+export const canReinclude = (reason: string): boolean => UNDONE_BY_MARK.has(reason);
 
 /** The sentence for `n` files git tracks that are not in the folder: only what is known, with no reason. */
 export const missingFilesSentence = (n: number): string =>

@@ -22,7 +22,7 @@ const turnInfo = z.object({
   type: z.literal('TurnInfo'),
   event: z.enum(['StartOfTurn', 'Update', 'EagerEndOfTurn', 'TurnResumed', 'EndOfTurn']),
   turn_index: z.number().int().min(0).max(1_000_000),
-  transcript: z.string().transform((s) => s.slice(0, MAX_TURN_CHARS)),
+  transcript: z.string().transform((s) => s.slice(-MAX_TURN_CHARS)),
 });
 
 const code = z.string().regex(/^[A-Za-z0-9_]{1,64}$/);

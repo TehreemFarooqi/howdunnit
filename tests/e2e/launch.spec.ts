@@ -6,6 +6,8 @@
 //
 // Key checks need an OS key store (DPAPI on Windows). Where it is unavailable they are reported as
 // SKIPPED, never as a silent pass; HOWDUNNIT_REQUIRE_KEYSTORE=1 turns that case into a failure.
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -103,6 +105,7 @@ async function checkPage(
   const media = await page.evaluate(async () => {
     const devices = await navigator.mediaDevices.enumerateDevices();
     const hasAudioInput = devices.some((d) => d.kind === 'audioinput');
+    const cameras = devices.filter((d) => d.kind === 'videoinput').length;
     const result = await navigator.mediaDevices.getUserMedia({ audio: true }).then(
       () => 'granted',
       (e: Error) => e.name,
@@ -112,7 +115,13 @@ async function checkPage(
         (p) => p.state,
         (e: Error) => `query failed: ${e.name}`,
       );
-    return { hasAudioInput, result, microphone: await state('microphone'), camera: await state('camera') };
+    return {
+      hasAudioInput,
+      cameras,
+      result,
+      microphone: await state('microphone'),
+      camera: await state('camera'),
+    };
   });
   if (o.microphoneDenied) {
     // Opening the microphone is refused. The permission STATE reads granted on purpose: it is the check that makes Chromium
@@ -121,6 +130,9 @@ async function checkPage(
     expect(media.microphone).toBe('granted');
   }
   expect(media.camera).toBe('denied');
+  // Listing the devices must not reach the cameras: in a Store package Windows asks the person for camera access when it does. The
+  // test build gives Chromium a made-up camera, so this fails on any machine where the app lets Chromium look for cameras.
+  expect(media.cameras).toBe(0);
 
   // 5. Navigation and window.open are blocked.
   const before = page.url();
@@ -281,6 +293,34 @@ test.describe('built app', () => {
     }
   });
 
+  test('an address typed wrong stays in the field with a sentence, and nothing is saved', async () => {
+    const userData = tempDir('howdunnit-e2e-address-');
+    const app = await launchApp(userData);
+    try {
+      const main = await mainPage(app);
+      await main.evaluate(() =>
+        window.howdunnit.settingsSet({ setupDone: true, llm: { provider: 'openai-compatible' } }),
+      );
+      await main.getByTestId('open-settings').click();
+      const address = main.getByRole('textbox', { name: 'Base URL' });
+      await address.fill('localhost:1234/v1');
+      await address.press('Enter');
+      await expect(main.getByRole('alert')).toContainText('http://');
+      await expect(address).toHaveValue('localhost:1234/v1');
+      await expect(address).toHaveAttribute('aria-invalid', 'true');
+      const stored = () => main.evaluate(async () => (await window.howdunnit.settingsGet()).llm.endpoints);
+      expect((await stored()).openaiCompatible.baseURL).toBe('');
+      // Corrected: the sentence goes and the address is saved.
+      await address.fill('http://localhost:1234/v1');
+      await address.press('Enter');
+      await expect(main.getByRole('alert')).toHaveCount(0);
+      await expect.poll(async () => (await stored()).openaiCompatible.baseURL).toBe('http://localhost:1234/v1');
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
   test('a key typed for one provider is not carried to another, and not back again', async () => {
     const userData = tempDir('howdunnit-e2e-keyswitch-');
     const app = await launchApp(userData);
@@ -302,6 +342,78 @@ test.describe('built app', () => {
       expect((await main.evaluate(() => window.howdunnit.secretsStatus())).anthropic).toBe(false);
     } finally {
       await app.close();
+      removeTempDir(userData);
+    }
+  });
+
+  test('a pasted key is saved with Enter, and testing before that says to save it first', async () => {
+    const userData = tempDir('howdunnit-e2e-pastedkey-');
+    const app = await launchApp(userData);
+    try {
+      const main = await mainPage(app);
+      await main.evaluate(() => window.howdunnit.settingsSet({ setupDone: true, llm: { provider: 'anthropic' } }));
+      test.skip(!(await storeDummyKey(main)), 'OS key storage unavailable');
+      // What the page hands over to be stored is kept here, to see it as main gets it.
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('secrets:set');
+        ipcMain.handle('secrets:set', (_e, _id, value: string) => {
+          (globalThis as { __stored?: string }).__stored = value;
+          return { anthropic: true };
+        });
+      });
+      await main.getByTestId('open-settings').click();
+      await main.getByTestId('settings-nav-answers').click();
+      // Spaces are not a key.
+      await main.getByTestId('key-input-anthropic').fill('   ');
+      await expect(main.getByTestId('key-save-anthropic')).toBeDisabled();
+      await main.getByTestId('key-input-anthropic').fill('  pasted-and-not-saved ');
+      await main.getByTestId('llm-test').click();
+      // The stored key is not what was pasted, so it is not tested in its place.
+      await expect(main.getByTestId('verify-result')).toContainText('save the key');
+      await main.getByTestId('key-input-anthropic').press('Enter');
+      await expect(main.getByTestId('key-saved')).toBeVisible();
+      await expect(main.getByTestId('key-input-anthropic')).toHaveValue('');
+      expect(await app.evaluate(() => (globalThis as { __stored?: string }).__stored)).toBe('pasted-and-not-saved');
+    } finally {
+      await app.close();
+      removeTempDir(userData);
+    }
+  });
+
+  test('a refused address is not tested in the name of the old one, and the first press on Test counts', async () => {
+    const userData = tempDir('howdunnit-e2e-oldaddress-');
+    // The stored address works: any test of it would say Connected.
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ object: 'list', data: [{ id: 'stand-in', object: 'model' }] }));
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    const app = await launchApp(userData);
+    try {
+      const main = await mainPage(app);
+      await main.evaluate(
+        (baseURL) =>
+          window.howdunnit.settingsSet({
+            llm: { provider: 'openai-compatible', model: 'stand-in', endpoints: { openaiCompatible: { baseURL } } },
+          }),
+        `http://127.0.0.1:${port}/v1`,
+      );
+      await main.reload();
+      await main.getByTestId('llm-test').click();
+      await expect(main.getByTestId('setup-next')).toBeEnabled();
+      // The cursor stays in the field, and Test is pressed once.
+      await main.getByLabel('Base URL').fill(`127.0.0.1:${port}/v1`);
+      await main.getByTestId('llm-test').click();
+      await expect(main.getByTestId('verify-result')).toContainText('Correct the address first');
+      await expect(main.getByTestId('setup-next')).toBeDisabled();
+      // Corrected, it is saved and tested by the same one press.
+      await main.getByLabel('Base URL').fill(`http://127.0.0.1:${port}/other/v1`);
+      await main.getByTestId('llm-test').click();
+      await expect(main.getByTestId('setup-next')).toBeEnabled();
+    } finally {
+      await app.close();
+      server.close();
       removeTempDir(userData);
     }
   });

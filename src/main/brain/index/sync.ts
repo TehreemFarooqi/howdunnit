@@ -1,19 +1,19 @@
 import { existsSync } from 'node:fs';
 import { open, readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { classifySession, previousLocationCandidates } from './classify';
 import { gitCommitFiles, gitCommits, gitWorktrees, runGit, type GitRunner } from './git';
 import { encodeProjectPath, isInside, pathKey } from './paths';
 import { resolveCalls } from './calls';
 import { rebuildGraph } from './graph';
-import { redactDocs, redactTexts } from './redact';
+import { isSettingsFile, redactDocs, redactTexts } from './redact';
 import { sharedNames } from './scope';
 import { chunkLines } from './chunks';
 import { langOf, roleOf } from './facts';
 import { indexRepoFile, pathTokens } from './repo-index';
 import { contentSkip, HEAD_BYTES, WHOLE_READ_MAX, WINDOW_READ_MAX, type PolicySkip } from './file-policy';
 import { pathVerdicts } from './path-policy';
-import { addSkipExample, isBinary, listRepoFiles, userExcluder, type RepoFile } from './repo';
+import { addSkipExample, CANNOT_OPEN, isBinary, listRepoFiles, userExcluder, type RepoFile } from './repo';
 import { readWindows, WindowStop } from './window-reader';
 import { ClaudeCodeSource } from './sources/claude-code';
 import { CursorSource } from './sources/cursor';
@@ -21,6 +21,8 @@ import { PARSER_VERSION } from './sources/constants';
 import { capExchange, type Exchange, type ExchangeDrops } from './sources/exchanges';
 import type { DiscoverResult, HistorySource, SessionFile } from './sources/types';
 import { CURSOR_NOTICE_KEY } from './coverage';
+import { MISSING_ON_DISK } from '../../../shared/skip-labels';
+import { errorCode } from '../model/errors';
 import { lineHasher, REPO_SCHEMA, Store } from './store';
 import { memoryNoteText } from './doc-text';
 import { chunkText } from './text';
@@ -47,6 +49,8 @@ export interface SyncOptions {
   progress?: (p: SyncProgress) => void;
   /** Runs after history and memory are read and before coverage is written. The index layer does not know what it does. */
   afterHistory?: (store: Store, o: { prune: boolean }) => Promise<void>;
+  /** Whether the code that was read gives nothing to work from. Asked of the index layer's caller, which knows what is made of it. */
+  holdsNothing?: (store: Store) => Promise<boolean>;
   /** How every git call of the sync is made; starts the real git when absent. A test that is not about git gives one that answers itself. */
   git?: GitRunner;
 }
@@ -145,8 +149,19 @@ export async function syncIndex(o: SyncOptions): Promise<Coverage> {
     const rebuild =
       store.meta.get('index-version') !== String(PARSER_VERSION) || !store.fileTable.hasCurrentFileIndex();
     // While a full re-read runs the file table is half old and half new: the marker comes off and goes back on after the pass.
-    if (rebuild && store.meta.get('repo-schema') !== undefined) store.meta.set('repo-schema', '0');
-    const repo = await syncRepo(store, projectDir, o.excludeGlobs ?? [], rebuild, git, o.progress);
+    const marker = store.meta.get('repo-schema');
+    if (rebuild && marker !== undefined) store.meta.set('repo-schema', '0');
+    let repo = await syncRepo(store, projectDir, o.excludeGlobs ?? [], rebuild, git, o.progress);
+    if (repo.problem) {
+      // Nothing was read: what an earlier read left stays as it was, and so do the numbers about it.
+      if (marker !== undefined) store.meta.set('repo-schema', marker);
+      const before = readJsonOr<Record<string, unknown> | null>(store.meta.get('coverage'), isRecord, null)?.repo as
+        Coverage['repo'] | undefined;
+      if (before) {
+        const { files, skipped, skippedExamples, tooLarge } = before;
+        repo = { ...repo, files, skipped, skippedExamples, tooLarge };
+      }
+    } else if (await o.holdsNothing?.(store)) repo.problemReason = 'nothing-read';
     o.progress?.({ phase: 'git' });
     // When git can't read the repo, what earlier runs indexed is kept rather than wiped.
     let commits = repo.problem ? undefined : await gitCommits(projectDir, undefined, git);
@@ -369,7 +384,9 @@ async function storeWindowed(
   let lines = 0;
   const hasher = lineHasher();
   try {
-    for await (const w of readWindows(f.abs, { redact: async (t) => (await redactTexts([t]))[0] })) {
+    for await (const w of readWindows(f.abs, {
+      redact: async (t) => (await redactTexts([t], isSettingsFile(f.rel)))[0],
+    })) {
       // The binary check saw only the first 64 KiB; a NUL further in means the file is not text.
       if (w.lines.some((l) => l.includes('\0'))) return skip('binary');
       chunks.push(...chunkLines(f.rel, w.lines, w.firstLine, f.abs, f.mtimeMs));
@@ -412,8 +429,11 @@ async function syncRepo(
   git: GitRunner,
   progress?: (p: SyncProgress) => void,
 ): Promise<Coverage['repo']> {
-  const { files, skipped, skippedExamples, tooLarge, policy, problem } = await listRepoFiles(root, excludeGlobs, git);
-  if (problem) return { files: 0, skipped, problem };
+  const listing = await listRepoFiles(root, excludeGlobs, git);
+  const { files, skipped, skippedExamples, tooLarge, policy, problem, problemReason } = listing;
+  if (problem) return { files: 0, skipped, problem, problemReason };
+  // A folder that went while it was listed would look like a project with every file deleted.
+  await stat(root);
   // A changed exclude list or .gitattributes can re-include a cached skip or drop a re-include: look at every file again
   // (history and notes are not touched).
   if (store.meta.get('policy') !== policy) rebuild = true;
@@ -425,6 +445,10 @@ async function syncRepo(
     addSkipExample(skippedExamples, why, rel);
   };
   const seen = new Set<string>();
+  // A full re-read that cannot open a file leaves its old reading in place. No size matches -1, so the next reading takes it.
+  const readAgainLater = (row: ReturnType<Store['files']['get']>): void => {
+    if (rebuild && row) store.files.putFile({ ...row, size: -1 });
+  };
   const total = files.length;
   let indexed = 0;
   let changed = false; // a file was read again or removed: the call edges are resolved again
@@ -441,7 +465,20 @@ async function syncRepo(
       } else indexed++;
       continue;
     }
-    const kind = await storeRepoFile(store, f);
+    let kind: Awaited<ReturnType<typeof storeRepoFile>>;
+    try {
+      kind = await storeRepoFile(store, f);
+    } catch (err) {
+      const code = errorCode(err) ?? '';
+      if (!CANNOT_OPEN.has(code)) throw err;
+      const gone = code === 'ENOENT';
+      if (gone) {
+        await stat(root);
+        seen.delete(f.abs);
+      } else readAgainLater(row);
+      count(gone && listing.fromGit ? MISSING_ON_DISK : 'unreadable', f.rel);
+      continue;
+    }
     changed = true;
     if (kind === 'text') indexed++;
     else {
@@ -450,8 +487,15 @@ async function syncRepo(
     }
   }
   progress?.({ phase: 'code', done: total, total });
+  // What is there and could not be opened keeps what was read of it.
+  const unread = listing.unread.map((rel) => join(root, rel));
+  const kept = (path: string): boolean => unread.some((u) => (u.endsWith(sep) ? path.startsWith(u) : path === u));
   for (const row of store.files.all('repo')) {
     if (seen.has(row.path)) continue;
+    if (kept(row.path)) {
+      readAgainLater(row);
+      continue;
+    }
     changed = true;
     store.docs.deleteSource(row.path);
     store.files.removeRepoFile(row.path);

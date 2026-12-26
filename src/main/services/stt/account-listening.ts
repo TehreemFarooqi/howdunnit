@@ -37,6 +37,7 @@ export function accountListening(
     name: inner.name,
     displayName: inner.displayName,
     needsApiKey: false,
+    usesPasses: true,
     verify: () => inner.verify(),
     async open(handlers: SttHandlers, stream: SourceName = 'pc'): Promise<SttSession> {
       if (!inner.openWithGrant) throw new Error('open-failed');

@@ -1,4 +1,5 @@
 import { errorTag } from '../../../brain/model/errors';
+import type { Usage } from '../../../../shared/types';
 import { extractModelFor } from '../../../../shared/models';
 import type { FIRST_PASS_KINDS } from '../../../brain/understand/episodes';
 import { attachDecisions } from '../../../brain/understand/map';
@@ -30,6 +31,13 @@ export async function readHistory(
   const spentBefore = bc.sunkUsd;
   const readBefore = reading.piecesRead;
   let passSpent = 0;
+  // A reply that runAgent throws away, as a declined one, was paid for: its step still says what it cost.
+  let thrownAway = 0;
+  const count = (u: Usage): void => {
+    stats.steps += 1;
+    stats.inputTokens += u.inputTokens;
+    stats.outputTokens += u.outputTokens;
+  };
   const t0 = Date.now();
   run.enter(name);
   const mined = await mineDecisions({
@@ -45,7 +53,9 @@ export async function readHistory(
     shouldStop: () => bc.checkStop() !== null,
     redact: deps.redact,
     call: async (instructions, message, callSignal) => {
+      let step: Usage | undefined;
       const r = await miningRun({
+        onStep: (s) => (step = s.usage),
         model: miningModel,
         provider: startLlm.provider,
         capabilities: getLlmProvider(startLlm.provider).capabilities,
@@ -59,16 +69,20 @@ export async function readHistory(
         maxOutputTokens: MINING_MAX_OUTPUT_TOKENS,
         signal: callSignal,
         cache: false, // every record differs, so a cache write would never be read
+      }).catch((err: unknown) => {
+        if (step) {
+          count(step);
+          thrownAway += step.estimatedCost ?? 0;
+        }
+        throw err;
       });
-      stats.steps += 1;
-      stats.inputTokens += r.usage.inputTokens;
-      stats.outputTokens += r.usage.outputTokens;
+      count(r.usage);
       return { text: r.text, costUsd: r.usage.estimatedCost };
     },
     onProgress: (p) => {
-      passSpent = p.spentUsd;
+      passSpent = p.spentUsd + thrownAway;
       reading.piecesRead = readBefore + p.done;
-      bc.sunkUsd = spentBefore + p.spentUsd;
+      bc.sunkUsd = spentBefore + passSpent;
       run.rows.count(name, p.done, p.total);
       run.readingProgress(name, p.done, p.total);
     },
@@ -80,9 +94,9 @@ export async function readHistory(
   // against it. A pass that read nothing because it was stopped or gave up has pieces left, and its row stays as it is.
   if (mined && mined.episodes === 0 && mined.remaining === 0) run.rows.skip(name);
   if (mined) {
-    passSpent = mined.spentUsd;
+    passSpent = mined.spentUsd + thrownAway;
     reading.piecesRead = readBefore + mined.episodes;
-    bc.sunkUsd = spentBefore + mined.spentUsd;
+    bc.sunkUsd = spentBefore + passSpent;
     reading.remaining += mined.remaining;
     reading.leftOut += mined.leftOut;
     if (mined.gaveUp) reading.busy = true;

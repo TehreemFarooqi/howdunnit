@@ -157,7 +157,7 @@ export function Setup({
   // Both screens keep the welcome page's layout, so the page does not change under the person between steps: the answers key's fields
   // where the account buttons would be, then the transcription.
   return (
-    <div className="home-empty" data-testid="setup">
+    <div className="home-empty home-empty--setup" data-testid="setup">
       <div className="home-empty__text">
         <h1 className="display-l" tabIndex={-1} data-view-heading>
           {WELCOME.heading}

@@ -4,8 +4,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import readline from 'node:readline';
 import { encodeProjectPath, isInside, pathKey } from '../paths';
-import { redactPatterns } from '../redact';
-import { isSecretFile } from '../path-policy';
+import { isSettingsFile, redactPatterns, redactShown } from '../redact';
+import { isSecretFile, namesSecretFile } from '../path-policy';
 import type { ScopeOptions } from '../scope';
 import { sessionTitleDoc } from '../doc-text';
 import { chunkText } from '../text';
@@ -181,9 +181,23 @@ const cutTail = (s: string, n: number): string => (s.length > n ? s.slice(-n).re
 const keptWindows = (s: string): string =>
   s.length > 4 * WINDOW ? `${cutHead(s, WINDOW)}\n…\n${cutTail(s, WINDOW)}` : s;
 
-function inputSummary(name: string, input: Record<string, unknown> = {}): string {
+/** True when the call names a file of settings, as a path or in its command; what is kept of it is then redacted as one. */
+function namesSettingsFile(input: Record<string, unknown>, roots: string[]): boolean {
+  const paths = ['file_path', 'path', 'notebook_path'].map((k) => input[k]);
+  const words = typeof input.command === 'string' ? commandWords(input.command) : [];
+  return [...paths, ...words].some((p) => {
+    if (typeof p !== 'string') return false;
+    // Judged from the project folder down, as an indexed file is: a folder above it says nothing about the file.
+    const slashed = p.replace(/\\/g, '/');
+    const root = roots.find((r) => isInside(p, r));
+    return isSettingsFile(root ? slashed.slice(root.replace(/[\\/]+$/, '').length + 1) : slashed);
+  });
+}
+
+function inputSummary(name: string, input: Record<string, unknown>, settings: boolean): string {
+  const redact = (s: string): string => (settings ? redactShown(s, true) : redactPatterns(s));
   const str = (k: string, keep = INPUT_CHARS): string =>
-    typeof input[k] === 'string' ? clip(redactPatterns(cutHead(input[k] as string, keep + WINDOW)), keep) : '';
+    typeof input[k] === 'string' ? clip(redact(cutHead(input[k] as string, keep + WINDOW)), keep) : '';
   const command = str('command');
   if (command) return `$ ${command}`;
   if (name === 'Edit' || name === 'MultiEdit') {
@@ -191,17 +205,25 @@ function inputSummary(name: string, input: Record<string, unknown> = {}): string
   }
   if (name === 'Write') return `file: ${str('file_path')}\n${str('content')}`;
   if (str('file_path')) return `file: ${str('file_path')}`;
-  return clip(redactPatterns(cutHead(JSON.stringify(input), INPUT_CHARS + WINDOW)), INPUT_CHARS);
+  return clip(redact(cutHead(JSON.stringify(input), INPUT_CHARS + WINDOW)), INPUT_CHARS);
+}
+
+/** The words of a shell command that can name a file. A name in quotes may hold blanks, which the split would take apart. */
+function commandWords(command: string): string[] {
+  const quoted = Array.from(command.matchAll(/"([^"\n]{1,260})"|'([^'\n]{1,260})'/g), (m) => m[1] ?? m[2]);
+  return [...quoted.filter((q) => q.includes(' ')), ...command.split(/[\s"'`<>|;&(),]+/)];
 }
 
 /** The secret file or folder a tool call touches, if any: a path argument, or a file named in a shell command. */
 function secretTarget(input: Record<string, unknown>): string | undefined {
   for (const k of ['file_path', 'path', 'notebook_path']) {
     const p = input[k];
-    if (typeof p === 'string' && (isSecretFile(p) || isSecretFile(`${p}/`))) return p;
+    // `path` may be a folder.
+    const secret = k === 'path' ? namesSecretFile : isSecretFile;
+    if (typeof p === 'string' && (secret(p) || namesSecretFile(`${p}/`))) return p;
   }
-  if (typeof input.command === 'string') return input.command.split(/[\s"'<>|;&()]+/).find((t) => t && isSecretFile(t));
-  return undefined;
+  if (typeof input.command !== 'string') return undefined;
+  return commandWords(input.command).find((t) => t && namesSecretFile(t));
 }
 
 /**
@@ -210,13 +232,13 @@ function secretTarget(input: Record<string, unknown>): string | undefined {
  */
 // Every never-indexed name contains one of these: lines without any skip the per-position path checks.
 const SECRET_HINT =
-  /\.env|\.pem|\.key|\.p12|\.pfx|keystore|\.jks|\.tf(?:vars|state)|settings\.json|id_(?:rsa|dsa|ecdsa|ed25519)|credentials|secrets\.|rc\b|pgpass|dockercfg|\.(?:ssh|aws|gnupg|kube|docker)/i;
+  /\.env|\.pem|\.key|\.p12|\.pfx|keystore|\.jks|\.tf(?:vars|state)|settings\.json|id_(?:rsa|dsa|ecdsa|ed25519)|credentials|secrets|passw|logins|api[-_]?keys|rc\b|pgpass|dockercfg|truststore|\.ppk|\.secret|\.token|auth\.json|\.(?:ssh|aws|gnupg|kube|docker|gcp|azure|gpg)/i;
 
 function quotesSecretFile(line: string): boolean {
   const head = line.slice(0, 300);
   if (!SECRET_HINT.test(head)) return false;
-  if (isSecretFile(head.trim())) return true;
-  for (const m of head.matchAll(/:|-(?=\d)/g)) if (m.index > 1 && isSecretFile(head.slice(0, m.index))) return true;
+  if (namesSecretFile(head.trim())) return true;
+  for (const m of head.matchAll(/:|-(?=\d)/g)) if (m.index > 1 && namesSecretFile(head.slice(0, m.index))) return true;
   return false;
 }
 
@@ -229,11 +251,17 @@ const dropSecretOutput = (s: string): string =>
  * another folder's content, and output derived from it, never enter this project's index. What a tool read from or
  * wrote to a never-indexed file (.env, keys…) is left out.
  */
-function actionText(name: string, input: Record<string, unknown>, result: string, outside: boolean): string {
+function actionText(
+  name: string,
+  input: Record<string, unknown>,
+  result: string,
+  outside: boolean,
+  settings: boolean,
+): string {
   const desc = typeof input.description === 'string' ? `: ${input.description}` : '';
   if (outside) return `${name}${desc}\n${OUTSIDE_MARK}`;
   const secret = secretTarget(input);
-  if (!secret) return `${name}${desc}\n${inputSummary(name, input)}\n→ ${result}`;
+  if (!secret) return `${name}${desc}\n${inputSummary(name, input, settings)}\n→ ${result}`;
   // A command can carry the file's content itself (echo ... > .env), so it is not shown either.
   const what = typeof input.command === 'string' ? `$ [command touching secret file ${secret}]` : `file: ${secret}`;
   return `${name}${desc}\n${what}\n${SECRET_MARK}`;
@@ -499,13 +527,15 @@ export class ClaudeCodeSource implements HistorySource {
               pending.delete(b.tool_use_id);
               const raw = resultText(b.content);
               builder?.toolResult(use?.name ?? 'Tool', use?.input ?? {}, raw, !!b.is_error, loc, ts);
-              const result = `${b.is_error ? '[error] ' : ''}${headTail(redactPatterns(keptWindows(dropSecretOutput(resultText(b.content)))))}`;
+              const settings = namesSettingsFile(use?.input ?? {}, roots);
+              const shown = redactShown(keptWindows(dropSecretOutput(resultText(b.content))), settings);
+              const result = `${b.is_error ? '[error] ' : ''}${headTail(shown)}`;
               docs.push({
                 kind: 'action',
                 source: file.path,
                 locator: use?.locator ?? loc,
                 ts: use?.ts ?? ts,
-                text: actionText(use?.name ?? 'Tool', use?.input ?? {}, result, use?.outside ?? false),
+                text: actionText(use?.name ?? 'Tool', use?.input ?? {}, result, use?.outside ?? false, settings),
               });
             }
           }
@@ -552,7 +582,7 @@ export class ClaudeCodeSource implements HistorySource {
         source: file.path,
         locator: use.locator,
         ts: use.ts,
-        text: actionText(use.name, use.input, '(no result recorded)', use.outside),
+        text: actionText(use.name, use.input, '(no result recorded)', use.outside, namesSettingsFile(use.input, roots)),
       });
     }
     const title = customTitle ?? aiTitle;

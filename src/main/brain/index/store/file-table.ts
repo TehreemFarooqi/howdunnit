@@ -4,7 +4,11 @@ import type { DocRepo } from './docs';
 import type { SymbolRepo } from './symbols';
 import type { ImportRepo } from './imports';
 import type { CallRepo } from './calls';
+import type { PieceRepo } from './pieces';
+import type { EntryRepo } from './entries';
+import type { LineCommitRepo } from './line-commits';
 import { REPO_SCHEMA } from './schema';
+import { touchLookup } from './stamp';
 import type { FileIndexInput, FileIndexRow } from './types';
 
 function toFileIndexRow(r: Record<string, unknown>): FileIndexRow {
@@ -31,7 +35,7 @@ function stemOf(rel: string): string {
 
 const FILE_COLS = 'id, path, rel, stem, lang, role, method, lines, summary, rank';
 
-/** The file table. It also decides the order in which a file's symbols, imports and call data are replaced or removed. */
+/** The file table. It also decides the order in which a file's symbols, imports, call data and pieces are replaced or removed. */
 export class FileTableRepo {
   constructor(
     private readonly core: StoreCore,
@@ -40,6 +44,9 @@ export class FileTableRepo {
     private readonly symbols: SymbolRepo,
     private readonly imports: ImportRepo,
     private readonly calls: CallRepo,
+    private readonly pieces: PieceRepo,
+    private readonly entries: EntryRepo,
+    private readonly lineCommits: LineCommitRepo,
   ) {}
 
   /** True when a project-relative path is in the file table (compared without regard to case). */
@@ -59,7 +66,13 @@ export class FileTableRepo {
     return r === undefined ? undefined : String(r.rel);
   }
 
-  /** Insert or update one file's row (id stays stable; summary and rank are kept) and replace its symbols and imports. */
+  /** Insert or update one file's row (id stays stable; summary and rank are kept) and replace its symbols, imports and pieces. */
+  /** The id of the file indexed under exactly this path. */
+  fileIndexId(rel: string): number | undefined {
+    const r = this.core.st('SELECT id FROM file_index WHERE rel = ?').get(rel) as { id: number } | undefined;
+    return r && Number(r.id);
+  }
+
   replaceFileIndex(f: FileIndexInput): number {
     let id = 0;
     this.core.tx(() => {
@@ -93,18 +106,20 @@ export class FileTableRepo {
       this.symbols.insertSymbols(id, f.symbols);
       this.imports.insertImports(id, f.imports);
       this.calls.insertCallData(id, f);
+      this.pieces.replaceOfFile(id, f.rel, f.pieces ?? []);
     });
     return id;
   }
 
-  /** Remove a file's row with its symbols, imports and every edge that touches it. */
+  /** Remove a file's row with its symbols, imports, pieces and every edge that touches it, and what was written about its lines. */
   deleteFileIndex(path: string): void {
     this.core.tx(() => this.removeFileIndexRows(path));
   }
 
   /** The deletes behind deleteFileIndex; the caller supplies the transaction. */
   removeFileIndexRows(path: string): void {
-    const r = this.core.st('SELECT id FROM file_index WHERE path = ?').get(path) as { id: number } | undefined;
+    const r = this.core.st('SELECT id, rel FROM file_index WHERE path = ?').get(path) as
+      { id: number; rel: string } | undefined;
     if (!r) return;
     const id = Number(r.id);
     this.imports.deleteEdgesOfFile(id);
@@ -112,13 +127,51 @@ export class FileTableRepo {
     this.symbols.deleteSymbolsOfFile(id);
     this.imports.deleteImportsOfFile(id);
     this.symbols.deleteCommentRangesOfFile(id);
+    this.pieces.deleteOfFile(id);
     this.core.st('DELETE FROM file_index WHERE id = ?').run(id);
+    // Also for a file with nothing to look up: a lookup in memory asks about removed files only when the stamp moved.
+    touchLookup(this.core);
+    // Sentences and line commits are filed under the project-relative path: they stay while another row still holds it
+    // (a project that moved is stored under the new full path before the old one is removed).
+    if (this.core.st('SELECT 1 AS x FROM file_index WHERE rel = ? LIMIT 1').get(r.rel) !== undefined) return;
+    this.entries.removeOfFile(r.rel);
+    this.lineCommits.removeOfFile(r.rel);
+  }
+
+  /** One indexed file, for what only needs to know where the project lies; undefined when none is indexed. */
+  anyFile(): { path: string; rel: string } | undefined {
+    return this.core.st('SELECT path, rel FROM file_index LIMIT 1').get() as { path: string; rel: string } | undefined;
   }
 
   fileIndexRows(): FileIndexRow[] {
     return (this.core.st(`SELECT ${FILE_COLS} FROM file_index ORDER BY rel`).all() as Record<string, unknown>[]).map(
       toFileIndexRow,
     );
+  }
+
+  /**
+   * `fileIndexRows` one at a time, read a page at a time: the whole table of a large project read in one go holds the main
+   * process.
+   */
+  *eachFileIndexRow(): Generator<FileIndexRow> {
+    const page = this.core.st(`SELECT ${FILE_COLS} FROM file_index WHERE rel > ? ORDER BY rel LIMIT 500`);
+    for (let after = ''; ;) {
+      const rows = (page.all(after) as Record<string, unknown>[]).map(toFileIndexRow);
+      if (rows.length === 0) return;
+      after = rows[rows.length - 1].rel;
+      yield* rows;
+    }
+  }
+
+  /** Every indexed file's path with the hash of its content ('' when it has none). */
+  contentHashes(): Array<{ rel: string; hash: string }> {
+    return (
+      this.core
+        .st(
+          'SELECT i.rel, f.content_hash AS hash FROM file_index i LEFT JOIN files f ON f.path = i.path ORDER BY i.rel',
+        )
+        .all() as Record<string, unknown>[]
+    ).map((r) => ({ rel: String(r.rel), hash: String(r.hash ?? '') }));
   }
 
   /**

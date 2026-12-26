@@ -48,15 +48,6 @@ export class ImportRepo {
     }>;
   }
 
-  /** The files a file imports, by id. */
-  importTargets(fileId: number): number[] {
-    return (
-      this.core.st("SELECT dst FROM edges WHERE src = ? AND kind = 'import' ORDER BY dst").all(fileId) as Array<{
-        dst: number;
-      }>
-    ).map((e) => Number(e.dst));
-  }
-
   /** The next three are parts of replacing or deleting a file: the caller supplies the transaction and the order. */
   deleteEdgesOfFile(fileId: number): void {
     this.core.st('DELETE FROM edges WHERE src = ? OR dst = ?').run(fileId, fileId);

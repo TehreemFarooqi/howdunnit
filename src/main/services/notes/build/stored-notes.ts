@@ -1,6 +1,5 @@
 import type { Store } from '../../../brain/index/store';
 import type { Topic, TopicEdge, TopicFile } from '../../../brain/model/topic';
-import type { RefIndex } from '../../../brain/understand/page-text';
 import { SYSTEM_FINAL_KEY } from './context';
 
 // What the stages read back from the stored notes. One place, so a stage and the run that reports on it agree on what a topic with a page is.
@@ -8,20 +7,16 @@ import { SYSTEM_FINAL_KEY } from './context';
 /** The topics of the map that are not dropped. */
 export const live = (store: Store): Topic[] => store.topics.all().filter((t) => t.status !== 'dropped');
 
-/** The live topics as the map a writer is shown: id, title and summary. */
-export const liveMap = (store: Store): Array<{ id: string; title: string; summary: string }> =>
-  live(store).map((t) => ({ id: t.id, title: t.title, summary: t.summary }));
-
 /** A topic whose page is stored, current or not. */
 export const hasPage = (t: Topic): boolean => t.status === 'written' || t.status === 'stale';
 
 /**
- * True when the system page still has to be written: some topic has a page and the system page is not final (never written, written
- * before a page changed, or tried and not handed in). The one rule the system stage writes by and the project's status reports by, so a
- * card cannot read Ready while the stage would still write.
+ * True while a preparation has something left to do that no page shows: a part of the guide or a chapter that never came, or
+ * files that have no sentences or vectors for their present content. The preparation records it and the project's status
+ * reports by it, so a card cannot read Ready while a continued preparation would still ask for something.
  */
 export const systemPagePending = (store: Store): boolean =>
-  live(store).some(hasPage) && store.meta.get(SYSTEM_FINAL_KEY) !== '1';
+  live(store).some(hasPage) && (store.meta.get(SYSTEM_FINAL_KEY) !== '1' || store.entries.someUnread());
 
 export function coverageOf(store: Store): { claimed: number; total: number } | null {
   try {
@@ -49,10 +44,4 @@ export function readMap(store: Store): { topics: Topic[]; files: TopicFile[]; ed
     }
   }
   return { topics, files, edges };
-}
-
-/** The indexed files and their line counts, and the lookup a page's sources are checked against. */
-export function fileIndexOf(store: Store): { fileLines: Map<string, number>; index: RefIndex } {
-  const fileLines = new Map(store.fileTable.fileIndexRows().map((r) => [r.rel, r.lines]));
-  return { fileLines, index: { lines: (rel) => fileLines.get(rel), rels: () => fileLines.keys() } };
 }

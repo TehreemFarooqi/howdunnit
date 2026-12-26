@@ -5,7 +5,7 @@ import type { Settings } from '../../shared/types';
 import { MEETING_RUNNING } from '../services/project/consent-text';
 import { applySettingsPatch } from '../services/config/settings-patch';
 import { settings } from '../services/config/settings';
-import { handle, NOT_FROM_THIS_WINDOW, senderWindow } from './handle';
+import { handle, NOT_FROM_THIS_WINDOW, senderWindow, VALUE_REFUSED } from './handle';
 import { UserFacingError } from './user-facing-error';
 
 /**
@@ -38,7 +38,10 @@ export function registerSettingsIpc(meetingActive: () => boolean): void {
   handle(IPC.settingsGet, INVOKE_ARGS[IPC.settingsGet], (event) =>
     senderWindow(event) === 'main' ? settings().get() : barSettingsView(settings().get()),
   );
-  handle(IPC.settingsSet, INVOKE_ARGS[IPC.settingsSet], (event, patch) =>
-    applySettingsFrom(senderWindow(event), patch, meetingActive()),
+  handle(
+    IPC.settingsSet,
+    INVOKE_ARGS[IPC.settingsSet],
+    (event, patch) => applySettingsFrom(senderWindow(event), patch, meetingActive()),
+    VALUE_REFUSED,
   );
 }

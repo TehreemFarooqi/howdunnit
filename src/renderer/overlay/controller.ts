@@ -204,6 +204,14 @@ async function switchOn(name: SourceName, deviceId?: string): Promise<void> {
               void window.howdunnit.meetingCaptureFailed().catch(ignore);
             }
           : undefined,
+      onMicFailed:
+        name === 'mic'
+          ? () => {
+              if (!stillListening(meetingId) || pressedOff.mic) return;
+              useOverlayStore.getState().setFailed('mic', true);
+              void window.howdunnit.meetingSetSource('mic', false).catch(ignore);
+            }
+          : undefined,
     });
   } catch {
     // The chosen device could not be opened (unplugged, say): the choice is forgotten, so the next try is the saved or default microphone.
