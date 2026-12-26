@@ -52,8 +52,10 @@ function canLink(): boolean {
 const AWAY = '//localhost/none-share';
 const BACK = '\\\\localhost\\none-share';
 
+// After a commit git tidies up in the background and holds a lock file in .git meanwhile, which breaks a copy of .git.
+const OURS = ['-c', 'user.name=A', '-c', 'user.email=a@example.test', '-c', 'maintenance.auto=false'];
 const git = (cwd: string, ...args: string[]): string =>
-  execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.test', ...args], {
+  execFileSync('git', [...OURS, ...args], {
     cwd,
     encoding: 'utf8',
     stdio: 'pipe',
