@@ -21,6 +21,7 @@ Howdunnit now reads exact facts out of your code before any question is asked, a
 
 ### Fixed
 
+- **Mac audio no longer needs Screen Recording.** Howdunnit asked macOS for the screen to get at the sound, so on a Mac without that permission a meeting could not hear the others. It now needs only the permission to record system audio. If you allowed Screen Recording for howdunnit, you can switch it off.
 - **A locked settings file no longer costs the project list.** When another program held `settings.json` as the app started, the next save wrote over it with defaults. Nothing is saved until the file can be read.
 - **A question at the end of a long turn is heard.** When someone talked for a while and asked at the end, the step that writes the question out in full got only the first 400 characters of what they said, so the question could be missing. It now gets the end of the turn, the same part the check for a question reads.
 - **A clear question is not skipped as easily.** When the check had already found that a turn asks something, the same step was still told that it could reply that nothing was asked, and then no automatic answer came. It may now do that only for social talk.

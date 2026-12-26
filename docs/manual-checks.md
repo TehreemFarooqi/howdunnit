@@ -32,7 +32,7 @@ Use a desktop session, on Debian or Ubuntu for the deb and on another distributi
 Use an Apple Silicon Mac on macOS 14.2 or later. Do the Windows list with these changes.
 
 - **Install.** Follow the [README](../README.md#macos). Check that `howdunnit.app` is in `~/Applications`. The first open may be refused: check that Control-click, **Open** works, as [the README](../README.md#open-an-unsigned-mac-build) says.
-- **Audio check.** Select **Test audio** the first time and check that macOS asks whether howdunnit may record system audio. Allow it and check that Mac audio is heard. On a second macOS account, refuse it, then start a meeting and check that it runs without Mac audio and that typed questions still work.
+- **Audio check.** Select **Test audio** the first time and check that macOS asks whether howdunnit may record system audio, and that it does not ask for Screen Recording. Allow it and check that Mac audio is heard. On a second macOS account, refuse it, then start a meeting and check that it runs without Mac audio and that typed questions still work.
 - **Microphone.** Switch the microphone on and check that macOS asks for microphone access the first time.
 - **Meeting.** Start a meeting with the bar over a full-screen app and check that it stays on top. Press the Answer shortcut (`Cmd+Shift+Space`) and check that it forms a question.
 - **Screen sharing.** Repeat the [screen sharing](#screen-sharing) check on a Mac. The promise there is partial: a capture that uses ScreenCaptureKit can still include the bar, so record which share modes hide it.

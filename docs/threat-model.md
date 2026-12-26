@@ -164,9 +164,9 @@ Enforced in `scripts/setup.mjs` and `.github/workflows/release.yml`.
 
 ### T18. Screen video is captured alongside loopback audio
 
-Electron's display-media request needs a video source, so the bar's page stops and removes every video track on arrival. The audio channel accepts only bounded PCM frames.
+Electron's display-media request needs a video source, so the bar's page stops and removes every video track on arrival. On macOS and Linux that source is the asking page itself, never the screen, so the app needs no Screen Recording permission on a Mac. The audio channel accepts only bounded PCM frames.
 
-Enforced in `src/renderer/common/audio-capture.ts` and the audio schema in `src/shared/ipc-contract.ts`.
+Enforced in `src/main/windows/display-media.ts`, `src/renderer/common/audio-capture.ts` and the audio schema in `src/shared/ipc-contract.ts`.
 
 ### T19. A crafted file attacks the parser or gets code run
 

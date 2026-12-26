@@ -123,9 +123,9 @@ describe('display media audio mode', () => {
   });
 
   it.each([
-    ['darwin', 'arm64', '14.2.0', 'loopback', 'screen'],
-    ['darwin', 'arm64', '14.1.9', 'unavailable', 'screen'],
-    ['darwin', 'x64', '15.1.1', 'unavailable', 'screen'],
+    ['darwin', 'arm64', '14.2.0', 'loopback', 'frame'],
+    ['darwin', 'arm64', '14.1.9', 'unavailable', 'frame'],
+    ['darwin', 'x64', '15.1.1', 'unavailable', 'frame'],
     ['win32', 'x64', '10.0.22631', 'loopback', 'screen'],
     ['win32', 'arm64', '', 'loopback', 'screen'],
     ['linux', 'x64', '', 'loopback', 'frame'],
