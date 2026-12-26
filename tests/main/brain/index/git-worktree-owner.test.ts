@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { gitWorktrees } from '../../../../src/main/brain/index/git';
@@ -25,8 +25,11 @@ function repository(dir: string, ...init: string[]): string {
   return dir;
 }
 
+/** A temp folder under the name git lists it by: the system's own may be a link (macOS) or an 8.3 short name (Windows). */
+const realTemp = (): string => realpathSync.native(tempDir('wt-owner-'));
+
 function withWorktree(): { base: string; main: string; other: string } {
-  const base = tempDir('wt-owner-');
+  const base = realTemp();
   const main = repository(join(base, 'app'));
   const other = join(base, 'app-feature');
   git(main, 'worktree', 'add', '-q', other);
@@ -62,7 +65,7 @@ describe('the worktrees of a repository', { timeout: REAL_GIT_LIMIT }, () => {
   });
 
   it('include the git folder git lists for a main one that has none inside it, or is bare', async () => {
-    const base = tempDir('wt-owner-');
+    const base = realTemp();
     const main = repository(join(base, 'app'), '--separate-git-dir', join(base, 'app.git'));
     const other = join(base, 'app-feature');
     git(main, 'worktree', 'add', '-q', other);

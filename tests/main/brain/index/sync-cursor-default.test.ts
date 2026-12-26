@@ -762,8 +762,8 @@ describe('Cursor history on by default', () => {
   });
 
   it('keeps a Cursor chat from a retired worktree and does not read its new text', async () => {
-    const h = home();
-    const wt = tempDir('cursor-wt-');
+    const h = realHome();
+    const wt = realpathSync(tempDir('cursor-wt-'));
     const nl = '\n';
     let listed = `worktree ${h.project}${nl}${nl}worktree ${wt}${nl}`;
     const git = fakeGit({ files: () => ['src.ts'], worktrees: () => listed });
@@ -771,7 +771,7 @@ describe('Cursor history on by default', () => {
       headers: [{ composerId: 'chat-wt', workspaceId: 'w', lastUpdatedAt: 10 }],
       data: [composer('chat-wt', [{ bubbleId: 'u1', type: 1 }])],
       extraKv: [bubble('chat-wt', 'u1', 'old worktree text', T1)],
-      workspaces: [{ id: 'w', json: { folder: folderUri(wt) } }],
+      workspaces: [{ id: 'w', json: { folder: hostFolderUri(wt) } }],
     });
     await syncProject({
       git,

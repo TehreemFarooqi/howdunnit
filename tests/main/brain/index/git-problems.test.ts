@@ -110,6 +110,8 @@ describe('a folder another user owns', { timeout: REAL_GIT_LIMIT }, () => {
     const config = join(tempDir('git-owner-config-'), 'config');
     writeFileSync(config, '');
     vi.stubEnv('GIT_CONFIG_GLOBAL', config);
+    // The settings of the whole computer may trust every folder, as those of GitHub's runners do.
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
     execFileSync('git', ['-C', top, 'init', '-q']);
     vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1');
     const dbPath = join(tempDir('git-owner-db-'), 'index.db');
