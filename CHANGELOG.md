@@ -4,7 +4,7 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-25 · Answers from the code
+## [0.5.0] - 2026-12-26 · Answers from the code
 
 Howdunnit now reads exact facts out of your code before any question is asked, and an answer rests on the lines of code that fit the question as well as on the project notes.
 
