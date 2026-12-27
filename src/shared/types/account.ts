@@ -45,15 +45,24 @@ export interface AccountSummary {
   billing?: AccountBilling | null;
 }
 
+/**
+ * Nobody is signed in. `signInFailed` says why the last sign-in that the browser handed back came to nothing, until a new one starts:
+ * the app takes the hand-back by itself, so no request of the page is there to carry the answer.
+ */
+export interface AccountSignedOut {
+  signedIn: false;
+  signInFailed?: 'code-refused' | 'server' | 'meeting-running';
+}
+
 /** What the account service returns. */
 export type ServerAccountStatus =
-  | { signedIn: false }
+  | AccountSignedOut
   | { signedIn: true; unavailable: AccountUnavailable }
   | ({ signedIn: true; unavailable?: undefined } & AccountSummary);
 
 /** What the pages receive: a readable status also says how many projects are connected to the account. */
 export type AccountStatus =
-  | { signedIn: false }
+  | AccountSignedOut
   | { signedIn: true; unavailable: AccountUnavailable }
   | ({ signedIn: true; unavailable?: undefined; projectsConnected: number } & AccountSummary);
 

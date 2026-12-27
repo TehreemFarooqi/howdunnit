@@ -398,6 +398,10 @@ export function AccountPanel({
       const read = await window.howdunnit.accountStatus();
       // The hand-back can arrive before the sign-in call has returned: a read that shows signed in ends the waiting.
       step(read.signedIn ? 'read-signed-in' : 'read-signed-out');
+      if (!read.signedIn && read.signInFailed) {
+        setCodeError(codeErrorSentence(read.signInFailed, label));
+        step('code-spent'); // the browser handed the sign-in back and it failed: only a new sign-in can work
+      }
       setStatus(read);
       setStatusError(null);
     } catch (err) {
@@ -405,7 +409,7 @@ export function AccountPanel({
     } finally {
       setSettled((n) => n + 1);
     }
-  }, []);
+  }, [label]);
 
   useEffect(() => {
     onStatus?.(status);
@@ -498,6 +502,7 @@ export function AccountPanel({
         throw err;
       }
       step('started');
+      await refresh(); // the hand-back can fail before this call has returned, as it can succeed: ask how it stands now
     });
 
   // Setup asks for a sign-in on arrival: once per mount, after the first read shows nobody is signed in.

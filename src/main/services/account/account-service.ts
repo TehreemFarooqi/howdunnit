@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { newSignIn, type PendingSignIn } from './pkce';
 import { accountReasonOfResponse } from '../../../shared/account-reasons';
-import type { AccountResult, ServerAccountStatus } from '../../../shared/types';
+import type { AccountResult, AccountSignedOut, ServerAccountStatus } from '../../../shared/types';
 import { normalisePastedCode, parseHandBack } from './hand-back';
 import type { WebPage } from '../../../shared/web-pages';
 
@@ -58,11 +58,9 @@ const tokenBody = z.object({ token: z.string().min(1).max(TOKEN_MAX) });
 
 export type { AccountResult, ServerAccountStatus };
 
-type Refused = Extract<AccountResult, { ok: false }>['reason'];
-
 /** A redemption that must not take effect: its token is revoked and nothing is stored. */
 class Discarded extends Error {
-  constructor(readonly reason: Refused) {
+  constructor(readonly reason: 'code-refused' | 'meeting-running' | 'superseded') {
     super(reason);
   }
 }
@@ -80,6 +78,8 @@ export class AccountService {
   private pending: PendingSignIn | null = null;
   /** Bumped by every sign-in start and every sign-out: a redemption from an older generation never stores its token. */
   private generation = 0;
+  /** Why the last sign-in the browser handed back came to nothing; a new sign-in or a sign-out forgets it. */
+  private handBackFailed: AccountSignedOut['signInFailed'];
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: AccountDeps) {}
@@ -93,6 +93,7 @@ export class AccountService {
   async startSignIn(intent?: 'sign-up' | 'sign-in'): Promise<{ expiresInMs: number }> {
     const p = await this.serial(async () => {
       this.generation += 1;
+      this.handBackFailed = undefined;
       this.pending = newSignIn(this.deps.now());
       return this.pending;
     });
@@ -104,13 +105,24 @@ export class AccountService {
     return { expiresInMs: Math.max(0, p.startedAt + SIGN_IN_WINDOW_MS - this.deps.now()) };
   }
 
-  /** A `howdunnit://` link from the operating system. Never throws and never explains: a bad link is dropped. */
+  /**
+   * A `howdunnit://` link from the operating system. Never throws. A link that does not belong to the sign-in under way is dropped without
+   * a word, since any page or program can open one. Once it does belong, a failure ends that sign-in, so the pages are told.
+   */
   async acceptLink(link: string): Promise<void> {
     if (this.deps.meetingActive()) return; // the pending sign-in stays; the code can be pasted after the meeting
     const parsed = parseHandBack(link);
     const p = this.livePending();
     if (!parsed || !p || parsed.state !== p.state) return;
-    await this.redeem(parsed.code, p).catch(() => undefined);
+    try {
+      await this.redeem(parsed.code, p);
+    } catch (e) {
+      const reason = e instanceof Discarded ? e.reason : 'server';
+      // A newer sign-in or a sign-out came first: this one is no longer what the person waits for.
+      if (reason === 'superseded' || this.pending !== p) return;
+      this.handBackFailed = reason;
+      this.deps.onChange();
+    }
   }
 
   async acceptPastedCode(text: string): Promise<AccountResult> {
@@ -141,6 +153,7 @@ export class AccountService {
       await this.serial(async () => {
         this.generation += 1;
         this.pending = null;
+        this.handBackFailed = undefined;
         held.token = this.deps.readToken();
         try {
           await this.deps.clearToken();
@@ -157,10 +170,11 @@ export class AccountService {
    * Signed out on no token or a 401. A stored session whose state cannot be read is still a session: the answer says why (`unavailable`),
    * with the server's code when it refused the read (a pause answers 403 hosted_paused) and `unreadable` for anything else, so the
    * caller can keep Sign out in reach. A reply for a token that is no longer the stored one (sign-out or a new sign-in landed meanwhile)
-   * is not reported: the current state is asked for once more.
+   * is not reported: the current state is asked for once more. Signed out also says why a sign-in the browser handed back failed.
    */
   async status(): Promise<ServerAccountStatus> {
-    return this.statusFor(true);
+    const s = await this.statusFor(true);
+    return !s.signedIn && this.handBackFailed ? { signedIn: false, signInFailed: this.handBackFailed } : s;
   }
 
   private rechecking: Promise<void> | null = null;
@@ -260,20 +274,22 @@ export class AccountService {
     if (!parsed.success) throw new Error('token reply was not understood');
     const { token } = parsed.data;
     // Checked inside the lock, after the await: sign-out, a newer sign-in or a meeting may have happened while the server answered.
-    const outcome = await this.serial(async (): Promise<{ late: Refused | null; replaced: string | null }> => {
-      const why: Refused | null =
-        generation !== this.generation || this.pending !== p
-          ? 'superseded'
-          : this.deps.meetingActive()
-            ? 'meeting-running'
-            : null;
-      if (why) return { late: why, replaced: null };
-      const replaced = this.deps.readToken();
-      await this.deps.writeToken(token);
-      this.pending = null; // a finished sign-in leaves nothing to redeem
-      this.deps.onChange();
-      return { late: null, replaced };
-    });
+    const outcome = await this.serial(
+      async (): Promise<{ late: Discarded['reason'] | null; replaced: string | null }> => {
+        const why: Discarded['reason'] | null =
+          generation !== this.generation || this.pending !== p
+            ? 'superseded'
+            : this.deps.meetingActive()
+              ? 'meeting-running'
+              : null;
+        if (why) return { late: why, replaced: null };
+        const replaced = this.deps.readToken();
+        await this.deps.writeToken(token);
+        this.pending = null; // a finished sign-in leaves nothing to redeem
+        this.deps.onChange();
+        return { late: null, replaced };
+      },
+    );
     if (outcome.late) {
       await this.revoke(token);
       throw new Discarded(outcome.late);
