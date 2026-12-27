@@ -577,6 +577,58 @@ test.describe('Howdunnit account', () => {
     }
   });
 
+  test('Store flavour: a sign-in the browser hands back that fails says why, and a new one works', async () => {
+    test.setTimeout(180_000);
+    const server: FakeAccountServer = await startFakeAccountServer();
+    const base = tempDir('howdunnit-account-link-');
+    let app: ElectronApplication | undefined;
+    try {
+      const userData = join(base, 'userData');
+      mkdirSync(userData, { recursive: true });
+      app = await launchApp(
+        userData,
+        { HOWDUNNIT_E2E: '1', HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture', HOWDUNNIT_SERVER_URL: server.url },
+        storeMain,
+      );
+      const running: ElectronApplication = app;
+      const main = await mainPage(running);
+      /** The hand-back as the system delivers it to a running app: a second launch with the link in its arguments. */
+      const handBack = async (code: string, state: string): Promise<void> => {
+        const link = `howdunnit://signed-in?code=${code}&state=${state}`;
+        await running.evaluate(({ app }, l) => void app.emit('second-instance', {}, ['howdunnit', l]), link);
+      };
+      const waiting = main.getByText('Finish signing in in your browser.');
+      await main.getByTestId('welcome-create').click();
+      const [first] = await openedPages(running, 1);
+      await expect(waiting).toBeVisible();
+
+      await test.step('a link of no sign-in of ours changes nothing', async () => {
+        await handBack('0123456789abcdef0123456789abcdef', 'z'.repeat(22));
+        await expect(waiting).toBeVisible();
+        expect(server.to('/app/token')).toHaveLength(0);
+      });
+
+      await test.step('our link with a code the server refuses ends the wait and says so', async () => {
+        await handBack('0123456789abcdef0123456789abcdef', first!.searchParams.get('state')!);
+        await expect(main.getByRole('alert')).toContainText('Create account again', { timeout: 10_000 });
+        await expect(waiting).toHaveCount(0);
+        await expect(main.getByRole('button', { name: 'Create account' })).toBeFocused();
+      });
+
+      await test.step('a new sign-in waits without the old failure, and its link signs in', async () => {
+        await main.getByRole('button', { name: 'Create account' }).click();
+        const second = (await openedPages(running, 2))[1]!;
+        await expect(waiting).toBeVisible();
+        await expect(main.getByRole('alert')).toHaveCount(0);
+        await handBack(server.mintCode(second.searchParams.get('challenge')!), second.searchParams.get('state')!);
+        await expect(main.getByTestId('home-empty')).toBeVisible({ timeout: 30_000 });
+      });
+    } finally {
+      await Promise.allSettled([server.close(), app?.close()]);
+      removeTempDir(base);
+    }
+  });
+
   test('Store flavour: first run with a stopped account offers Sign out only; a paused service lands home', async () => {
     test.setTimeout(180_000);
     const stoppedServer: FakeAccountServer = await startFakeAccountServer('person@example.test', 'stopped');

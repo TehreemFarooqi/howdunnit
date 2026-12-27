@@ -593,6 +593,72 @@ describe('status: a 401 clears only the token that was sent', () => {
   });
 });
 
+describe('a sign-in the browser hands back that fails', () => {
+  const linkFor = (t: ReturnType<typeof setup>): string => `howdunnit://signed-in?code=${CODE}&state=${t.stateOf()}`;
+  const answering = (reply: () => Promise<Response>) => reply as unknown as typeof fetch;
+  const offline = answering(async () => {
+    throw new TypeError('offline SECRET');
+  });
+
+  it.each([
+    ['the server cannot be reached', offline, 'server'],
+    ['the server fails', answering(async () => new Response('SECRET', { status: 503 })), 'server'],
+    ['the server refuses the code', answering(async () => new Response('SECRET', { status: 400 })), 'code-refused'],
+  ])('when %s, tells the pages, and the state says why until a new sign-in starts', async (_what, fetch, reason) => {
+    const t = setup({ fetch });
+    await t.svc.startSignIn();
+    await t.svc.acceptLink(linkFor(t));
+    expect(t.deps.onChange).toHaveBeenCalledTimes(1);
+    expect(await t.svc.status()).toEqual({ signedIn: false, signInFailed: reason });
+    await t.svc.startSignIn();
+    expect(await t.svc.status()).toEqual({ signedIn: false });
+  });
+
+  it('says nothing of a link that does not belong to the sign-in: a page or program could have made it', async () => {
+    const t = setup({ fetch: offline });
+    await t.svc.startSignIn();
+    await t.svc.acceptLink(`howdunnit://signed-in?code=${CODE}&state=${'z'.repeat(22)}`);
+    await t.svc.acceptLink('howdunnit://signed-in?code=nope');
+    expect(t.deps.onChange).not.toHaveBeenCalled();
+    expect(await t.svc.status()).toEqual({ signedIn: false });
+  });
+
+  it('says nothing once a newer sign-in has started, or after a sign-out', async () => {
+    for (const next of ['startSignIn', 'signOut'] as const) {
+      const slow = slowToken();
+      const t = setup({ fetch: slow.fetch });
+      await t.svc.startSignIn();
+      const done = t.svc.acceptLink(linkFor(t));
+      await t.svc[next]();
+      slow.release();
+      await done;
+      expect(await t.svc.status()).toEqual({ signedIn: false });
+    }
+  });
+
+  it('says a meeting runs when one started while the server answered', async () => {
+    const slow = slowToken();
+    let meeting = false;
+    const t = setup({ fetch: slow.fetch, meetingActive: () => meeting });
+    await t.svc.startSignIn();
+    const done = t.svc.acceptLink(linkFor(t));
+    meeting = true;
+    slow.release();
+    await done;
+    expect(await t.svc.status()).toEqual({ signedIn: false, signInFailed: 'meeting-running' });
+  });
+
+  it('is forgotten by a sign-out, and never hides a session that is stored', async () => {
+    const t = setup({ fetch: offline });
+    await t.svc.startSignIn();
+    await t.svc.acceptLink(linkFor(t));
+    await t.deps.writeToken('old-tok');
+    expect(await t.svc.status()).toEqual({ signedIn: true, unavailable: 'unreadable' });
+    await t.svc.signOut();
+    expect(await t.svc.status()).toEqual({ signedIn: false });
+  });
+});
+
 describe('a code the server never finishes redeeming', () => {
   const open: Array<() => Promise<void>> = [];
   afterEach(async () => {
