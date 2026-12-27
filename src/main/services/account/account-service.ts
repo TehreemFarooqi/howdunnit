@@ -10,6 +10,11 @@ export const SIGN_IN_WINDOW_MS = 5 * 60_000;
 export const REVOKE_TIMEOUT_MS = 5_000;
 /** How long a read of the account state waits for the server. A server that does not answer is "unreadable", which a retry can clear; the token is never cleared by it. */
 export const STATUS_TIMEOUT_MS = 8_000;
+/**
+ * How long redeeming a sign-in code waits for the whole answer. Longer than a read of the state: a code works once, so giving up costs the
+ * person the sign-in, where a read is simply asked again.
+ */
+export const REDEEM_TIMEOUT_MS = 15_000;
 /** The longest session token the server takes in `x-api-key` (the server's `session.ts`); a longer one would be refused on every request. */
 export const TOKEN_MAX = 256;
 
@@ -25,6 +30,8 @@ export interface AccountDeps {
   onChange(): void;
   /** How long a read of the account state waits; defaults to STATUS_TIMEOUT_MS. */
   statusTimeoutMs?: number;
+  /** How long redeeming a sign-in code waits; defaults to REDEEM_TIMEOUT_MS. */
+  redeemTimeoutMs?: number;
 }
 
 const count = z.number().int().nonnegative();
@@ -243,6 +250,7 @@ export class AccountService {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ code, verifier: p.verifier }),
       redirect: 'error',
+      signal: AbortSignal.timeout(this.deps.redeemTimeoutMs ?? REDEEM_TIMEOUT_MS),
     });
     // The server refuses a code it cannot redeem (unknown, used, expired, wrong verifier) with a 400: that is the code's fault, where a
     // network failure or a 5xx is the server's. The sign-in was spent either way.

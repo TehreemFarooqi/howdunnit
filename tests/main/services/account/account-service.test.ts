@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { createServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AccountService,
+  REDEEM_TIMEOUT_MS,
   REVOKE_TIMEOUT_MS,
   SIGN_IN_WINDOW_MS,
 } from '../../../../src/main/services/account/account-service';
@@ -587,5 +590,74 @@ describe('status: a 401 clears only the token that was sent', () => {
     expect(await t.svc.status()).toEqual({ signedIn: false });
     expect(t.deps.clearToken).not.toHaveBeenCalled();
     expect(stored).toBe('new-tok');
+  });
+});
+
+describe('a code the server never finishes redeeming', () => {
+  const open: Array<() => Promise<void>> = [];
+  afterEach(async () => {
+    for (const close of open.splice(0)) await close();
+  });
+
+  /** A real server on 127.0.0.1, asked with the real fetch: each /app/token request is answered by the next of `replies`. */
+  async function serverThat(...replies: Array<(res: ServerResponse) => void>): Promise<string> {
+    const server = createServer((req, res) => {
+      req.resume();
+      if (req.url === '/app/token') replies.shift()?.(res);
+      else res.writeHead(204).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    open.push(
+      () =>
+        new Promise<void>((resolve) => {
+          server.close(() => resolve());
+          server.closeAllConnections();
+        }),
+    );
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  }
+  const silent = (): void => undefined;
+  const halfAnswer = (res: ServerResponse): void => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.write('{"token":"half-');
+  };
+  const answer = (res: ServerResponse): void => {
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ token: 'session-tok' }));
+  };
+
+  it.each([
+    ['sends nothing', silent],
+    ['stops in the middle of its answer', halfAnswer],
+  ])('ends as a server failure when the server %s, stores nothing, and a new sign-in works', async (_what, reply) => {
+    const origin = await serverThat(reply, answer);
+    const t = setup({ host: () => origin, fetch, redeemTimeoutMs: 200 });
+    await t.svc.startSignIn();
+    expect(await t.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'server' });
+    expect(t.token()).toBeNull();
+    expect(t.deps.onChange).not.toHaveBeenCalled();
+    await t.svc.startSignIn();
+    expect(await t.svc.acceptPastedCode(CODE)).toEqual({ ok: true });
+    expect(t.token()).toBe('session-tok');
+  });
+
+  it('ends for a link from the browser too', async () => {
+    const origin = await serverThat(silent);
+    const t = setup({ host: () => origin, fetch, redeemTimeoutMs: 200 });
+    await t.svc.startSignIn();
+    await t.svc.acceptLink(`howdunnit://signed-in?code=${CODE}&state=${t.stateOf()}`);
+    expect(t.token()).toBeNull();
+  });
+
+  it('gives up by itself, with no time named by the caller', async () => {
+    const limit = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => AbortSignal.abort());
+    try {
+      const origin = await serverThat(silent);
+      const t = setup({ host: () => origin, fetch });
+      await t.svc.startSignIn();
+      expect(await t.svc.acceptPastedCode(CODE)).toEqual({ ok: false, reason: 'server' });
+      expect(limit).toHaveBeenCalledWith(REDEEM_TIMEOUT_MS);
+    } finally {
+      limit.mockRestore();
+    }
   });
 });

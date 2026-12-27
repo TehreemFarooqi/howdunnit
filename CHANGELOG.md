@@ -4,6 +4,10 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Fixed
+
+- **Signing in no longer waits for minutes on a server that does not answer.** With the Howdunnit account (Store builds only), **Use code** gives up after 15 seconds, says Howdunnit could not be reached and lets you sign in again.
+
 ## [0.5.0] - 2026-12-26 · Answers from the code
 
 Howdunnit now reads exact facts out of your code before any question is asked, and an answer rests on the lines of code that fit the question as well as on the project notes.
