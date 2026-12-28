@@ -57,6 +57,16 @@ describe('the setup screen', () => {
     expect(html).not.toContain('data-testid="setup-finish"');
   });
 
+  it('on a Mac, step 2 names the Mac whose sound is sent', () => {
+    (globalThis as { window?: unknown }).window = { howdunnit: { hostPlatform: () => 'darwin' } };
+    try {
+      expect(setup(2)).toContain('everything your Mac plays');
+    } finally {
+      delete (globalThis as { window?: unknown }).window;
+    }
+    expect(setup(2)).toContain('everything your PC plays');
+  });
+
   it('step 2 offers Finish and Back but not Next', () => {
     const html = setup(2);
     expect(html).toContain('data-testid="setup-finish"');

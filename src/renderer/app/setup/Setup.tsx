@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { VerifyResult } from '../../../shared/types';
 import { accountAvailable } from '../../../shared/flavour';
+import { computerWord } from '../../../shared/platform';
 import { rendererPlatform } from '../../common/host-platform';
 import type { SettingsProps } from '../useSettings';
 import { LlmSection } from '../fields/LlmSection';
@@ -122,9 +123,9 @@ export function Setup({
       <p className="body hd-muted">Turns what is said in a meeting into text.</p>
       <SttSection settings={settings} update={update} onVerify={setSttVerify} />
       <p className="body-s hd-muted">
-        In a meeting, everything your PC plays, including other apps and notifications, goes to {sttName} only while the
-        meeting is on and only after you agree. When you ask about what was said, the recent heard turns go with the
-        question to your AI provider. Nothing heard is saved.
+        In a meeting, everything your {computerWord(rendererPlatform())} plays, including other apps and notifications,
+        goes to {sttName} only while the meeting is on and only after you agree. When you ask about what was said, the
+        recent heard turns go with the question to your AI provider. Nothing heard is saved.
       </p>
       {doneHint && (
         <p id="setup-finish-hint" className="hd-muted body-s" data-testid="setup-finish-hint">
