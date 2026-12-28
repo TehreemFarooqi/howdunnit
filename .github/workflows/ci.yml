@@ -56,6 +56,8 @@ jobs:
       - run: node scripts/check-package.mjs --arch=arm64 release/win-arm64-unpacked
       - name: Smoke packed native modules
         run: npx electron scripts/smoke-native-modules.mjs --unpacked=release/win-arm64-unpacked
+      - name: The packed app refuses a page debugger
+        run: node scripts/check-refused-switches.mjs release/win-arm64-unpacked/howdunnit.exe
       # The runner has a key store, so a test that needs it must run, not be skipped.
       - run: npm run test:e2e
         env:
@@ -143,6 +145,8 @@ jobs:
       - run: node scripts/check-package.mjs --platform=linux release/linux-unpacked
       - name: Smoke packed native modules
         run: scripts/ci-linux-smoke.sh release/linux-unpacked
+      - name: The packed app refuses a page debugger
+        run: node scripts/check-refused-switches.mjs release/linux-unpacked/howdunnit
       - name: The installed deb keeps the sandbox on
         run: scripts/ci-linux-installed-sandbox.sh
 
@@ -476,6 +480,12 @@ jobs:
             exit 1
           fi
 
+      - name: The packed apps refuse a page debugger
+        run: |
+          for app in release/mac/howdunnit.app release/store-mac/mac*/Howdunnit.app; do
+            node scripts/check-refused-switches.mjs "$app/Contents/MacOS/$(basename "$app" .app)"
+          done
+
       # The sign-in link, delivered by macOS itself. The shipped package refuses a debugger, so a second copy is packed
       # that takes one, built to talk to a fake account server on this machine. Neither copy leaves the runner.
       - name: Pack a test copy of the paid app
@@ -490,10 +500,13 @@ jobs:
         run: |
           set -- release/store-mac-test/mac*/Howdunnit.app
           test -d "$1"
-          if node scripts/check-package.mjs --platform=darwin --paid "$1/Contents"; then
+          if node scripts/check-package.mjs --platform=darwin --paid "$1/Contents" 2> "$RUNNER_TEMP/refused"; then
             exit 1
           fi
+          cat "$RUNNER_TEMP/refused"
+          grep -F 'EnableNodeCliInspectArguments must be off' "$RUNNER_TEMP/refused"
       - name: macOS opens the sign-in link in the packed app
+        id: link
         run: |
           set -- "$PWD"/release/store-mac-test/mac*/Howdunnit.app
           test -d "$1"
@@ -508,10 +521,10 @@ jobs:
         env:
           HOWDUNNIT_SERVER_URL: http://127.0.0.1:47823
       - name: What was on the screen when the link test failed
-        if: failure()
+        if: failure() && steps.link.outcome == 'failure'
         run: screencapture -x "$RUNNER_TEMP/screen.png" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: failure() && steps.link.outcome == 'failure'
         with:
           name: macos-screen
           path: ${{ runner.temp }}/screen.png
