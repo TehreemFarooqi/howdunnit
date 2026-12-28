@@ -340,7 +340,7 @@ Controls: macOS installs a download only when it satisfies the code signature re
 
 The channels `update:status` and `update:restart` take no arguments, are for the main window only and are registered only in a Store build. The first answers with the state, the ready version (plain version numbers only) and the time of the last check that worked. The second restarts into an update that is already downloaded and accepted, and is refused during a meeting and while a project is being prepared or indexed. The event `update:changed` carries nothing. A page can name no address, version or file.
 
-Enforced in `src/main/services/updates/mac-updates.ts`, `src/main/ipc/updates.ts`, `src/shared/updates-url.ts`, `src/shared/ipc-contract.ts` and `scripts/store-package.mjs`; an ESLint rule keeps Electron's `autoUpdater` in the one module, and `scripts/ci-mac-update.mjs` updates a packed app on a Mac.
+Enforced in `src/main/services/updates/mac-updates.ts`, `src/main/ipc/updates.ts`, `src/shared/updates-url.ts`, `src/shared/ipc-contract.ts` and `scripts/store-package.mjs`; an ESLint rule keeps Electron's `autoUpdater` in the one module, and `scripts/ci-mac-update.mjs` and `tests/e2e/mac-update.spec.ts` update a packed app on a Mac.
 
 ## Out of scope
 

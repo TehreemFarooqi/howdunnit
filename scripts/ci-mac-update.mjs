@@ -1,24 +1,32 @@
-// The packed paid Mac app really updates itself (T40). Run on a Mac in CI, after `npm run dist:store-mac` packed version A with
-// HOWDUNNIT_UPDATES_URL naming FEED below, the test certificate (CSC_NAME) and HOWDUNNIT_MAC_TEST_SIGNING=1.
-// It packs version B from the same out-store/, serves it from this machine, starts A from an Applications folder, waits for the
-// download, quits A, and checks that B is in its place and starts. The first check comes a minute after a start, as for a user.
-// Usage: node scripts/ci-mac-update.mjs
+// The packed paid Mac app really updates itself (T40). Run on a Mac in CI, after the test copy of the paid app was
+// packed (HOWDUNNIT_TEST_COPY=1) with HOWDUNNIT_UPDATES_URL naming FEED below, the test certificate (CSC_NAME) and
+// HOWDUNNIT_MAC_TEST_SIGNING=1. That copy is version A.
+//
+//   node scripts/ci-mac-update.mjs pack           packs version B from the same out-store/, keeping only its zip. It runs
+//                                                 before any Playwright run, whose set-up builds out-store/ again.
+//   node scripts/ci-mac-update.mjs quit <A.zip>   starts A from an Applications folder, waits for the download, quits
+//                                                 A, and checks that B is in its place and starts.
+//
+// The other way in, the Restart button, is tests/e2e/mac-update.spec.ts, which serves B with `serve` below. The first
+// check comes a minute after a start, as for a user.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { setTimeout } from 'node:timers';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { macAccountConfig, withTestEntitlements } from './store-package.mjs';
 
-const PORT = 47824;
+export const PORT = 47824;
 const FEED = `http://127.0.0.1:${PORT}/releases.json`;
-const NEXT = '99.0.0';
+export const NEXT = '99.0.0';
 const OUT = 'release/update-test';
 
-const root = resolve(import.meta.dirname, '..');
+// Not import.meta.dirname: the end-to-end test imports this file through Playwright's loader too.
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const installed = join(homedir(), 'Applications', 'update-test', 'Howdunnit.app');
 const caches = join(homedir(), 'Library', 'Caches');
@@ -31,7 +39,7 @@ const quietly = (command, ...args) => {
     // Nothing to stop or delete.
   }
 };
-const versionAt = (app) => run('defaults', 'read', join(app, 'Contents', 'Info'), 'CFBundleShortVersionString');
+export const versionAt = (app) => run('defaults', 'read', join(app, 'Contents', 'Info'), 'CFBundleShortVersionString');
 
 async function until(what, ms, done) {
   const end = Date.now() + ms;
@@ -42,7 +50,9 @@ async function until(what, ms, done) {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-/** Version B: the paid package again with only the version changed, from what is already built. */
+export const NEXT_ZIP = join(root, OUT, `Howdunnit-${NEXT}-arm64.zip`);
+
+/** Version B: the paid package with only the version changed, from what is already built. */
 async function packNext() {
   const { Arch, Platform, build } = await import('electron-builder');
   const dir = mkdtempSync(join(tmpdir(), 'howdunnit-update-'));
@@ -68,11 +78,14 @@ async function packNext() {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  return join(root, OUT, `Howdunnit-${NEXT}-arm64.zip`);
+  // The unpacked bundle beside the zip has the app's ID, and macOS must know no copy but the one under test.
+  for (const entry of readdirSync(join(root, OUT), { withFileTypes: true }))
+    if (entry.isDirectory()) rmSync(join(root, OUT, entry.name), { recursive: true, force: true });
+  console.log(`Packed version ${NEXT}: ${NEXT_ZIP}`);
 }
 
 /** The releases file and the download, as the update address serves them. Every request is kept. */
-async function serve(zip, requests) {
+export async function serve(zip, requests) {
   const bytes = readFileSync(zip);
   const feed = JSON.stringify({
     currentRelease: NEXT,
@@ -93,7 +106,7 @@ async function serve(zip, requests) {
   });
   const server = http.createServer((request, response) => {
     console.log('request', request.method, request.url, request.headers['user-agent']);
-    requests.push(`${request.method} ${request.url}`);
+    requests.push({ line: `${request.method} ${request.url}`, agent: request.headers['user-agent'] ?? '' });
     if (request.url === '/releases.json') {
       response.setHeader('content-type', 'application/json');
       response.end(feed);
@@ -109,10 +122,20 @@ async function serve(zip, requests) {
   return server;
 }
 
+/** The key item an earlier package made is not this one's to read without macOS asking. */
+export function forgetKey() {
+  quietly('security', 'delete-generic-password', '-s', `${pkg.name}-store Safe Storage`);
+}
+
+/** Removes what an earlier update left downloaded or half installed. */
+export function clearUpdateCaches() {
+  for (const name of ['com.howdunnit.app', 'com.howdunnit.app.ShipIt'])
+    rmSync(join(caches, name), { recursive: true, force: true });
+}
+
 /** Starts the installed app and keeps what it prints. */
 function start() {
-  // The key item an earlier package made is not this one's to read without macOS asking.
-  quietly('security', 'delete-generic-password', '-s', `${pkg.name}-store Safe Storage`);
+  forgetKey();
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(join(installed, 'Contents', 'MacOS', 'Howdunnit'), [], {
@@ -144,7 +167,7 @@ async function quit(app) {
 }
 
 /** What macOS wrote about the install, for a run that failed. */
-function evidence() {
+export function evidence() {
   for (const name of ['ShipIt_stderr.log', 'ShipItState.plist']) {
     try {
       console.log(`--- ${name}\n${readFileSync(join(caches, 'com.howdunnit.app.ShipIt', name), 'utf8')}`);
@@ -154,20 +177,15 @@ function evidence() {
   }
 }
 
-async function main() {
-  if (process.platform !== 'darwin') throw new Error('This runs on a Mac.');
-  if (process.env.HOWDUNNIT_UPDATES_URL !== FEED)
-    throw new Error(`version A must be packed with HOWDUNNIT_UPDATES_URL=${FEED}`);
-  const packed = join(root, 'release/store-mac/mac-arm64/Howdunnit.app');
-  if (versionAt(packed) !== pkg.version) throw new Error(`version A is not ${pkg.version}`);
-  const zip = await packNext();
-  rmSync(installed, { recursive: true, force: true });
-  run('ditto', packed, installed);
-  for (const name of ['com.howdunnit.app', 'com.howdunnit.app.ShipIt'])
-    rmSync(join(caches, name), { recursive: true, force: true });
+/** An ordinary quit installs a downloaded version. */
+async function updateAtQuit(zipA) {
+  run('rm', '-rf', installed);
+  run('ditto', '-x', '-k', zipA, dirname(installed));
+  if (versionAt(installed) !== pkg.version) throw new Error(`version A is not ${pkg.version}`);
+  clearUpdateCaches();
 
   const requests = [];
-  const server = await serve(zip, requests);
+  const server = await serve(NEXT_ZIP, requests);
   let app;
   try {
     app = start();
@@ -187,7 +205,7 @@ async function main() {
     app = start();
     await says(app, '[updates] no newer version');
     await quit(app);
-    const other = requests.filter((r) => r !== 'GET /releases.json' && r !== 'GET /next.zip');
+    const other = requests.map((r) => r.line).filter((r) => r !== 'GET /releases.json' && r !== 'GET /next.zip');
     if (other.length > 0) throw new Error(`requests nobody expected: ${other.join(', ')}`);
     console.log(`Version ${NEXT} starts and checks.`);
   } catch (error) {
@@ -200,7 +218,20 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exit(1);
-});
+async function main([command, zipA]) {
+  if (process.platform !== 'darwin') throw new Error('This runs on a Mac.');
+  if (command === 'pack') {
+    // Version B asks the same address, so that it checks for itself once it is installed.
+    if (process.env.HOWDUNNIT_UPDATES_URL !== FEED)
+      throw new Error(`out-store/ must be built with HOWDUNNIT_UPDATES_URL=${FEED}`);
+    await packNext();
+  } else if (command === 'quit' && zipA) await updateAtQuit(resolve(zipA));
+  else throw new Error('Usage: node scripts/ci-mac-update.mjs pack | quit <A.zip>');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main(process.argv.slice(2)).catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
+}

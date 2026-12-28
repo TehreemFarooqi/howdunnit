@@ -510,6 +510,19 @@ jobs:
           fi
           cat "$RUNNER_TEMP/refused"
           grep -F 'EnableNodeCliInspectArguments must be off' "$RUNNER_TEMP/refused"
+      # The update tests need the test copy as it was packed (version A) and a version B built as it was. B is packed
+      # here, before Playwright's set-up builds out-store/ again with the production update address.
+      - name: Keep the test copy, and pack the version it will update to
+        run: |
+          set -- release/store-mac-test/mac*/Howdunnit.app
+          test -d "$1"
+          ditto -c -k --keepParent "$1" "$RUNNER_TEMP/paid-a.zip"
+          node scripts/ci-mac-update.mjs pack
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'true'
+          CSC_NAME: Howdunnit CI test
+          HOWDUNNIT_MAC_TEST_SIGNING: '1'
+          HOWDUNNIT_UPDATES_URL: http://127.0.0.1:47824/releases.json
       - name: macOS opens the sign-in link in the packed app
         id: link
         run: |
@@ -542,20 +555,22 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      # The paid app updates itself for real (T40): version A, built to ask a server on this machine, becomes version B.
+      # The paid app updates itself for real (T40): version A, built to ask a server on this machine, becomes version B,
+      # once when it quits and once when Restart is pressed. Each case starts from a fresh copy of A.
       - name: The paid app updates itself
         run: |
-          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
-            -u "$HOME/Applications/paid-test/Howdunnit.app" || true
-          rm -rf "$HOME/Applications/paid-test" release/store-mac
-          npm run dist:store-mac
-          node scripts/ci-mac-update.mjs
+          lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+          "$lsregister" -u "$HOME/Applications/paid-test/Howdunnit.app" || true
+          rm -rf "$HOME/Applications/paid-test"
+          node scripts/ci-mac-update.mjs quit "$RUNNER_TEMP/paid-a.zip"
+          copy="$HOME/Applications/update-test/Howdunnit.app"
+          rm -rf "$copy"
+          ditto -x -k "$RUNNER_TEMP/paid-a.zip" "$(dirname "$copy")"
+          "$lsregister" -f "$copy"
+          HOWDUNNIT_PACKED_APP="$copy" npx playwright test tests/e2e/mac-update.spec.ts
         timeout-minutes: 20
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'true'
-          CSC_NAME: Howdunnit CI test
-          HOWDUNNIT_MAC_TEST_SIGNING: '1'
-          HOWDUNNIT_UPDATES_URL: http://127.0.0.1:47824/releases.json
+          HOWDUNNIT_SERVER_URL: http://127.0.0.1:47823
 
   # Setup on a Linux that is not Debian or Ubuntu: Fedora, in a container. Setup packs the AppImage and installs it for
   # the user; the installed AppImage opens from its desktop entry through FUSE, with no libfuse2, and the sandbox on.
