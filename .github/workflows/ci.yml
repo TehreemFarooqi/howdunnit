@@ -568,7 +568,8 @@ jobs:
           ditto -x -k "$RUNNER_TEMP/paid-a.zip" "$(dirname "$copy")"
           "$lsregister" -f "$copy"
           HOWDUNNIT_PACKED_APP="$copy" npx playwright test tests/e2e/mac-update.spec.ts
-        timeout-minutes: 20
+        # Longer than the waits inside it, so a failure can still print what macOS wrote.
+        timeout-minutes: 32
         env:
           HOWDUNNIT_SERVER_URL: http://127.0.0.1:47823
 
