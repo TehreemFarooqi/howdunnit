@@ -13,6 +13,7 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 - **Signing in no longer waits for minutes on a server that does not answer.** With the Howdunnit account (Store builds only), **Use code** gives up after 15 seconds, says Howdunnit could not be reached and lets you sign in again.
 - **A sign-in that fails on the way back from the browser says so.** With the Howdunnit account (Store builds only), the app went on saying "Finish signing in in your browser." for up to five minutes. It now says what went wrong at once and lets you sign in again.
+- **Setup on a Mac says Mac.** The transcription step said a meeting sends everything your PC plays.
 
 ## [0.5.0] - 2026-12-26 · Answers from the code
 
