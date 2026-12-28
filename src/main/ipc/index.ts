@@ -6,6 +6,8 @@ import { mainWindowId } from '../windows/main-window';
 import { defaultSenderPolicy, setSenderPolicy, setWindowIds } from './handle';
 import { registerAccountIpc, realAccountDeps } from './account';
 import { registerFeedbackIpc } from './feedback';
+import { registerUpdateIpc } from './updates';
+import type { MacUpdates } from '../services/updates/mac-updates';
 import { registerAudioTestIpc } from './audio-test';
 import type { AccountService } from '../services/account/account-service';
 import { accountAvailable } from '../../shared/flavour';
@@ -30,8 +32,8 @@ const meetingForAsk = (): AskMeetingContext => {
   return { overlayId: overlayWebContentsId(), state: m.status().state, projectId: m.projectId() };
 };
 
-/** `account`: the Store build's account service, or null (the GitHub build has none, and registers no account channel). */
-export function registerIpc(account: AccountService | null = null): void {
+/** `account` and `updates`: the Store build's own services, or null (the GitHub build has neither, and registers none of their channels). */
+export function registerIpc(account: AccountService | null = null, updates: MacUpdates | null = null): void {
   const policy = defaultSenderPolicy();
   setSenderPolicy(policy);
   // Which window a call came from is decided against the windows that exist when it arrives, so each is read through a function.
@@ -43,6 +45,7 @@ export function registerIpc(account: AccountService | null = null): void {
     registerAccountIpc(realAccountDeps(account, meetingActive));
     registerFeedbackIpc();
   }
+  if (updates && accountAvailable()) registerUpdateIpc(updates);
   registerProviderIpc();
   registerWindowIpc();
   registerProjectIpc(barExists);

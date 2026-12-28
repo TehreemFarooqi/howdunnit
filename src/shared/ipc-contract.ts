@@ -129,6 +129,9 @@ export const INVOKE_ARGS = {
   [IPC.accountOpenWeb]: z.tuple([z.enum(WEB_PAGES)]),
   // A thumb on a finished answer: the id main gave the answer (`feedbackId` of its done payload) and the rating, never any text. Store build only.
   [IPC.answerFeedback]: z.tuple([z.string().regex(LOWER_UUID), z.enum(['up', 'down'])]),
+  // Updates of the paid Mac app (T40). Store build only, main window only, no arguments: a page names no address, version or file.
+  [IPC.updateStatus]: z.tuple([]),
+  [IPC.updateRestart]: z.tuple([]),
 } as const;
 
 /** The invoke channels that exist only in the Store build. */
@@ -142,6 +145,9 @@ export const ACCOUNT_CHANNELS = [
 
 /** The invoke channels that exist only in the Store build but are not the account's own: the main window and the bar may both call them. */
 export const STORE_ONLY_CHANNELS = [IPC.answerFeedback] as const;
+
+/** The update channels, registered only in the Store build (T40). */
+export const UPDATE_CHANNELS = [IPC.updateStatus, IPC.updateRestart] as const;
 
 export type InvokeChannel = keyof typeof INVOKE_ARGS;
 
@@ -208,5 +214,7 @@ export const CHANNEL_AUDIENCE: Record<InvokeChannel | SendChannel, Audience> = {
   [IPC.accountSignOut]: 'main',
   [IPC.accountOpenWeb]: 'main',
   [IPC.answerFeedback]: 'either',
+  [IPC.updateStatus]: 'main',
+  [IPC.updateRestart]: 'main',
   [IPC.sendMeetingAudio]: 'bar',
 };

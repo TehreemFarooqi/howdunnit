@@ -152,6 +152,8 @@ const NO_ARGS = new Set([
   'accountStatus',
   'accountSignIn',
   'accountSignOut',
+  'updateStatus',
+  'updateRestart',
 ]);
 const NO_DATA = new Set(['meetingStop', 'sendMeetingAudio']);
 
@@ -184,7 +186,10 @@ describe('no stored key is reachable through any IPC channel or preload method',
       onChange: () => undefined,
     });
     const { registerIpc } = await import('../../../src/main/ipc');
-    registerIpc(account);
+    registerIpc(account, {
+      status: () => ({ state: 'idle', version: null, lastCheckAt: null }),
+      restart: () => ({ ok: false, reason: 'not-ready' }),
+    } as never);
     const { setWindowIds } = await import('../../../src/main/ipc/handle');
     setWindowIds({ main: () => MAIN_ID, bar: () => null });
     h.pickDir = tempDir('howdunnit-nokey-project-');
@@ -267,6 +272,7 @@ describe('no stored key is reachable through any IPC channel or preload method',
     const api = h.api!;
     const EVENTS: Record<string, [string, unknown]> = {
       onAccountChanged: ['account:changed', undefined],
+      onUpdateChanged: ['update:changed', undefined],
       onAnswerDelta: ['answer:delta', { requestId: 1, text: 'some text' }],
       onAnswerReference: [
         'answer:reference',

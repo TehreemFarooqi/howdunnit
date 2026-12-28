@@ -33,6 +33,12 @@ const IN_SRC = {
     importNames: ['CONSENT_KEY'],
     message: 'Only notes.ts uses the consent key. Consent is turned on in NotesService.grantConsent and nowhere else.',
   },
+  // Electron's updater downloads and installs a new app (T40): one module sets its address and drives it.
+  autoUpdater: {
+    regex: '^electron$',
+    importNames: ['autoUpdater'],
+    message: "Only src/main/services/updates/mac-updates.ts uses Electron's autoUpdater.",
+  },
   // The account session token is read and written by the account service; provider-context.ts reads it for a call.
   accountToken: {
     regex: '(^|/)account-token$',
@@ -311,6 +317,22 @@ export default tseslint.config(
     rules: {
       'no-restricted-imports': importBans({
         allow: ['consentKey'],
+        patterns: [
+          {
+            regex: '(^|/)windows(/|$)',
+            message: 'services/ do not import windows/; services/registry.ts and services/*/*-wiring.ts do.',
+          },
+        ],
+      }),
+    },
+  },
+
+  // mac-updates.ts is the one user of Electron's updater.
+  {
+    files: ['src/main/services/updates/mac-updates.ts'],
+    rules: {
+      'no-restricted-imports': importBans({
+        allow: ['autoUpdater'],
         patterns: [
           {
             regex: '(^|/)windows(/|$)',
