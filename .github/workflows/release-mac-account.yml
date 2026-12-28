@@ -62,7 +62,8 @@ jobs:
           name: howdunnit-mac-account-build
           path: out-store/
           if-no-files-found: error
-          retention-days: 1
+          # The signing job waits for an approval, which can come days later.
+          retention-days: 7
 
   mac:
     needs: [guard, ci, build]
@@ -171,7 +172,7 @@ jobs:
           key=(--key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER")
           # An error code leaves the answer in the file, so it is read either way.
           code=0
-          xcrun notarytool submit "$dmg" "${key[@]}" --wait --timeout 30m --output-format json > "$dir/notary.json" || code=$?
+          xcrun notarytool submit "$dmg" "${key[@]}" --wait --timeout 75m --output-format json > "$dir/notary.json" || code=$?
           # The command also succeeds when Apple refuses the file: the status says which.
           status=$(jq -r '.status // empty' "$dir/notary.json" || true)
           if [ "$code" != 0 ] || [ "$status" != Accepted ]; then

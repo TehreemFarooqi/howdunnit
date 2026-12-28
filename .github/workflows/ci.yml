@@ -482,15 +482,13 @@ jobs:
             grep -F "$item: the entitlement com.apple.security.cs.disable-library-validation is not one" "$out"
             grep -F "$item: $helper: the team identifier is" "$out"
             grep -F "$item: $helper: the entitlement com.apple.security.cs.disable-library-validation is not one" "$out"
-            # The app is intact, hardened and entitled as a release is, so none of these may be said of it.
-            for said in 'codesign --verify failed' 'the hardened runtime flag is missing' \
-              'the entitlement com.apple.security.cs.allow-jit is missing' \
-              'the entitlement com.apple.security.device.audio-input is missing'; do
-              if grep -F "$item: $said" "$out"; then
-                exit 1
-              fi
-            done
           done
+          # The app and all code in it is intact, hardened and entitled as a release is, but for the one entitlement a
+          # test signature needs. So none of these may be said of any of it.
+          if grep '^app in the ' "$out" | grep -v 'disable-library-validation is not one$' |
+            grep -E 'codesign --verify failed|the hardened runtime flag is missing|the entitlement .* is (missing|not one)$'; then
+            exit 1
+          fi
       - name: The paid app opens with the sandbox on, and keeps its own data folder
         run: |
           set -- "$PWD"/release/store-mac/mac*/Howdunnit.app
