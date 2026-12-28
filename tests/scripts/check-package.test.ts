@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkFuses, checkPackage, parseArgs, readArchOption } from '../../scripts/check-package.mjs';
+import { macAccountConfig } from '../../scripts/store-package.mjs';
 import pkg from '../../package.json';
 import { fromRoot } from '../helpers/paths';
 import { tempDir } from '../helpers/temp';
@@ -429,6 +430,23 @@ describe('checkFuses', () => {
     expect(problems[0]).toContain('EnableNodeOptionsEnvironmentVariable');
     writeProgram(dir, 'darwin', fuseWire('00001101'));
     expect(checkFuses(dir, 'darwin', { paid: true })).toEqual([]);
+  });
+
+  it('refuses the test copy of the paid app, whose inspector fuse is on', () => {
+    const { electronFuses } = macAccountConfig(pkg.build, pkg, { testCopy: true });
+    const wire = [
+      'runAsNode',
+      'enableCookieEncryption',
+      'enableNodeOptionsEnvironmentVariable',
+      'enableNodeCliInspectArguments',
+      'enableEmbeddedAsarIntegrityValidation',
+      'onlyLoadAppFromAsar',
+    ].map((name) => (electronFuses[name] ? '1' : '0'));
+    const dir = tempDir('check-fuses-');
+    writeProgram(dir, 'darwin', fuseWire(wire.join('')));
+    const problems = checkFuses(dir, 'darwin', { paid: true });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('EnableNodeCliInspectArguments');
   });
 
   it('reads --paid from the command line', () => {

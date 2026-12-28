@@ -6,6 +6,8 @@
 // The Mac package needs a code-signing certificate (electron-builder looks for "Developer ID Application";
 // CSC_NAME picks one). It is notarized when APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER are set.
 // HOWDUNNIT_MAC_TEST_SIGNING=1 is for a certificate with no Apple team: the package is for testing only.
+// HOWDUNNIT_TEST_COPY=1 makes a copy of the Mac app that a test can drive (it takes a debugger), unpacked in
+// release/store-mac-test. It is for testing only, and scripts/check-package.mjs refuses it.
 //
 // The Windows package identity comes from Partner Center (Product identity page), passed as
 // HOWDUNNIT_APPX_IDENTITY (Package/Identity/Name), HOWDUNNIT_APPX_PUBLISHER (Package/Identity/Publisher)
@@ -21,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const STORE_OUT = 'out-store';
 const MAC_ENTITLEMENTS = 'build/mac-account/entitlements.plist';
 const TEST_SIGNING = 'HOWDUNNIT_MAC_TEST_SIGNING';
+const TEST_COPY = 'HOWDUNNIT_TEST_COPY';
 // What only a release has: the certificate file, and what makes electron-builder notarize.
 const RELEASE_VARS = ['CSC_LINK', 'APPLE_API_KEY', 'APPLE_ID', 'APPLE_KEYCHAIN_PROFILE'];
 const IDENTITY_VARS = {
@@ -94,8 +97,11 @@ export function storeConfig(build, pkg, env) {
   return config;
 }
 
-/** electron-builder config for the paid Mac package, made from the free app's `build` config. */
-export function macAccountConfig(build, pkg) {
+/**
+ * electron-builder config for the paid Mac package, made from the free app's `build` config. A test copy keeps the
+ * inspector fuse on, which Playwright needs, and is written apart from the package.
+ */
+export function macAccountConfig(build, pkg, { testCopy = false } = {}) {
   const config = JSON.parse(JSON.stringify(build));
   for (const key of ['win', 'linux', 'nsis', 'appx', 'toolsets']) delete config[key];
   applyPaidBuild(config, pkg);
@@ -117,6 +123,10 @@ export function macAccountConfig(build, pkg) {
   };
   // With no identity electron-builder looks for a real certificate; the free app's is ad hoc ("-").
   delete config.mac.identity;
+  if (testCopy) {
+    config.electronFuses.enableNodeCliInspectArguments = true;
+    config.directories.output = 'release/store-mac-test';
+  }
   return config;
 }
 
@@ -127,15 +137,24 @@ export function macArchs(args) {
   return ['arm64'];
 }
 
-/** Whether this Mac pack is signed for testing. Refused beside anything a release is signed or notarized with. */
-export function testSigning(env) {
-  const value = env[TEST_SIGNING];
+/** Whether a switch for test packages is on. Refused beside anything a release is signed or notarized with. */
+function testOnly(env, variable) {
+  const value = env[variable];
   if (!value) return false;
-  if (value !== '1') throw new Error(`${TEST_SIGNING} must be 1 or unset.`);
+  if (value !== '1') throw new Error(`${variable} must be 1 or unset.`);
   const release = RELEASE_VARS.find((name) => env[name]);
-  if (release)
-    throw new Error(`${TEST_SIGNING} is for test packages only and ${release} is set, which is for a release.`);
+  if (release) throw new Error(`${variable} is for test packages only and ${release} is set, which is for a release.`);
   return true;
+}
+
+/** Whether this Mac pack is signed for testing. */
+export function testSigning(env) {
+  return testOnly(env, TEST_SIGNING);
+}
+
+/** Whether this Mac pack is a test copy, which a test can drive. */
+export function testCopy(env) {
+  return testOnly(env, TEST_COPY);
 }
 
 /** The release entitlements plus what a certificate with no Apple team needs to load Electron's own libraries. */
@@ -154,12 +173,16 @@ async function main(root) {
   let config;
   let archs;
   let forTesting = false;
+  let copy = false;
   if (mac) {
     if (process.platform !== 'darwin') throw new Error('A Mac app can be packed only on a Mac.');
     archs = macArchs(args);
     forTesting = testSigning(process.env);
-    config = macAccountConfig(pkg.build, pkg);
+    copy = testCopy(process.env);
+    config = macAccountConfig(pkg.build, pkg, { testCopy: copy });
   } else {
+    // The build reads the variable, so a package for the Store is never made with it set.
+    if (process.env[TEST_COPY]) throw new Error(`${TEST_COPY} is for the Mac test copy only; unset it.`);
     archs = args.length > 0 ? args : ['x64'];
     config = storeConfig(pkg.build, pkg, process.env);
   }
@@ -192,6 +215,8 @@ async function main(root) {
       config.mac.entitlementsInherit = entitlements;
       console.log(`store-package: ${TEST_SIGNING} is set: this package is for testing only, never release it`);
     }
+    if (copy)
+      console.log(`store-package: ${TEST_COPY} is set: this copy takes a debugger, for testing only, never release it`);
     writeFileSync(configFile, JSON.stringify(config));
     const wanted = archs.map((a) => {
       if (!(a in Arch)) throw new Error(`Unknown arch ${a}; use x64 or arm64.`);
@@ -203,7 +228,7 @@ async function main(root) {
       // Never upload from here: a CI run on a tag would otherwise publish by itself.
       ...(mac ? { publish: 'never' } : {}),
       targets: mac
-        ? Platform.MAC.createTarget(['dmg', 'zip'], ...wanted)
+        ? Platform.MAC.createTarget(copy ? ['dir'] : ['dmg', 'zip'], ...wanted)
         : Platform.WINDOWS.createTarget(['appx'], ...wanted),
     });
   } finally {

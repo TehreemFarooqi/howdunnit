@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import { app, dialog, nativeTheme, session, shell } from 'electron';
 import { isE2eRun } from './test-loader';
 import { enforceSandbox } from './sandbox-guard';
+import { enforceSwitches } from './switch-guard';
+import { TEST_COPY } from '../shared/test-copy';
 import { linuxPasswordStore } from './linux-launch';
 import { runX11Relaunch, x11RelaunchPlan } from './x11-relaunch';
 import { registerIpc, meetingActive } from './ipc';
@@ -53,6 +55,15 @@ import { lookups } from './services/lookup/lookups';
 import { indexPathFor } from './services/project/projects';
 import { preloadPreparation } from './services/notes/preparation-preload';
 
+// Before anything here starts work: a packaged app started with a debugger or a wrapper program on its command line stops.
+const switchRefused = enforceSwitches({
+  packaged: app.isPackaged,
+  testCopy: TEST_COPY,
+  hasSwitch: (name) => app.commandLine.hasSwitch(name),
+  log: (line) => process.stderr.write(`${line}\n`),
+  exit: (code) => app.exit(code),
+});
+
 // A packaged Linux app outside KDE uses the gnome keyring. An unpackaged launch does so only when
 // HOWDUNNIT_PASSWORD_STORE names it, which is how the end-to-end job overrides Playwright's basic store.
 const passwordStore = linuxPasswordStore({
@@ -88,7 +99,7 @@ const x11 = x11RelaunchPlan({
   execPath: process.execPath,
   realpath: realpathSync,
 });
-if (!sandboxOff && x11.relaunch) {
+if (!switchRefused && !sandboxOff && x11.relaunch) {
   runX11Relaunch(x11, {
     env: process.env,
     spawn,
@@ -108,6 +119,7 @@ setDarwinHideApp({
 });
 let account: AccountService | null = null;
 const primary =
+  !switchRefused &&
   !sandboxOff &&
   !x11.relaunch &&
   claimSingleInstance(app, { showMain: () => showMainWindow(), overlay: getOverlay }, (link) => {

@@ -7,6 +7,7 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 ### Changed
 
 - **The packed app cannot be started as a plain Node or with a Node debugger.** It ignores `ELECTRON_RUN_AS_NODE` and `--inspect`. It looks for the app's own code only in its archive, which Windows and macOS builds check before they use it. With the Howdunnit account (Store builds only), it also ignores `NODE_OPTIONS` and `NODE_EXTRA_CA_CERTS`.
+- **The packed app does not start with a page debugger or a wrapper program.** It exits at once when started with `--remote-debugging-port`, `--remote-debugging-pipe` or a switch that runs one of its processes through another program, such as `--renderer-cmd-prefix`.
 
 ### Fixed
 

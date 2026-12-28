@@ -5,12 +5,19 @@ export const UNPLATED_SIZES: number[];
 /** electron-builder config for the Store MSIX, made from the free app's `build` config. Throws when an identity variable is missing. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function storeConfig(build: any, pkg: { name: string }, env: Record<string, string | undefined>): any;
-/** electron-builder config for the paid Mac package, made from the free app's `build` config. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function macAccountConfig(build: any, pkg: { name: string }): any;
+/** electron-builder config for the paid Mac package, or its test copy, made from the free app's `build` config. */
+export function macAccountConfig(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  build: any,
+  pkg: { name: string },
+  options?: { testCopy?: boolean },
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): any;
 /** The archs to pack a Mac app for: arm64, the only one. Throws on any other. */
 export function macArchs(args: readonly string[]): string[];
 /** Whether this Mac pack is signed for testing. Throws beside anything a release is signed or notarized with. */
 export function testSigning(env: Record<string, string | undefined>): boolean;
+/** Whether this Mac pack is a test copy. Throws beside anything a release is signed or notarized with. */
+export function testCopy(env: Record<string, string | undefined>): boolean;
 /** The release entitlements plus what a test certificate needs. */
 export function withTestEntitlements(plist: string): string;

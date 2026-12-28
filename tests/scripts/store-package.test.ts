@@ -7,6 +7,7 @@ import {
   macAccountConfig,
   macArchs,
   storeConfig,
+  testCopy,
   testSigning,
   withTestEntitlements,
 } from '../../scripts/store-package.mjs';
@@ -172,6 +173,32 @@ describe('the Mac pack command', () => {
     const keys = (text: string) => [...text.matchAll(/<key>([^<]+)<\/key>\s*<true\/>/g)].map((m) => m[1]);
     expect(keys(withTestEntitlements(release))).toEqual(['a.b.c', 'com.apple.security.cs.disable-library-validation']);
     expect(withTestEntitlements(release)).toMatch(/<\/dict>\s*<\/plist>\s*$/);
+  });
+});
+
+describe('the test copy of the paid Mac app', () => {
+  it('is made only when the variable says so', () => {
+    expect(testCopy({})).toBe(false);
+    expect(testCopy({ HOWDUNNIT_TEST_COPY: '' })).toBe(false);
+    expect(testCopy({ HOWDUNNIT_TEST_COPY: '1' })).toBe(true);
+    expect(() => testCopy({ HOWDUNNIT_TEST_COPY: 'true' })).toThrow(/HOWDUNNIT_TEST_COPY/);
+  });
+
+  it.each(['CSC_LINK', 'APPLE_API_KEY', 'APPLE_ID', 'APPLE_KEYCHAIN_PROFILE'])(
+    'is refused beside %s, which is for a release',
+    (name) => {
+      expect(() => testCopy({ HOWDUNNIT_TEST_COPY: '1', [name]: 'x' })).toThrow(name);
+      expect(testCopy({ [name]: 'x' })).toBe(false);
+    },
+  );
+
+  it('keeps the inspector fuse on, is written apart from the paid app, and changes nothing else', () => {
+    const paid = macAccountConfig(pkg.build, pkg);
+    const copy = macAccountConfig(pkg.build, pkg, { testCopy: true });
+    expect(paid.electronFuses.enableNodeCliInspectArguments).toBe(false);
+    expect(copy.electronFuses.enableNodeCliInspectArguments).toBe(true);
+    expect(copy.directories.output).toBe('release/store-mac-test');
+    expect({ ...copy, electronFuses: paid.electronFuses, directories: paid.directories }).toEqual(paid);
   });
 });
 
