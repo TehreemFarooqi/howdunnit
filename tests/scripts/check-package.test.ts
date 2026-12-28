@@ -393,9 +393,12 @@ describe('checkFuses', () => {
     for (const name of SWITCHES) expect(problems.join('\n')).toContain(name);
   });
 
-  it('checks every wire of a universal binary', () => {
+  it.each([
+    ['second', [fuseWire(), fuseWire('10101101')]],
+    ['first', [fuseWire('10101101'), fuseWire()]],
+  ])('checks every wire of a universal binary: the %s one is wrong', (_which, [one, two]) => {
     const dir = tempDir('check-fuses-');
-    writeProgram(dir, 'darwin', fuseWire(), Buffer.alloc(64), fuseWire('10101101'));
+    writeProgram(dir, 'darwin', one!, Buffer.alloc(64), two!);
     expect(checkFuses(dir, 'darwin').join('\n')).toContain('RunAsNode');
   });
 

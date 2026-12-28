@@ -6,7 +6,7 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 ### Changed
 
-- **The packed app cannot be started as a plain Node or with a debugger.** It ignores `ELECTRON_RUN_AS_NODE` and `--inspect`, and loads its code only from its own archive, which Windows and macOS builds check before they use it. With the Howdunnit account (Store builds only), it also ignores `NODE_OPTIONS` and `NODE_EXTRA_CA_CERTS`.
+- **The packed app cannot be started as a plain Node or with a Node debugger.** It ignores `ELECTRON_RUN_AS_NODE` and `--inspect`. It looks for the app's own code only in its archive, which Windows and macOS builds check before they use it. With the Howdunnit account (Store builds only), it also ignores `NODE_OPTIONS` and `NODE_EXTRA_CA_CERTS`.
 
 ### Fixed
 
