@@ -442,15 +442,21 @@ jobs:
           test -d "$1"
           node scripts/check-package.mjs --platform=darwin --paid "$1/Contents"
           node scripts/mac-package.mjs --paid release/store-mac
-      - name: The paid app is signed, with the microphone entitlement
+      # A release has the first and the last of these; loading Electron's libraries is for a certificate with no team.
+      - name: The paid app is signed, with these entitlements and no others
         run: |
           set -- release/store-mac/mac*/Howdunnit.app
           codesign --verify --deep --strict "$1"
           codesign --display --verbose=2 "$1" 2>&1 | tee "$RUNNER_TEMP/signature"
           grep -F '(runtime)' "$RUNNER_TEMP/signature"
           codesign --display --entitlements - --xml "$1" > "$RUNNER_TEMP/entitlements.plist"
-          plutil -p "$RUNNER_TEMP/entitlements.plist"
-          grep -F 'com.apple.security.device.audio-input' "$RUNNER_TEMP/entitlements.plist"
+          plutil -convert json -o "$RUNNER_TEMP/entitlements.json" "$RUNNER_TEMP/entitlements.plist"
+          jq -e -S -c . "$RUNNER_TEMP/entitlements.json"
+          jq -e '. == {
+            "com.apple.security.cs.allow-jit": true,
+            "com.apple.security.cs.disable-library-validation": true,
+            "com.apple.security.device.audio-input": true
+          }' "$RUNNER_TEMP/entitlements.json"
       - name: The paid app opens with the sandbox on, and keeps its own data folder
         run: |
           set -- "$PWD"/release/store-mac/mac*/Howdunnit.app

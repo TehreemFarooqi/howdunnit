@@ -159,23 +159,19 @@ describe('the Mac pack command', () => {
     expect(() => testSigning({ HOWDUNNIT_MAC_TEST_SIGNING: 'true' })).toThrow(/HOWDUNNIT_MAC_TEST_SIGNING/);
   });
 
-  it.each(['APPLE_API_KEY', 'APPLE_ID', 'APPLE_KEYCHAIN_PROFILE'])(
-    'refuses test signing beside %s, which notarizes a release',
+  it.each(['CSC_LINK', 'APPLE_API_KEY', 'APPLE_ID', 'APPLE_KEYCHAIN_PROFILE'])(
+    'refuses test signing beside %s, which is for a release',
     (name) => {
       expect(() => testSigning({ HOWDUNNIT_MAC_TEST_SIGNING: '1', [name]: 'x' })).toThrow(name);
       expect(testSigning({ [name]: 'x' })).toBe(false);
     },
   );
 
-  it('grants a release the microphone and JIT only, and a test package library loading besides', () => {
-    const release = readFileSync(join(ROOT, 'build', 'mac-account', 'entitlements.plist'), 'utf8');
+  it('adds library loading, and nothing else, to the entitlements of a test package', () => {
+    const release = '<plist version="1.0">\n  <dict>\n    <key>a.b.c</key>\n    <true/>\n  </dict>\n</plist>\n';
     const keys = (text: string) => [...text.matchAll(/<key>([^<]+)<\/key>\s*<true\/>/g)].map((m) => m[1]);
-    const granted = ['com.apple.security.cs.allow-jit', 'com.apple.security.device.audio-input'];
-    expect(keys(release)).toEqual(granted);
-    expect(keys(withTestEntitlements(release))).toEqual([
-      ...granted,
-      'com.apple.security.cs.disable-library-validation',
-    ]);
+    expect(keys(withTestEntitlements(release))).toEqual(['a.b.c', 'com.apple.security.cs.disable-library-validation']);
+    expect(withTestEntitlements(release)).toMatch(/<\/dict>\s*<\/plist>\s*$/);
   });
 });
 

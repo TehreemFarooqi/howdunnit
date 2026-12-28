@@ -21,8 +21,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const STORE_OUT = 'out-store';
 const MAC_ENTITLEMENTS = 'build/mac-account/entitlements.plist';
 const TEST_SIGNING = 'HOWDUNNIT_MAC_TEST_SIGNING';
-// Any one of these makes electron-builder notarize, which is how a release is made.
-const NOTARIZE_VARS = ['APPLE_API_KEY', 'APPLE_ID', 'APPLE_KEYCHAIN_PROFILE'];
+// What only a release has: the certificate file, and what makes electron-builder notarize.
+const RELEASE_VARS = ['CSC_LINK', 'APPLE_API_KEY', 'APPLE_ID', 'APPLE_KEYCHAIN_PROFILE'];
 const IDENTITY_VARS = {
   identityName: 'HOWDUNNIT_APPX_IDENTITY',
   publisher: 'HOWDUNNIT_APPX_PUBLISHER',
@@ -127,14 +127,14 @@ export function macArchs(args) {
   return ['arm64'];
 }
 
-/** Whether this Mac pack is signed for testing. Refused where the package would also be notarized. */
+/** Whether this Mac pack is signed for testing. Refused beside anything a release is signed or notarized with. */
 export function testSigning(env) {
   const value = env[TEST_SIGNING];
   if (!value) return false;
   if (value !== '1') throw new Error(`${TEST_SIGNING} must be 1 or unset.`);
-  const notarize = NOTARIZE_VARS.find((name) => env[name]);
-  if (notarize)
-    throw new Error(`${TEST_SIGNING} is for test packages only and ${notarize} is set, which notarizes a release.`);
+  const release = RELEASE_VARS.find((name) => env[name]);
+  if (release)
+    throw new Error(`${TEST_SIGNING} is for test packages only and ${release} is set, which is for a release.`);
   return true;
 }
 
@@ -170,6 +170,8 @@ async function main(root) {
   const npm = process.env.npm_execpath;
   if (!npm) throw new Error(`Run this through npm: npm run ${mac ? 'dist:store-mac' : 'dist:store'}`);
   const node = (...command) => execFileSync(process.execPath, command, { cwd: root, env, stdio: 'inherit' });
+  // The build empties main/ and preload/ but not renderer/, so files of an earlier build would be packed too.
+  rmSync(join(root, STORE_OUT), { recursive: true, force: true });
   if (mac) {
     // `npm run build` also writes the notices and grammars into out/, which belongs to the free app.
     node(npm, 'exec', '--', 'electron-vite', 'build');
