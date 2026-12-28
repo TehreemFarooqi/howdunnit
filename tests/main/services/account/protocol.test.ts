@@ -1,6 +1,10 @@
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { findHandBackArg, registerAccountProtocol } from '../../../../src/main/services/account/protocol';
+import {
+  findHandBackArg,
+  listenForOpenUrl,
+  registerAccountProtocol,
+} from '../../../../src/main/services/account/protocol';
 
 describe('account protocol', () => {
   it('finds the hand-back link among launch arguments', () => {
@@ -39,5 +43,76 @@ describe('account protocol', () => {
       ).toBe(false);
       expect(app.setAsDefaultProtocolClient, first).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('the link macOS hands to the running app', () => {
+  function listen(when = { flavourOn: true, platform: 'darwin' }) {
+    let open: ((event: { preventDefault(): void }, url: string) => void) | undefined;
+    const app = {
+      on: vi.fn((_event: 'open-url', listener: NonNullable<typeof open>) => {
+        open = listener;
+      }),
+    };
+    const attach = listenForOpenUrl(app, when);
+    const send = (url: string) => {
+      const preventDefault = vi.fn();
+      open?.({ preventDefault }, url);
+      return preventDefault;
+    };
+    return { app, attach, send };
+  }
+
+  it('reaches the receiver when it arrives after the receiver is there', () => {
+    const t = listen();
+    const receive = vi.fn();
+    t.attach(receive);
+    expect(receive).not.toHaveBeenCalled();
+    const prevented = t.send('howdunnit://signed-in?a');
+    expect(receive.mock.calls).toEqual([['howdunnit://signed-in?a']]);
+    expect(prevented).toHaveBeenCalledOnce();
+  });
+
+  it('is held until the receiver is there, and handed over once', () => {
+    const t = listen();
+    expect(t.send('howdunnit://signed-in?a')).toHaveBeenCalledOnce();
+    const receive = vi.fn();
+    t.attach(receive);
+    expect(receive.mock.calls).toEqual([['howdunnit://signed-in?a']]);
+    const again = vi.fn();
+    t.attach(again);
+    expect(again).not.toHaveBeenCalled();
+  });
+
+  it('holds the newest only', () => {
+    const t = listen();
+    t.send('howdunnit://signed-in?old');
+    t.send('howdunnit://signed-in?new');
+    const receive = vi.fn();
+    t.attach(receive);
+    expect(receive.mock.calls).toEqual([['howdunnit://signed-in?new']]);
+  });
+
+  it('ignores another scheme, which does not replace a held link', () => {
+    const t = listen();
+    t.send('howdunnit://signed-in?a');
+    const prevented = t.send('https://example.test/howdunnit://x');
+    expect(prevented).not.toHaveBeenCalled();
+    const receive = vi.fn();
+    t.attach(receive);
+    t.send('file:///x');
+    expect(receive.mock.calls).toEqual([['howdunnit://signed-in?a']]);
+  });
+
+  it.each([
+    ['the free flavour', { flavourOn: false, platform: 'darwin' }],
+    ['Windows', { flavourOn: true, platform: 'win32' }],
+    ['Linux', { flavourOn: true, platform: 'linux' }],
+  ])('%s listens for nothing', (_name, when) => {
+    const t = listen(when);
+    const receive = vi.fn();
+    t.attach(receive);
+    expect(t.app.on).not.toHaveBeenCalled();
+    expect(receive).not.toHaveBeenCalled();
   });
 });

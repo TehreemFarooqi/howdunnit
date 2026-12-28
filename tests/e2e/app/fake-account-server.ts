@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-// A stand-in for the Howdunnit account server, for the Playwright end-to-end tests only. It listens on 127.0.0.1 on a port the system picks,
+// A stand-in for the Howdunnit account server, for the Playwright end-to-end tests only. It listens on 127.0.0.1 on a port the system picks, or a given one,
 // issues a sign-in code for a challenge the test hands it, redeems the code only for the verifier that hashes to that challenge, and answers
 // /v1/messages with a fixed streamed answer that cites the first block of the first document it was sent. It records every request it gets.
 
@@ -207,6 +207,7 @@ function validFeedback(body: string): boolean {
 export async function startFakeAccountServer(
   email = 'person@example.test',
   initialStatus: 'active' | 'pending' | 'stopped' = 'active',
+  fixedPort = 0, // 0: a port the system picks. A packed app has its server's address built in.
 ): Promise<FakeAccountServer> {
   let accountStatus = initialStatus;
   let paused = false;
@@ -343,7 +344,7 @@ export async function startFakeAccountServer(
   server.keepAliveTimeout = 60_000;
   server.prependListener('request', (_req, res: ServerResponse) => res.setHeader('connection', 'keep-alive'));
 
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(fixedPort, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
 
   return {

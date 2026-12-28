@@ -43,6 +43,7 @@ import {
 import { getOverlay, setBarQuitting, setDarwinHideApp } from './windows/overlay';
 import { claimSingleInstance } from './windows/single-instance';
 import { wireAccount } from './services/account/wire';
+import { listenForOpenUrl } from './services/account/protocol';
 import type { AccountService } from './services/account/account-service';
 import { accountAvailable } from '../shared/flavour';
 import { applyAppIdentity } from './windows/app-identity';
@@ -126,6 +127,9 @@ const primary =
     void account?.acceptLink(link);
   });
 
+// macOS delivers a link as an event, possibly before the app is ready: listen from here, and give it a receiver once the window is up.
+const onOpenUrl = primary ? listenForOpenUrl(app, { flavourOn: accountAvailable(), platform: process.platform }) : null;
+
 // The one place the account state reaches a page: the main window is told it changed and asks for the state again.
 const onAccountChange = (): void => notifyAccountChanged();
 
@@ -199,6 +203,8 @@ app
         ),
     );
     registerShortcuts();
+    // Handed on as a second launch with the link in its arguments, so it gets the same checks and brings the windows forward alike.
+    onOpenUrl?.((link) => void app.emit('second-instance', {}, [link]));
 
     // Matching by meaning is an extra: warm the local model and the vectors of the active project's notes shortly after start (so start-up is not
     // slowed) and whenever the active project changes.

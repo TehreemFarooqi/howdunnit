@@ -476,6 +476,48 @@ jobs:
             exit 1
           fi
 
+      # The sign-in link, delivered by macOS itself. The shipped package refuses a debugger, so a second copy is packed
+      # that takes one, built to talk to a fake account server on this machine. Neither copy leaves the runner.
+      - name: Pack a test copy of the paid app
+        run: npm run dist:store-mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'true'
+          CSC_NAME: Howdunnit CI test
+          HOWDUNNIT_MAC_TEST_SIGNING: '1'
+          HOWDUNNIT_TEST_COPY: '1'
+          HOWDUNNIT_SERVER_URL: http://127.0.0.1:47823
+      - name: The package check refuses the test copy
+        run: |
+          set -- release/store-mac-test/mac*/Howdunnit.app
+          test -d "$1"
+          if node scripts/check-package.mjs --platform=darwin --paid "$1/Contents"; then
+            exit 1
+          fi
+      - name: macOS opens the sign-in link in the packed app
+        run: |
+          set -- "$PWD"/release/store-mac-test/mac*/Howdunnit.app
+          test -d "$1"
+          lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+          # Both copies have one app ID and name the link; only the test copy may be left to receive it.
+          "$lsregister" -u "$PWD"/release/store-mac/mac*/Howdunnit.app || true
+          rm -rf release/store-mac
+          "$lsregister" -f "$1"
+          # The key the paid app made when it was opened above belongs to that copy; macOS would ask before this one used it.
+          security delete-generic-password -s 'howdunnit-store Safe Storage' >/dev/null 2>&1 || true
+          HOWDUNNIT_PACKED_APP="$1" npx playwright test tests/e2e/mac-link.spec.ts
+        env:
+          HOWDUNNIT_SERVER_URL: http://127.0.0.1:47823
+      - name: What was on the screen when the link test failed
+        if: failure()
+        run: screencapture -x "$RUNNER_TEMP/screen.png" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: macos-screen
+          path: ${{ runner.temp }}/screen.png
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Setup on a Linux that is not Debian or Ubuntu: Fedora, in a container. Setup packs the AppImage and installs it for
   # the user; the installed AppImage opens from its desktop entry through FUSE, with no libfuse2, and the sandbox on.
   fedora:
