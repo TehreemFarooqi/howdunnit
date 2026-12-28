@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   checkRelease,
@@ -160,16 +160,34 @@ describe('parseArgs', () => {
   });
 });
 
+const MAIN = 'Contents/MacOS/Howdunnit';
+const HELPER = 'Contents/Frameworks/Howdunnit Helper.app';
+const FRAMEWORK = 'Contents/Frameworks/Electron Framework.framework';
+const ADDON = 'Contents/Resources/app.asar.unpacked/addon.node';
+const MACH_O = Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0]);
+/** An app's nested code as Electron lays it out, with a file that is not code. */
+const NESTED = [MAIN, `${HELPER}/Contents/MacOS/Howdunnit Helper`, `${FRAMEWORK}/Versions/A/Electron Framework`, ADDON];
+
+function put(app: string, file: string, bytes: Uint8Array | string) {
+  mkdirSync(dirname(join(app, file)), { recursive: true });
+  writeFileSync(join(app, file), bytes);
+}
+
 describe('checkRelease', () => {
   /** The Mac's tools, saying of every item what a release gets, except what `change` answers for. */
   function tools(
     change: (command: string, args: string[]) => { ok: boolean; stdout?: string; stderr?: string } | null,
+    code: string[] = NESTED,
   ) {
     return (command: string, args: string[]) => {
       // Unpacking the zip and mounting the disk image put the app in the folder asked for.
       const into =
         command === 'ditto' ? args.at(-1) : args[0] === 'attach' ? args[args.indexOf('-mountpoint') + 1] : null;
-      if (into) mkdirSync(join(into, 'Howdunnit.app'), { recursive: true });
+      if (into) {
+        const app = join(into, 'Howdunnit.app');
+        put(app, 'Contents/Info.plist', '<plist/>');
+        for (const file of code) put(app, file, MACH_O);
+      }
       const changed = change(command, args);
       if (changed) return { stdout: '', stderr: '', ...changed };
       if (command === 'codesign' && args.includes('--entitlements'))
@@ -228,6 +246,111 @@ describe('checkRelease', () => {
       ),
     );
     expect(problems.join('\n')).toContain('a sealed resource is missing');
+  });
+
+  /** The problems when `codesign --display` of the item whose path ends in `item` says `said` instead. */
+  function problemsWhen(item: string, what: 'signature' | 'entitlements', said: string) {
+    const entitled = what === 'entitlements';
+    return checkRelease(
+      files(),
+      tools((command, args) => {
+        const asked = command === 'codesign' && args.includes('--display') && args.includes('--entitlements');
+        const shown = command === 'codesign' && args.includes('--display') && !args.includes('--entitlements');
+        if (!(entitled ? asked : shown) || !args.at(-1)!.replaceAll('\\', '/').endsWith(item)) return null;
+        return entitled ? { ok: true, stdout: said } : { ok: true, stderr: said };
+      }),
+    ).problems;
+  }
+
+  const both = (item: string, problem: string) =>
+    ['app in the disk image', 'app in the zip'].map((where) =>
+      expect.stringContaining(`${where}: ${item}: ${problem}`),
+    );
+
+  it('names a helper signed by another team', () => {
+    const said = released.replace(`TeamIdentifier=${TEAM}`, 'TeamIdentifier=ZZZZZ99999');
+    expect(problemsWhen('Howdunnit Helper.app', 'signature', said)).toEqual(
+      both(HELPER, 'the team identifier is ZZZZZ99999'),
+    );
+  });
+
+  it('names a helper that may load any library', () => {
+    expect(problemsWhen('Howdunnit Helper.app', 'entitlements', plist(JIT, AUDIO, LIBRARIES))).toEqual(
+      both(HELPER, `the entitlement ${LIBRARIES} is not one`),
+    );
+  });
+
+  it('wants both release entitlements on a helper, and none on a library', () => {
+    expect(problemsWhen('Howdunnit Helper.app', 'entitlements', plist(JIT))).toEqual(
+      both(HELPER, `the entitlement ${AUDIO} is missing`),
+    );
+    expect(problemsWhen('addon.node', 'entitlements', '')).toEqual([]);
+    expect(problemsWhen('addon.node', 'entitlements', plist(JIT, DEBUG))).toEqual(
+      both(ADDON, `the entitlement ${DEBUG} is not one`),
+    );
+  });
+
+  it('names a native module with no secure timestamp', () => {
+    const said = released.replace(/^Timestamp=.*$/m, 'Signed Time=28 Dec 2026 at 10:00:00');
+    expect(problemsWhen('addon.node', 'signature', said)).toEqual(both(ADDON, 'no secure timestamp'));
+  });
+
+  it('fails an app with no nested code, whose signatures it would not have looked at', () => {
+    const { problems } = checkRelease(
+      files(),
+      tools(() => null, [MAIN]),
+    );
+    expect(problems).toEqual([
+      expect.stringMatching(/^app in the disk image: .*no nested code/),
+      expect.stringMatching(/^app in the zip: .*no nested code/),
+    ]);
+  });
+
+  it.each([
+    ['thin, 32-bit', 'feedface'],
+    ['thin, 64-bit', 'feedfacf'],
+    ['thin, 32-bit, byte-swapped', 'cefaedfe'],
+    ['thin, 64-bit, byte-swapped', 'cffaedfe'],
+    ['universal', 'cafebabe'],
+    ['universal, 64-bit', 'cafebabf'],
+    ['universal, byte-swapped', 'bebafeca'],
+    ['universal, 64-bit, byte-swapped', 'bfbafeca'],
+  ])('looks at a %s Mach-O file whatever it is called, and at no other file', (_kind, magic) => {
+    const shown: string[] = [];
+    const run = tools((command, args) => {
+      if (command === 'codesign' && args.includes('--verbose=4')) shown.push(args.at(-1)!.replaceAll('\\', '/'));
+      return null;
+    }, []);
+    checkRelease(files(), (command, args) => {
+      const result = run(command, args);
+      const into = command === 'ditto' ? args.at(-1)! : null;
+      if (into) {
+        put(join(into, 'Howdunnit.app'), 'Contents/Resources/tool', Buffer.from(`${magic}00000002`, 'hex'));
+        put(join(into, 'Howdunnit.app'), 'Contents/Resources/readme.node', 'text');
+      }
+      return result;
+    });
+    expect(shown.filter((path) => path.includes('/Resources/'))).toEqual([
+      expect.stringContaining('Howdunnit.app/Contents/Resources/tool'),
+    ]);
+  });
+
+  it('does not follow a symbolic link, so a framework is not looked at twice', () => {
+    const shown: string[] = [];
+    const run = tools((command, args) => {
+      if (command === 'codesign' && args.includes('--verbose=4')) shown.push(args.at(-1)!.replaceAll('\\', '/'));
+      return null;
+    });
+    checkRelease(files(), (command, args) => {
+      const result = run(command, args);
+      if (command === 'ditto') {
+        const versions = join(args.at(-1)!, 'Howdunnit.app', FRAMEWORK, 'Versions');
+        symlinkSync(join(versions, 'A'), join(versions, 'Current'), 'junction');
+      }
+      return result;
+    });
+    expect(shown.filter((path) => path.includes('/Versions/Current'))).toEqual([]);
+    expect(shown.filter((path) => path.endsWith('/Versions/A/Electron Framework'))).toHaveLength(2);
   });
 
   it('assesses the disk image as a thing to open and each app as a thing to run', () => {

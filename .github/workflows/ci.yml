@@ -477,8 +477,19 @@ jobs:
             grep -F "$item: stapler validate failed" "$out"
             grep -F "$item: spctl does not accept it as notarized" "$out"
           done
+          helper='Contents/Frameworks/Howdunnit Helper.app'
           for item in 'app in the disk image' 'app in the zip'; do
             grep -F "$item: the entitlement com.apple.security.cs.disable-library-validation is not one" "$out"
+            grep -F "$item: $helper: the team identifier is" "$out"
+            grep -F "$item: $helper: the entitlement com.apple.security.cs.disable-library-validation is not one" "$out"
+            # The app is intact, hardened and entitled as a release is, so none of these may be said of it.
+            for said in 'codesign --verify failed' 'the hardened runtime flag is missing' \
+              'the entitlement com.apple.security.cs.allow-jit is missing' \
+              'the entitlement com.apple.security.device.audio-input is missing'; do
+              if grep -F "$item: $said" "$out"; then
+                exit 1
+              fi
+            done
           done
       - name: The paid app opens with the sandbox on, and keeps its own data folder
         run: |

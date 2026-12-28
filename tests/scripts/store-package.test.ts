@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -6,6 +6,8 @@ import {
   UNPLATED_SIZES,
   macAccountConfig,
   macArchs,
+  missingBuild,
+  packSteps,
   storeConfig,
   testCopy,
   testSigning,
@@ -15,6 +17,7 @@ import {
 } from '../../scripts/store-package.mjs';
 import pkg from '../../package.json';
 import { ROOT } from '../helpers/paths';
+import { tempDir } from '../helpers/temp';
 
 const IDENTITY = {
   HOWDUNNIT_APPX_IDENTITY: 'Publisher.Howdunnit',
@@ -175,6 +178,52 @@ describe('the Mac pack command', () => {
     const keys = (text: string) => [...text.matchAll(/<key>([^<]+)<\/key>\s*<true\/>/g)].map((m) => m[1]);
     expect(keys(withTestEntitlements(release))).toEqual(['a.b.c', 'com.apple.security.cs.disable-library-validation']);
     expect(withTestEntitlements(release)).toMatch(/<\/dict>\s*<\/plist>\s*$/);
+  });
+});
+
+describe('building and packing the paid Mac app apart', () => {
+  it('does both unless a flag names one', () => {
+    expect(packSteps(['--mac'], {})).toEqual({ mac: true, build: true, pack: true, archs: [] });
+    expect(packSteps(['x64', 'arm64'], {})).toEqual({ mac: false, build: true, pack: true, archs: ['x64', 'arm64'] });
+    expect(packSteps(['--mac', '--build-only'], {})).toEqual({ mac: true, build: true, pack: false, archs: [] });
+    expect(packSteps(['--mac', '--pack-only', 'arm64'], {})).toEqual({
+      mac: true,
+      build: false,
+      pack: true,
+      archs: ['arm64'],
+    });
+  });
+
+  it('refuses both flags at once, and either without --mac', () => {
+    expect(() => packSteps(['--mac', '--build-only', '--pack-only'], {})).toThrow('--pack-only');
+    expect(() => packSteps(['--build-only'], {})).toThrow('--mac');
+    expect(() => packSteps(['--pack-only'], {})).toThrow('--mac');
+  });
+
+  it.each([
+    'CSC_LINK',
+    'CSC_KEY_PASSWORD',
+    'APPLE_API_KEY',
+    'APPLE_API_KEY_P8',
+    'APPLE_API_KEY_ID',
+    'APPLE_API_ISSUER',
+    'APPLE_ID',
+    'APPLE_APP_SPECIFIC_PASSWORD',
+  ])('refuses to build alone where %s is set, without saying its value', (name) => {
+    const build = () => packSteps(['--mac', '--build-only'], { [name]: 'the-value' });
+    expect(build).toThrow(name);
+    expect(build).not.toThrow('the-value');
+    expect(packSteps(['--mac', '--pack-only'], { [name]: 'the-value' }).pack).toBe(true);
+  });
+
+  it('names what a build to pack is missing', () => {
+    const root = tempDir('pack-only-');
+    const all = ['out-store/main', 'out-store/preload', 'out-store/renderer', 'out-store/THIRD_PARTY_NOTICES.txt'];
+    expect(missingBuild(root)).toEqual(all);
+    for (const dir of all.slice(0, 3)) mkdirSync(join(root, dir), { recursive: true });
+    expect(missingBuild(root)).toEqual(['out-store/THIRD_PARTY_NOTICES.txt']);
+    writeFileSync(join(root, 'out-store', 'THIRD_PARTY_NOTICES.txt'), 'notices');
+    expect(missingBuild(root)).toEqual([]);
   });
 });
 

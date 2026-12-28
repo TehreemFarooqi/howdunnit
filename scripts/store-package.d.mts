@@ -26,3 +26,10 @@ export function withTestEntitlements(plist: string): string;
 export function updatesAddress(env: Record<string, string | undefined>): string | null;
 /** `env` without the certificate and Apple's keys. */
 export function withoutSigningSecrets(env: Record<string, string | undefined>): Record<string, string | undefined>;
+/** What the command line asks for. Throws on flags that do not go together, or a build alone beside a signing secret. */
+export function packSteps(
+  argv: readonly string[],
+  env: Record<string, string | undefined>,
+): { mac: boolean; build: boolean; pack: boolean; archs: string[] };
+/** The parts of a build that are not in `root`, as paths from it. */
+export function missingBuild(root: string): string[];

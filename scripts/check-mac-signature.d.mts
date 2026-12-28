@@ -1,8 +1,11 @@
 // Types for check-mac-signature.mjs, which tests import; keep in step with that file.
 /** What is wrong with a signature as `codesign --display --verbose=4` describes it. */
 export function signatureProblems(text: string, expected: { team: string; app: boolean }): string[];
-/** What is wrong with the entitlements as `codesign --display --entitlements - --xml` prints them. */
-export function entitlementProblems(xml: string): string[];
+/**
+ * What is wrong with the entitlements as `codesign --display --entitlements - --xml` prints them. With `all` false
+ * the release entitlements may be absent.
+ */
+export function entitlementProblems(xml: string, options?: { all?: boolean }): string[];
 /** What is wrong with what `spctl --assess --verbose=2` said; `ok` is whether it exited 0. */
 export function spctlProblems(result: { ok: boolean; text: string }): string[];
 export function parseArgs(argv: readonly string[]): {

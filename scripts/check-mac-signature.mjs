@@ -1,18 +1,35 @@
 // Checks a release of the paid Mac app as a customer's Mac will: the disk image, and the app inside the disk image and
 // inside the zip. Each must be signed with a Developer ID Application certificate of the expected team, with a secure
 // timestamp, stapled and accepted by Gatekeeper as notarized; the app also with the hardened runtime and the two release
-// entitlements and no others. Runs on a Mac.
+// entitlements and no others. All code inside the app (helper apps, frameworks and every Mach-O file) must be signed the
+// same way; a helper app has the two entitlements, anything else none but those. Runs on a Mac.
 // Usage: node scripts/check-mac-signature.mjs --team=<team> [--report=<file> --commit=<sha>] <dmg> <zip>
+import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
 const USAGE = 'Usage: node scripts/check-mac-signature.mjs --team=<team> [--report=<file> --commit=<sha>] <dmg> <zip>';
 const APP = 'Howdunnit.app';
+// The app's own program, which the check of the app itself covers.
+const PROGRAM = 'Contents/MacOS/Howdunnit';
+// The first four bytes of a Mach-O file: thin (32 and 64 bit) and universal, each in either byte order.
+const MACH_O = ['feedface', 'feedfacf', 'cefaedfe', 'cffaedfe', 'cafebabe', 'cafebabf', 'bebafeca', 'bfbafeca'];
 const AUTHORITY = 'Developer ID Application: ';
 // What build/mac-account/entitlements.plist gives the app.
 const ENTITLEMENTS = ['com.apple.security.cs.allow-jit', 'com.apple.security.device.audio-input'];
@@ -39,11 +56,14 @@ export function signatureProblems(text, { team, app }) {
   return problems;
 }
 
-/** What is wrong with the entitlements as `codesign --display --entitlements - --xml` prints them. */
-export function entitlementProblems(xml) {
+/**
+ * What is wrong with the entitlements as `codesign --display --entitlements - --xml` prints them. With `all` false
+ * the release entitlements may be absent.
+ */
+export function entitlementProblems(xml, { all = true } = {}) {
   const keys = [...xml.matchAll(/<key>([^<]*)<\/key>/g)].map((match) => match[1]);
   const problems = keys.filter((key) => !ENTITLEMENTS.includes(key)).map((key) => `the entitlement ${key} is not one`);
-  for (const key of ENTITLEMENTS) {
+  for (const key of all ? ENTITLEMENTS : []) {
     const granted = new RegExp(`<key>${key.replaceAll('.', '\\.')}</key>\\s*<true\\s*/>`);
     if (!granted.test(xml)) problems.push(`the entitlement ${key} is missing`);
   }
@@ -81,6 +101,42 @@ function runTool(command, args) {
   return { ok: result.status === 0, stdout: result.stdout, stderr: result.stderr };
 }
 
+function isMachO(file) {
+  const start = Buffer.alloc(4);
+  const fd = openSync(file, 'r');
+  try {
+    return readSync(fd, start, 0, 4, 0) === 4 && MACH_O.includes(start.toString('hex'));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * The code inside the app at `app`: helper apps, frameworks and Mach-O files. A symbolic link is not followed, so
+ * what a framework links to is listed once.
+ */
+function nestedCode(app, dir = app) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory())
+      return [...(/\.(app|framework)$/.test(entry.name) ? [path] : []), ...nestedCode(app, path)];
+    if (!entry.isFile() || relative(app, path).split(sep).join('/') === PROGRAM) return [];
+    return isMachO(path) ? [path] : [];
+  });
+}
+
+/** The problems of all code inside the app, each with its path in the app. */
+function nestedProblems(app, team, run) {
+  const items = nestedCode(app);
+  if (items.length === 0) return ['it holds no nested code, which an Electron app does: nothing inside it was checked'];
+  return items.flatMap((path) => {
+    const found = signatureProblems(run('codesign', ['--display', '--verbose=4', path]).stderr, { team, app: true });
+    const entitlements = run('codesign', ['--display', '--entitlements', '-', '--xml', path]).stdout;
+    found.push(...entitlementProblems(entitlements, { all: path.endsWith('.app') }));
+    return found.map((problem) => `${relative(app, path).split(sep).join('/')}: ${problem}`);
+  });
+}
+
 /** The problems of a disk image, or with `app` of an app bundle, at `path`. */
 function itemProblems(path, { team, app }, run) {
   const problems = [];
@@ -106,7 +162,7 @@ function appIn(dir, team, run) {
   const app = join(dir, APP);
   const plist = join(app, 'Contents', 'Info.plist');
   const version = run('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', plist]).stdout.trim();
-  return { problems: itemProblems(app, { team, app: true }, run), version };
+  return { problems: [...itemProblems(app, { team, app: true }, run), ...nestedProblems(app, team, run)], version };
 }
 
 function fileFacts(file) {
