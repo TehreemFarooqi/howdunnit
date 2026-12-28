@@ -471,6 +471,9 @@ jobs:
           sleep 5
           touch "$RUNNER_TEMP/before-paid"
           scripts/ci-mac-installed.sh "$1"
+          # Outside Applications it shows the offer to move there; no copy may be left holding the app's single-instance lock.
+          sleep 3
+          pkill -9 -f "$1/Contents/" || true
           test -d "$support/howdunnit-store"
           test -d "$support/howdunnit"
           changed=$(find "$support/howdunnit" -newer "$RUNNER_TEMP/before-paid")
@@ -496,6 +499,8 @@ jobs:
           HOWDUNNIT_MAC_TEST_SIGNING: '1'
           HOWDUNNIT_TEST_COPY: '1'
           HOWDUNNIT_SERVER_URL: http://127.0.0.1:47823
+          # An address on this machine, so the copy asks no other for updates while it is driven.
+          HOWDUNNIT_UPDATES_URL: http://127.0.0.1:47824/releases.json
       - name: The package check refuses the test copy
         run: |
           set -- release/store-mac-test/mac*/Howdunnit.app
@@ -514,6 +519,12 @@ jobs:
           # Both copies have one app ID and name the link; only the test copy may be left to receive it.
           "$lsregister" -u "$PWD"/release/store-mac/mac*/Howdunnit.app || true
           rm -rf release/store-mac
+          # From an Applications folder, as a user has it: elsewhere the app first offers to move itself there.
+          copy="$HOME/Applications/paid-test/Howdunnit.app"
+          "$lsregister" -u "$1" || true
+          mkdir -p "$(dirname "$copy")"
+          mv "$1" "$copy"
+          set -- "$copy"
           "$lsregister" -f "$1"
           # The key the paid app made when it was opened above belongs to that copy; macOS would ask before this one used it.
           security delete-generic-password -s 'howdunnit-store Safe Storage' >/dev/null 2>&1 || true
@@ -530,6 +541,21 @@ jobs:
           path: ${{ runner.temp }}/screen.png
           if-no-files-found: ignore
           retention-days: 14
+
+      # The paid app updates itself for real (T40): version A, built to ask a server on this machine, becomes version B.
+      - name: The paid app updates itself
+        run: |
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+            -u "$HOME/Applications/paid-test/Howdunnit.app" || true
+          rm -rf "$HOME/Applications/paid-test" release/store-mac
+          npm run dist:store-mac
+          node scripts/ci-mac-update.mjs
+        timeout-minutes: 20
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'true'
+          CSC_NAME: Howdunnit CI test
+          HOWDUNNIT_MAC_TEST_SIGNING: '1'
+          HOWDUNNIT_UPDATES_URL: http://127.0.0.1:47824/releases.json
 
   # Setup on a Linux that is not Debian or Ubuntu: Fedora, in a container. Setup packs the AppImage and installs it for
   # the user; the installed AppImage opens from its desktop entry through FUSE, with no libfuse2, and the sandbox on.
