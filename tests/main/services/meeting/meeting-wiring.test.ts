@@ -152,7 +152,11 @@ vi.mock('../../../../src/main/services/project/projects', () => ({
   indexPathFor: (id: string) => `/indexes/${id}.db`,
 }));
 vi.mock('../../../../src/main/services/lookup/lookups', () => ({
-  lookups: { warm: (...a: unknown[]) => h.warmLookup(...a), endMeeting: () => h.endLookup() },
+  lookups: {
+    warm: (...a: unknown[]) => h.warmLookup(...a),
+    endMeeting: () => h.endLookup(),
+    checkAutoRelevance: async () => ({ relevant: true, vector: null }),
+  },
 }));
 vi.mock('../../../../src/main/services/config/secrets', () => ({ getSecret: () => null }));
 vi.mock('../../../../src/main/services/stt/registry', () => ({
@@ -185,6 +189,7 @@ vi.mock('../../../../src/main/services/meeting/conversation-search', () => ({
 vi.mock('../../../../src/main/services/notes/semantic', () => ({
   warmSemantic: (...a: unknown[]) => h.warm(...a),
   embedderWhenLoaded: () => null,
+  loadedEmbedder: () => null,
 }));
 vi.mock('../../../../src/main/services/ask/ask', () => ({ askQuestion: (...a: unknown[]) => h.ask(...a) }));
 

@@ -53,7 +53,7 @@ export const LAST_TURN_TO_WRITE_OUT = 'The question to write out is in the last 
 const RULES_ASK = [
   'You are given the last turns of a meeting. The last turn of the transcript asks the others for something: a question, a request for information, an explanation or a decision, whoever it is addressed to.',
   WRITE_OUT,
-  'Reply with the single word SKIP only when the last turn is social talk: about how somebody is, their free time, food, the weather, or whether the others can hear, see or are there. Anything else gets its line, whatever it is about and however it is worded, because a missed question is worse than one that was not needed.',
+  'Reply with the single word SKIP only when the last turn is social talk: about how somebody is, their free time, food, the weather, or whether the others can hear, see or are there, or when the question is the same as one already answered (they are listed in the request). Anything else gets its line, whatever it is about and however it is worded, because a missed question is worse than one that was not needed.',
 ];
 
 // The rules were unsure: the call decides whether the last turn asks anything, and writes it out when it does.

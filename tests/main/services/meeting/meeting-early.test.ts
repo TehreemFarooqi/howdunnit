@@ -276,6 +276,55 @@ describe('the early end of turn', () => {
     expect(s.calls).toHaveLength(1);
   });
 
+  it('a mid-turn question mark starts the question call early, holds the early answer until eager arrives, and never starts an answer if the speaker continues', async () => {
+    const s = await setup();
+    // Mid-turn '?' arrives: Haiku questionCall starts immediately.
+    s.say(0, 'How does the worker retry?', 'update');
+    await flush();
+    expect(s.calls).toHaveLength(1);
+    // Question call finishes BEFORE eager: Sonnet early answer must NOT start yet.
+    s.calls[0].settle(question('How does the worker retry?'));
+    await flush();
+    expect(s.startEarlyAnswer).not.toHaveBeenCalled();
+    // Speaker continues talking in the same turn without hitting eager: cancelled with zero Sonnet calls!
+    s.say(0, 'How does the worker retry? Because we saw timeouts yesterday.', 'update');
+    await flush();
+    expect(s.startEarlyAnswer).not.toHaveBeenCalled();
+    expect(s.onAuto).not.toHaveBeenCalled();
+  });
+
+  it('a mid-turn question mark whose question call finishes before eager starts the early answer as soon as eager arrives', async () => {
+    const s = await setup();
+    s.say(0, 'How does the worker retry?', 'update');
+    s.calls[0].settle(question('How does the worker retry?'));
+    await flush();
+    expect(s.startEarlyAnswer).not.toHaveBeenCalled();
+    // Eager arrives with the same words: starts early answer immediately without making a second question call.
+    s.say(0, 'How does the worker retry?', 'eager');
+    await flush();
+    expect(s.calls).toHaveLength(1);
+    expect(s.startEarlyAnswer).toHaveBeenCalledOnce();
+    s.say(0, 'How does the worker retry?', 'end');
+    await flush();
+    expect(s.onAuto).toHaveBeenCalledOnce();
+    expect(s.svc.takeAutoInput()?.early).toBe(s.answers[0]);
+  });
+
+  it('when eager arrives while the question-mark call is still in flight, the early answer starts as soon as the call returns', async () => {
+    const s = await setup();
+    s.say(0, 'How does the worker retry?', 'update');
+    // Normal real-question timeline: eager arrives while Haiku is still running.
+    s.say(0, 'How does the worker retry?', 'eager');
+    expect(s.calls).toHaveLength(1);
+    s.calls[0].settle(question('How does the worker retry?'));
+    await flush();
+    expect(s.startEarlyAnswer).toHaveBeenCalledOnce();
+    s.say(0, 'How does the worker retry?', 'end');
+    await flush();
+    expect(s.onAuto).toHaveBeenCalledOnce();
+    expect(s.svc.takeAutoInput()?.early).toBe(s.answers[0]);
+  });
+
   it('the Answer key asks afresh when the conversation has moved on', async () => {
     const s = await setup();
     s.say(0, 'How does the worker retry a failed job', 'end');

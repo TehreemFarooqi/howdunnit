@@ -392,6 +392,27 @@ describe('a project built to be slow', () => {
   }, 60_000);
 });
 
+describe('the relevance score of a question against loaded vectors', () => {
+  it('returns null when the project holds no vectors', async () => {
+    const store = made({ 'a.ts': ['const retries = 5;'] });
+    const lookup = await Lookup.load(store);
+    expect(lookup.relevance(vector(0))).toBeNull();
+  });
+
+  it('returns the highest cosine similarity across piece vectors, key vectors and guide passage vectors', async () => {
+    const store = made({ 'a.ts': ['alpha beta', 'gamma delta'] });
+    embedPiece(store, 'a.ts', 0, vector(0));
+    store.entries.replaceProgram([
+      { rel: 'a.ts', ...at(1), says: 'retries five times', asks: ['how many retries'], how: 'model' },
+    ]);
+    embed(store, [['how many retries', vector(1)]]);
+    const lookup = await Lookup.load(store);
+    expect(lookup.relevance(vector(0))).toBeCloseTo(1, 5);
+    expect(lookup.relevance(vector(1))).toBeCloseTo(1, 5);
+    expect(lookup.relevance(vector(2))).toBeCloseTo(0, 5);
+  });
+});
+
 describe('the layer rules', () => {
   it('keep the lookup away from the file system', async () => {
     const code = "import { readFileSync } from 'node:fs';\n";
