@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -536,5 +536,101 @@ describe('mac-package command line', () => {
     const result = run(['--nope']);
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/--nope/);
+  });
+});
+
+const PAID = { paid: true };
+
+const paidPlist = (parts: { id?: string; scheme?: string; downgrades?: string; usage?: boolean } = {}): string => {
+  const { id = 'com.howdunnit.app', scheme = 'howdunnit', downgrades = '<true/>', usage: sentences = true } = parts;
+  const lines = [`<key>CFBundleIdentifier</key><string>${id}</string>`];
+  if (scheme)
+    lines.push(
+      `<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>${scheme}</string></array></dict></array>`,
+    );
+  if (downgrades) lines.push(`<key>ElectronSquirrelPreventDowngrades</key>${downgrades}`);
+  if (sentences)
+    for (const [key, value] of Object.entries(usage)) lines.push(`<key>${key}</key><string>${value}</string>`);
+  return `<?xml version="1.0"?><plist><dict>${lines.join('')}</dict></plist>`;
+};
+
+/** An asar that holds only the header, which is all the checks read. */
+function writeAsar(file: string, paths: string[]): void {
+  type Node = { files?: Record<string, Node>; size?: number; offset?: string };
+  const header: Node = { files: {} };
+  for (const path of paths) {
+    let at = header;
+    const parts = path.split('/');
+    for (const [i, part] of parts.entries()) {
+      at.files ??= {};
+      at = at.files[part] ??= i === parts.length - 1 ? { size: 1, offset: '0' } : { files: {} };
+    }
+  }
+  const bytes = Buffer.from(JSON.stringify(header), 'utf8');
+  const aligned = bytes.length + 4 + ((4 - ((bytes.length + 4) % 4)) % 4);
+  const headerPickle = Buffer.alloc(4 + aligned);
+  headerPickle.writeUInt32LE(aligned, 0);
+  headerPickle.writeInt32LE(bytes.length, 4);
+  bytes.copy(headerPickle, 8);
+  const sizePickle = Buffer.alloc(8);
+  sizePickle.writeUInt32LE(4, 0);
+  sizePickle.writeUInt32LE(headerPickle.length, 4);
+  writeFileSync(file, Buffer.concat([sizePickle, headerPickle]));
+}
+
+function paidApp(options: { plist?: string; asar?: string[]; name?: string } = {}): string {
+  const free = appFixture();
+  const dir = join(free, '..', options.name ?? 'Howdunnit.app');
+  renameSync(free, dir);
+  writeFileSync(join(dir, 'Contents', 'Info.plist'), options.plist ?? paidPlist());
+  writeAsar(
+    join(dir, 'Contents', 'Resources', 'app.asar'),
+    options.asar ?? ['out-store/main/index.js', 'package.json'],
+  );
+  return dir;
+}
+
+describe('the paid Mac package', () => {
+  it('accepts Howdunnit.app with its own id, link scheme and downgrade refusal', () => {
+    expect(macAppProblems(paidApp(), PAID)).toEqual([]);
+  });
+
+  it.each([
+    ["the free app's id", { id: pkg.build.appId }, /CFBundleIdentifier/],
+    ['no link scheme', { scheme: '' }, /howdunnit:\/\//],
+    ['another link scheme', { scheme: 'howdunnit-dev' }, /howdunnit:\/\//],
+    ['downgrades allowed', { downgrades: '<false/>' }, /ElectronSquirrelPreventDowngrades/],
+    ['no downgrade setting', { downgrades: '' }, /ElectronSquirrelPreventDowngrades/],
+    ['no usage sentences', { usage: false }, /NSMicrophoneUsageDescription/],
+  ])('refuses %s', (_what, parts, message) => {
+    expect(macAppProblems(paidApp({ plist: paidPlist(parts) }), PAID).join('\n')).toMatch(message);
+  });
+
+  it.each([
+    ['an out/ folder', ['out-store/main/index.js', 'out/main/index.js'], /app\.asar contains out\//],
+    ['no out-store/ build', ['package.json'], /out-store/],
+    ['the test build', ['out-store/main/index.js', 'out-store/main/testing/install.js'], /out-store\/main\/testing/],
+    ['the repository', ['out-store/main/index.js', 'src/main/index.ts'], /src\//],
+  ])('refuses an archive with %s', (_what, asar, message) => {
+    expect(macAppProblems(paidApp({ asar }), PAID).join('\n')).toMatch(message);
+  });
+
+  it("refuses the free app's bundle name", () => {
+    expect(macAppProblems(paidApp({ name: 'howdunnit.app' }), PAID).join('\n')).toMatch(/Howdunnit\.app/);
+  });
+
+  it("expects the paid artifacts by name and refuses the free app's", () => {
+    expect(artifactProblems(['Howdunnit-0.5.0-arm64.dmg', 'Howdunnit-0.5.0-arm64.zip', 'mac'], PAID)).toEqual([]);
+    const free = ['howdunnit-Setup-0.5.0-arm64.dmg', 'howdunnit-Setup-0.5.0-arm64.zip'];
+    expect(artifactProblems(free, PAID)).toHaveLength(2);
+    const intel = ['Howdunnit-0.5.0-arm64.dmg', 'Howdunnit-0.5.0-arm64.zip', 'Howdunnit-0.5.0-x64.dmg'];
+    expect(artifactProblems(intel, PAID).join('\n')).toMatch(/x64\.dmg/);
+    expect(artifactProblems(['Howdunnit-0.5.0-arm64.dmg', 'Howdunnit-0.5.0-arm64.zip'])).toHaveLength(2);
+  });
+
+  it('reads --paid from the command line', () => {
+    expect(parseMacArgs(['--paid', 'release/store-mac'])).toEqual({ release: 'release/store-mac', paid: true });
+    expect(parseMacArgs(['--app', 'Howdunnit.app', '--paid'])).toEqual({ app: 'Howdunnit.app', paid: true });
+    expect(parseMacArgs(['release'])).not.toHaveProperty('paid');
   });
 });

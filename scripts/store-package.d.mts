@@ -5,3 +5,12 @@ export const UNPLATED_SIZES: number[];
 /** electron-builder config for the Store MSIX, made from the free app's `build` config. Throws when an identity variable is missing. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function storeConfig(build: any, pkg: { name: string }, env: Record<string, string | undefined>): any;
+/** electron-builder config for the paid Mac package, made from the free app's `build` config. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function macAccountConfig(build: any, pkg: { name: string }): any;
+/** The archs to pack a Mac app for: arm64, the only one. Throws on any other. */
+export function macArchs(args: readonly string[]): string[];
+/** Whether this Mac pack is signed for testing. Throws where the package would also be notarized. */
+export function testSigning(env: Record<string, string | undefined>): boolean;
+/** The release entitlements plus what a test certificate needs. */
+export function withTestEntitlements(plist: string): string;

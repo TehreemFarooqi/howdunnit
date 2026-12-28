@@ -420,6 +420,22 @@ describe('checkFuses', () => {
     expect(checkFuses(dir, 'win32').length).toBeGreaterThan(0);
   });
 
+  it('requires the NODE_OPTIONS switch off in the paid app only', () => {
+    const dir = tempDir('check-fuses-');
+    writeProgram(dir, 'darwin', fuseWire(GOOD_FUSES));
+    expect(checkFuses(dir, 'darwin')).toEqual([]);
+    const problems = checkFuses(dir, 'darwin', { paid: true });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('EnableNodeOptionsEnvironmentVariable');
+    writeProgram(dir, 'darwin', fuseWire('00001101'));
+    expect(checkFuses(dir, 'darwin', { paid: true })).toEqual([]);
+  });
+
+  it('reads --paid from the command line', () => {
+    expect(parseArgs(['--paid', 'app'])).toEqual({ folder: 'app', arch: undefined, paid: true });
+    expect(parseArgs(['app'])).not.toHaveProperty('paid');
+  });
+
   it('makes the command line exit 1 and name the switch', () => {
     const dir = unpackedApp('x64');
     writeProgram(dir, 'win32', fuseWire('10101101'));

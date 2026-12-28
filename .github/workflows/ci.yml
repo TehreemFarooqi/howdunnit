@@ -420,6 +420,56 @@ jobs:
       - name: The installed app opens with the sandbox on
         run: scripts/ci-mac-installed.sh
 
+      # The paid app: the same source built with the account, signed with a certificate made here. It is checked
+      # and thrown away; nothing uploads it.
+      - name: Make a throwaway signing certificate
+        run: scripts/ci-mac-test-certificate.sh 'Howdunnit CI test'
+      - name: Pack the paid app, leaving out/ and release/mac as they are
+        run: |
+          free() { find out release/mac -type f -exec shasum {} + | sort -k 2; }
+          free > "$RUNNER_TEMP/free-before"
+          npm run dist:store-mac
+          free > "$RUNNER_TEMP/free-after"
+          diff "$RUNNER_TEMP/free-before" "$RUNNER_TEMP/free-after"
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'true'
+          CSC_NAME: Howdunnit CI test
+          HOWDUNNIT_MAC_TEST_SIGNING: '1'
+      - name: Check the paid package
+        run: |
+          set -- release/store-mac/mac*/Howdunnit.app
+          test "$#" -eq 1
+          test -d "$1"
+          node scripts/check-package.mjs --platform=darwin --paid "$1/Contents"
+          node scripts/mac-package.mjs --paid release/store-mac
+      - name: The paid app is signed, with the microphone entitlement
+        run: |
+          set -- release/store-mac/mac*/Howdunnit.app
+          codesign --verify --deep --strict "$1"
+          codesign --display --verbose=2 "$1" 2>&1 | tee "$RUNNER_TEMP/signature"
+          grep -F '(runtime)' "$RUNNER_TEMP/signature"
+          codesign --display --entitlements - --xml "$1" > "$RUNNER_TEMP/entitlements.plist"
+          plutil -p "$RUNNER_TEMP/entitlements.plist"
+          grep -F 'com.apple.security.device.audio-input' "$RUNNER_TEMP/entitlements.plist"
+      - name: The paid app opens with the sandbox on, and keeps its own data folder
+        run: |
+          set -- "$PWD"/release/store-mac/mac*/Howdunnit.app
+          support="$HOME/Library/Application Support"
+          # The tests may have left one; what counts is that this launch makes it.
+          rm -rf "$support/howdunnit-store"
+          # The free app, opened above, has stopped writing by now.
+          sleep 5
+          touch "$RUNNER_TEMP/before-paid"
+          scripts/ci-mac-installed.sh "$1"
+          test -d "$support/howdunnit-store"
+          test -d "$support/howdunnit"
+          changed=$(find "$support/howdunnit" -newer "$RUNNER_TEMP/before-paid")
+          if [ -n "$changed" ]; then
+            echo "the paid app touched the free app's data folder:"
+            echo "$changed"
+            exit 1
+          fi
+
   # Setup on a Linux that is not Debian or Ubuntu: Fedora, in a container. Setup packs the AppImage and installs it for
   # the user; the installed AppImage opens from its desktop entry through FUSE, with no libfuse2, and the sandbox on.
   fedora:

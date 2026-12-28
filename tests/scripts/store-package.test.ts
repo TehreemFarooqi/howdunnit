@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { APPX_TILES, UNPLATED_SIZES, storeConfig } from '../../scripts/store-package.mjs';
+import {
+  APPX_TILES,
+  UNPLATED_SIZES,
+  macAccountConfig,
+  macArchs,
+  storeConfig,
+  testSigning,
+  withTestEntitlements,
+} from '../../scripts/store-package.mjs';
 import pkg from '../../package.json';
 import { ROOT } from '../helpers/paths';
 
@@ -82,6 +90,92 @@ describe('storeConfig', () => {
     const before = JSON.stringify(pkg.build);
     config();
     expect(JSON.stringify(pkg.build)).toBe(before);
+  });
+});
+
+describe('macAccountConfig', () => {
+  const mac = () => macAccountConfig(pkg.build, pkg);
+
+  it('is a different app from the free one: its own id, name and data folder', () => {
+    const c = mac();
+    expect(c.appId).toBe('com.howdunnit.app');
+    expect(c.appId).not.toBe(pkg.build.appId);
+    expect(c.productName).toBe('Howdunnit');
+    expect(c.extraMetadata.name).toBe(config().extraMetadata.name);
+    expect(c.extraMetadata.productName).toBeUndefined();
+    expect(c.artifactName).toBe('Howdunnit-${version}-${arch}.${ext}');
+    expect(c.directories.output).toBe('release/store-mac');
+    expect(c.protocols).toEqual([{ name: 'Howdunnit', schemes: ['howdunnit'] }]);
+  });
+
+  it('has no part for another system and keeps the pack check', () => {
+    for (const key of ['win', 'linux', 'nsis', 'appx']) expect(mac()).not.toHaveProperty(key);
+    expect(mac().beforePack).toBe(pkg.build.beforePack);
+  });
+
+  it('must be signed, with the hardened runtime, and refuses a lower version as an update', () => {
+    const c = mac();
+    expect(c.mac).not.toHaveProperty('identity');
+    expect(c.mac.hardenedRuntime).toBe(true);
+    expect(c.mac.forceCodeSigning).toBe(true);
+    expect(c.mac.entitlements).toBe('build/mac-account/entitlements.plist');
+    expect(c.mac.entitlementsInherit).toBe('build/mac-account/entitlements.plist');
+    expect(c.mac.extendInfo).toEqual({ ...pkg.build.mac.extendInfo, ElectronSquirrelPreventDowngrades: true });
+    expect(c.mac.target).toEqual(pkg.build.mac.target);
+    expect(c.electronFuses).toEqual(config().electronFuses);
+  });
+
+  it('packs nothing from out/', () => {
+    const c = mac();
+    const paths: string[] = [
+      ...c.files,
+      ...c.mac.files,
+      ...c.extraResources.map((r: { from: string }) => r.from),
+      c.extraMetadata.main,
+    ];
+    expect(paths).toContain('out-store/**');
+    expect(paths.filter((p) => /^!?out\//.test(p))).toEqual([]);
+  });
+
+  it('leaves the free app build untouched', () => {
+    const before = JSON.stringify(pkg.build);
+    mac();
+    expect(JSON.stringify(pkg.build)).toBe(before);
+  });
+});
+
+describe('the Mac pack command', () => {
+  it('packs arm64 and refuses any other arch', () => {
+    expect(macArchs([])).toEqual(['arm64']);
+    expect(macArchs(['arm64'])).toEqual(['arm64']);
+    expect(() => macArchs(['x64'])).toThrow(/x64/);
+    expect(() => macArchs(['arm64', 'universal'])).toThrow(/universal/);
+  });
+
+  it('signs for testing only when the variable says so', () => {
+    expect(testSigning({})).toBe(false);
+    expect(testSigning({ HOWDUNNIT_MAC_TEST_SIGNING: '' })).toBe(false);
+    expect(testSigning({ HOWDUNNIT_MAC_TEST_SIGNING: '1' })).toBe(true);
+    expect(() => testSigning({ HOWDUNNIT_MAC_TEST_SIGNING: 'true' })).toThrow(/HOWDUNNIT_MAC_TEST_SIGNING/);
+  });
+
+  it.each(['APPLE_API_KEY', 'APPLE_ID', 'APPLE_KEYCHAIN_PROFILE'])(
+    'refuses test signing beside %s, which notarizes a release',
+    (name) => {
+      expect(() => testSigning({ HOWDUNNIT_MAC_TEST_SIGNING: '1', [name]: 'x' })).toThrow(name);
+      expect(testSigning({ [name]: 'x' })).toBe(false);
+    },
+  );
+
+  it('grants a release the microphone and JIT only, and a test package library loading besides', () => {
+    const release = readFileSync(join(ROOT, 'build', 'mac-account', 'entitlements.plist'), 'utf8');
+    const keys = (text: string) => [...text.matchAll(/<key>([^<]+)<\/key>\s*<true\/>/g)].map((m) => m[1]);
+    const granted = ['com.apple.security.cs.allow-jit', 'com.apple.security.device.audio-input'];
+    expect(keys(release)).toEqual(granted);
+    expect(keys(withTestEntitlements(release))).toEqual([
+      ...granted,
+      'com.apple.security.cs.disable-library-validation',
+    ]);
   });
 });
 

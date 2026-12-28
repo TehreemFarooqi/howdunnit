@@ -16,6 +16,7 @@
     "start": "electron-vite preview",
     "dist": "npm run build && electron-builder",
     "dist:store": "node scripts/store-package.mjs",
+    "dist:store-mac": "node scripts/store-package.mjs --mac",
     "setup": "node scripts/setup.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

@@ -1,6 +1,13 @@
-// Packs the Store build (HOWDUNNIT_FLAVOUR=store, built into out-store/) as an MSIX for the Microsoft Store.
+// Packs the paid build (HOWDUNNIT_FLAVOUR=store, built into out-store/): an MSIX for the Microsoft Store, or a
+// signed Apple silicon disk image and zip for the Mac.
 // Usage: npm run dist:store -- [x64] [arm64]   (default x64; output in release/store)
-// The package identity comes from Partner Center (Product identity page), passed as
+//        npm run dist:store-mac                (on a Mac; arm64 only; output in release/store-mac)
+//
+// The Mac package needs a code-signing certificate (electron-builder looks for "Developer ID Application";
+// CSC_NAME picks one). It is notarized when APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER are set.
+// HOWDUNNIT_MAC_TEST_SIGNING=1 is for a certificate with no Apple team: the package is for testing only.
+//
+// The Windows package identity comes from Partner Center (Product identity page), passed as
 // HOWDUNNIT_APPX_IDENTITY (Package/Identity/Name), HOWDUNNIT_APPX_PUBLISHER (Package/Identity/Publisher)
 // and HOWDUNNIT_APPX_PUBLISHER_NAME (Package/Properties/PublisherDisplayName).
 // The build talks to the production server unless HOWDUNNIT_SERVER_URL says otherwise.
@@ -12,6 +19,10 @@ import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const STORE_OUT = 'out-store';
+const MAC_ENTITLEMENTS = 'build/mac-account/entitlements.plist';
+const TEST_SIGNING = 'HOWDUNNIT_MAC_TEST_SIGNING';
+// Any one of these makes electron-builder notarize, which is how a release is made.
+const NOTARIZE_VARS = ['APPLE_API_KEY', 'APPLE_ID', 'APPLE_KEYCHAIN_PROFILE'];
 const IDENTITY_VARS = {
   identityName: 'HOWDUNNIT_APPX_IDENTITY',
   publisher: 'HOWDUNNIT_APPX_PUBLISHER',
@@ -36,10 +47,24 @@ export const UNPLATED_SIZES = [16, 24, 32, 48, 256];
 const toStoreOut = (pattern) => pattern.replace(/^(!?)out\//, `$1${STORE_OUT}/`);
 
 /**
- * electron-builder config for the Store MSIX, made from the free app's `build` config.
- * The app's data folder is named after `extraMetadata.name` (Electron's app name), so the Store app gets a
- * name of its own: with the free app's name it would open the free app's projects, settings and keys.
+ * What both paid packages change in a copy of the free app's `build` config.
+ * The app's data folder and its key-store item are named after `extraMetadata.name` (Electron's app name), so
+ * the paid app gets a name of its own: with the free app's name it would open the free app's projects,
+ * settings and keys.
  */
+function applyPaidBuild(config, pkg) {
+  // The paid app's account traffic must not trust a certificate added through NODE_OPTIONS or NODE_EXTRA_CA_CERTS.
+  config.electronFuses = { ...config.electronFuses, enableNodeOptionsEnvironmentVariable: false };
+  config.files = config.files.map(toStoreOut);
+  config.extraMetadata = {
+    name: `${pkg.name}-store`,
+    main: `${STORE_OUT}/main/index.js`,
+    description: 'Answers about your project, in your meetings.',
+  };
+  config.protocols = [{ name: 'Howdunnit', schemes: ['howdunnit'] }];
+}
+
+/** electron-builder config for the Store MSIX, made from the free app's `build` config. */
 export function storeConfig(build, pkg, env) {
   const identity = {};
   for (const [key, name] of Object.entries(IDENTITY_VARS)) {
@@ -52,18 +77,10 @@ export function storeConfig(build, pkg, env) {
   delete config.dmg;
   delete config.linux;
   delete config.nsis;
-  // The paid app's account traffic must not trust a certificate added through NODE_OPTIONS or NODE_EXTRA_CA_CERTS.
-  config.electronFuses = { ...config.electronFuses, enableNodeOptionsEnvironmentVariable: false };
-  config.files = config.files.map(toStoreOut);
+  applyPaidBuild(config, pkg);
   config.win = { ...config.win, target: ['appx'], files: config.win.files.map(toStoreOut) };
   config.artifactName = 'howdunnit-store-${version}-${arch}.${ext}';
   config.directories = { ...config.directories, output: 'release/store' };
-  config.extraMetadata = {
-    name: `${pkg.name}-store`,
-    main: `${STORE_OUT}/main/index.js`,
-    description: 'Answers about your project, in your meetings.',
-  };
-  config.protocols = [{ name: 'Howdunnit', schemes: ['howdunnit'] }];
   config.appx = {
     ...identity,
     applicationId: 'Howdunnit',
@@ -77,35 +94,115 @@ export function storeConfig(build, pkg, env) {
   return config;
 }
 
+/** electron-builder config for the paid Mac package, made from the free app's `build` config. */
+export function macAccountConfig(build, pkg) {
+  const config = JSON.parse(JSON.stringify(build));
+  for (const key of ['win', 'linux', 'nsis', 'appx', 'toolsets']) delete config[key];
+  applyPaidBuild(config, pkg);
+  config.extraResources = config.extraResources.map((item) => ({ ...item, from: toStoreOut(item.from) }));
+  config.appId = 'com.howdunnit.app';
+  // The bundle's name, Howdunnit.app. Not the data folder's: that is extraMetadata.name.
+  config.productName = 'Howdunnit';
+  config.artifactName = 'Howdunnit-${version}-${arch}.${ext}';
+  config.directories = { ...config.directories, output: 'release/store-mac' };
+  config.mac = {
+    ...config.mac,
+    files: config.mac.files.map(toStoreOut),
+    hardenedRuntime: true,
+    forceCodeSigning: true,
+    entitlements: MAC_ENTITLEMENTS,
+    entitlementsInherit: MAC_ENTITLEMENTS,
+    // An update to a lower version is refused.
+    extendInfo: { ...config.mac.extendInfo, ElectronSquirrelPreventDowngrades: true },
+  };
+  // With no identity electron-builder looks for a real certificate; the free app's is ad hoc ("-").
+  delete config.mac.identity;
+  return config;
+}
+
+/** The archs to pack a Mac app for: arm64, the only one. */
+export function macArchs(args) {
+  const refused = args.filter((arch) => arch !== 'arm64');
+  if (refused.length > 0) throw new Error(`macOS packages are arm64 only; refusing ${refused.join(', ')}.`);
+  return ['arm64'];
+}
+
+/** Whether this Mac pack is signed for testing. Refused where the package would also be notarized. */
+export function testSigning(env) {
+  const value = env[TEST_SIGNING];
+  if (!value) return false;
+  if (value !== '1') throw new Error(`${TEST_SIGNING} must be 1 or unset.`);
+  const notarize = NOTARIZE_VARS.find((name) => env[name]);
+  if (notarize)
+    throw new Error(`${TEST_SIGNING} is for test packages only and ${notarize} is set, which notarizes a release.`);
+  return true;
+}
+
+/** The release entitlements plus what a certificate with no Apple team needs to load Electron's own libraries. */
+export function withTestEntitlements(plist) {
+  const end = plist.lastIndexOf('</dict>');
+  if (end === -1) throw new Error(`${MAC_ENTITLEMENTS} holds no dictionary.`);
+  const added = '  <key>com.apple.security.cs.disable-library-validation</key>\n    <true/>\n  ';
+  return `${plist.slice(0, end)}${added}${plist.slice(end)}`;
+}
+
 async function main(root) {
-  const archs = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const mac = args[0] === '--mac';
+  if (mac) args.shift();
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  const config = storeConfig(pkg.build, pkg, process.env);
+  let config;
+  let archs;
+  let forTesting = false;
+  if (mac) {
+    if (process.platform !== 'darwin') throw new Error('A Mac app can be packed only on a Mac.');
+    archs = macArchs(args);
+    forTesting = testSigning(process.env);
+    config = macAccountConfig(pkg.build, pkg);
+  } else {
+    archs = args.length > 0 ? args : ['x64'];
+    config = storeConfig(pkg.build, pkg, process.env);
+  }
   const env = { ...process.env, HOWDUNNIT_FLAVOUR: 'store', HOWDUNNIT_OUT_DIR: STORE_OUT };
   delete env.ELECTRON_RUN_AS_NODE;
   console.log(`store-package: building for ${env.HOWDUNNIT_SERVER_URL || 'the production server'}`);
   // npm_execpath is set under `npm run`; running npm's script through Node avoids a shell.
   const npm = process.env.npm_execpath;
-  if (!npm) throw new Error('Run this through npm: npm run dist:store');
-  execFileSync(process.execPath, [npm, 'run', 'build'], { cwd: root, env, stdio: 'inherit' });
+  if (!npm) throw new Error(`Run this through npm: npm run ${mac ? 'dist:store-mac' : 'dist:store'}`);
+  const node = (...command) => execFileSync(process.execPath, command, { cwd: root, env, stdio: 'inherit' });
+  if (mac) {
+    // `npm run build` also writes the notices and grammars into out/, which belongs to the free app.
+    node(npm, 'exec', '--', 'electron-vite', 'build');
+    node('scripts/notices.mjs', '--out', join(STORE_OUT, 'THIRD_PARTY_NOTICES.txt'));
+  } else {
+    node(npm, 'run', 'build');
+  }
   const { Arch, Platform, build } = await import('electron-builder');
-  const wanted = archs.length > 0 ? archs : ['x64'];
   // A config object passed here is merged into package.json's `build`, arrays joined (the free app's files
   // and resources twice over). A config file replaces it, so the Store config goes in as a file.
   const dir = mkdtempSync(join(tmpdir(), 'howdunnit-store-'));
   const configFile = join(dir, 'electron-builder.json');
-  writeFileSync(configFile, JSON.stringify(config));
   try {
+    if (forTesting) {
+      const entitlements = join(dir, 'entitlements.plist');
+      writeFileSync(entitlements, withTestEntitlements(readFileSync(join(root, MAC_ENTITLEMENTS), 'utf8')));
+      config.mac.entitlements = entitlements;
+      config.mac.entitlementsInherit = entitlements;
+      console.log(`store-package: ${TEST_SIGNING} is set: this package is for testing only, never release it`);
+    }
+    writeFileSync(configFile, JSON.stringify(config));
+    const wanted = archs.map((a) => {
+      if (!(a in Arch)) throw new Error(`Unknown arch ${a}; use x64 or arm64.`);
+      return Arch[a];
+    });
     await build({
       projectDir: root,
       config: configFile,
-      targets: Platform.WINDOWS.createTarget(
-        ['appx'],
-        ...wanted.map((a) => {
-          if (!(a in Arch)) throw new Error(`Unknown arch ${a}; use x64 or arm64.`);
-          return Arch[a];
-        }),
-      ),
+      // Never upload from here: a CI run on a tag would otherwise publish by itself.
+      ...(mac ? { publish: 'never' } : {}),
+      targets: mac
+        ? Platform.MAC.createTarget(['dmg', 'zip'], ...wanted)
+        : Platform.WINDOWS.createTarget(['appx'], ...wanted),
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });

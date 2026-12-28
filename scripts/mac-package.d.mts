@@ -18,8 +18,8 @@ export function beforePack(context: { electronPlatformName?: string; arch?: numb
 export function usageProblems(plistText: string): string[];
 /** `lipo -archs` or `file` output that is not arm64 alone. */
 export function archProblems(toolOutput: string): string[];
-/** One howdunnit arm64 dmg, one arm64 zip, and no other-arch product. */
-export function artifactProblems(names: readonly string[]): string[];
+/** One arm64 dmg, one arm64 zip (the free app's names, or with `paid` the paid app's), no other-arch product. */
+export function artifactProblems(names: readonly string[], options?: { paid?: boolean }): string[];
 /** A non-empty mac-x64, mac-universal or mac-ia32 directory under `dir`. */
 export function foreignOutputProblems(dir: string): string[];
 /** Paths in an asar that must not ship. */
@@ -32,13 +32,17 @@ export function darwinOnnxProblems(napiDir: string): string[];
 export function onnxFiles(napiDir: string): string[];
 /** Print the onnx files inside an unpacked Mac app. */
 export function logOnnx(appDir: string): void;
-/** What is wrong with an unpacked `.app`. */
-export function macAppProblems(appDir: string): string[];
+/** What is wrong with an unpacked `.app`. With `paid`, also its identity and which build it holds. */
+export function macAppProblems(appDir: string, options?: { paid?: boolean }): string[];
 /** `.app` directories under `dir`. */
 export function appBundles(dir: string): string[];
 /** The release directory's dmg, zip and the app inside the arm64 zip. */
-export function releaseProblems(dir: string): string[];
-export function parseMacArgs(argv: readonly string[]): { app: string | undefined; release: string | undefined };
+export function releaseProblems(dir: string, options?: { paid?: boolean }): string[];
+export function parseMacArgs(argv: readonly string[]): {
+  app: string | undefined;
+  release: string | undefined;
+  paid?: boolean;
+};
 
 export type MacBuild = {
   files?: unknown;
