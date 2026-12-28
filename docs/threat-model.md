@@ -19,7 +19,7 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 ## Trust boundaries
 
 1. **Page to main** (IPC). Pages display untrusted text, so every page is treated as compromisable.
-2. **App to network**: the chosen AI provider and Deepgram, and in a Store build signed in to a Howdunnit account, the Howdunnit server; data crossing it leaves the user's control.
+2. **App to network**: the chosen AI provider and Deepgram, and in a Store build signed in to a Howdunnit account, the Howdunnit server; the paid Mac app also asks the update address (T40); data crossing it leaves the user's control.
 3. **Repository and history into the app**: file contents, session logs, git metadata.
 4. **Model output into the interface, storage and later prompts** (project notes, decision records).
 5. **Meeting bar to screen capture** by meeting and recording apps.
@@ -28,7 +28,7 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 
 ## Threats and controls
 
-The ids T1 to T39 are stable: code comments and tests cite them. Each entry gives the threat, its controls and where they are enforced.
+The ids T1 to T40 are stable: code comments and tests cite them. Each entry gives the threat, its controls and where they are enforced.
 
 ### T1. A key reaches a page, a log or plain text on disk
 
@@ -42,13 +42,13 @@ Enforced in `src/main/services/config/secrets.ts`, `src/main/services/config/pro
 
 Every handler goes through `handle()` or `handleSend()`: the sender must be the top frame of one of the app's pages, the channel's audience in `CHANNEL_AUDIENCE` must match the calling window among those existing at call time, and the arguments must parse against a zod schema with length caps. A channel with no audience does not compile. A refused send is dropped and counted.
 
-The table gives keys, providers, projects, notes, the audio check, the meeting's agreement and, in a Store build, the account to the main window alone; the meeting's capture and window channels to the bar alone; and settings, answers, references and meeting stop and status to either. From the bar, `settings:set` takes only three settings, and any other key refuses the whole patch. `project:remove` is refused while a meeting runs or a bar exists. No channel re-asks or changes an answer.
+The table gives keys, providers, projects, notes, the audio check, the meeting's agreement and, in a Store build, the account and updates to the main window alone; the meeting's capture and window channels to the bar alone; and settings, answers, references and meeting stop and status to either. From the bar, `settings:set` takes only three settings, and any other key refuses the whole patch. `project:remove` is refused while a meeting runs or a bar exists. No channel re-asks or changes an answer.
 
 Enforced in `src/main/ipc/handle.ts`, `src/shared/ipc-contract.ts` and `src/main/ipc/settings.ts`; an ESLint rule allows `ipcMain` only in `handle.ts`.
 
 ### T3. A page redirects a key-bearing request to another host
 
-Settings are validated by schema. Hosts of keyed cloud providers are fixed in the provider specs; only Ollama and OpenAI-compatible addresses are user-set, and changing the OpenAI-compatible address deletes its stored key first. The Howdunnit account host, `https://api.howdunnit.com`, is fixed too and exists only in Store builds: the GitHub build has no account provider and never contacts it. A Store build offers no provider but the account: main replaces any other provider named by a saved file or a settings update with the account, so a page cannot send a Store build's data to an own-key provider. Only an unpackaged build may name another host, through `HOWDUNNIT_SERVER_URL`; a packaged app ignores the variable. Every client is an explicit provider instance with its fixed host, never a bare model id routed through a default gateway; environment base URLs are ignored.
+Settings are validated by schema. Hosts of keyed cloud providers are fixed in the provider specs; only Ollama and OpenAI-compatible addresses are user-set, and changing the OpenAI-compatible address deletes its stored key first. The Howdunnit account host, `https://api.howdunnit.com`, is fixed too and exists only in Store builds: the GitHub build has no account provider and never contacts it. A Store build offers no provider but the account: main replaces any other provider named by a saved file or a settings update with the account, so a page cannot send a Store build's data to an own-key provider. Only an unpackaged build may name another host, through `HOWDUNNIT_SERVER_URL`; a packaged app ignores the variable. The one other address the app fixes for itself is the paid Mac app's update address (T40), which takes no key, token or project data. Every client is an explicit provider instance with its fixed host, never a bare model id routed through a default gateway; environment base URLs are ignored.
 
 Enforced in `src/shared/provider-specs/`, `src/main/services/config/settings-patch.ts`, `src/main/services/llm/hosts.ts`, `src/main/services/llm/ai-sdk.ts`, the native provider modules beside it and `src/main/services/stt/hosts.ts` (the fixed Deepgram host).
 
@@ -158,7 +158,7 @@ Enforced in `.github/workflows/ci.yml`, `.github/dependabot.yml` and `scripts/li
 
 ### T17. A tampered installer
 
-No installer is downloaded. `npm run setup` builds the installer on the user's own PC from the source they cloned, after `npm ci` installs the dependencies the lockfile pins, and runs it from there. The release workflow packs a Windows x64 installer, a Windows arm64 installer, a Linux AppImage and deb, and an Apple silicon disk image and zip, only to prove they still pack, and attaches none to the release.
+The free app downloads no installer; the paid Mac app downloads its own updates (T40). `npm run setup` builds the installer on the user's own PC from the source they cloned, after `npm ci` installs the dependencies the lockfile pins, and runs it from there. The release workflow packs a Windows x64 installer, a Windows arm64 installer, a Linux AppImage and deb, and an Apple silicon disk image and zip, only to prove they still pack, and attaches none to the release.
 
 The packed app refuses another program's request to run it as plain Node (`ELECTRON_RUN_AS_NODE`) or with a Node debugger (`--inspect`). It looks for the app's own code only in its archive (`app.asar`), and on Windows and macOS checks that archive against the hash built into the program. In the paid build (the Store package and the paid Mac package) it also ignores `NODE_OPTIONS` and `NODE_EXTRA_CA_CERTS`, so neither can add a certificate the account traffic would trust. These are Electron fuses, set in `package.json` and `scripts/store-package.mjs` when the app is packed; `scripts/check-package.mjs` reads the ones both builds share back from the packed program, and with `--paid` the `NODE_OPTIONS` one too; CI passes it for the paid Mac package.
 
@@ -329,6 +329,18 @@ Each answer request carries redacted lines of the project's code and settings. T
 The pieces are chosen by a program on this PC; no model and no server takes part in the choice, and what was not chosen is not sent. The amount is bounded (T15). The words of the question are counted over the whole project on this PC, and the counts, paths and line numbers of the places go out, with the lines themselves where a word stands on few of them. The question, the pieces and the paths are never logged (T10). Removing the project or its index, or taking the agreement away, also drops the copy the lookup holds in memory.
 
 Enforced in `src/main/brain/answer/given.ts`, `src/main/brain/answer/pipeline.ts`, `src/main/services/lookup/lookups.ts` and `src/main/services/notes/notes-usable.ts`.
+
+### T40. A false or old update is installed
+
+Only the paid Mac app, packaged, updates itself. The free app on every system, the Windows package and an unpackaged run set no update address and contact nothing for updates.
+
+The app asks one fixed address, `https://downloads.howdunnit.com/mac/releases.json`, which is put into it when it is built. `HOWDUNNIT_UPDATES_URL` can name another at build time only, for a test build: https, or http for 127.0.0.1. No setting, page or running variable changes it. The first request comes a minute after start, then one every six hours; none starts during a meeting. It is an ordinary request with the app's name and version in its user agent. Nothing about the account or a project is sent. The file it returns names the newest version and where its download is, and the download is an ordinary request too.
+
+Controls: macOS installs a download only when it satisfies the code signature requirement of the running app, so a package signed by anyone else is refused, whoever served it. A download that does not match the SHA-256 and size the file gives for it is discarded. A version that is not higher than the running one is not downloaded, and `ElectronSquirrelPreventDowngrades` in the package refuses a lower version inside a download. An accepted update is installed when the app quits, or when the user presses Restart. From outside the Applications folder the app checks nothing and offers, in a native dialog, to move itself there.
+
+The channels `update:status` and `update:restart` take no arguments, are for the main window only and are registered only in a Store build. The first answers with the state, the ready version (plain version numbers only) and the time of the last check that worked. The second restarts into an update that is already downloaded and accepted, and is refused during a meeting and while a project is being prepared or indexed. The event `update:changed` carries nothing. A page can name no address, version or file.
+
+Enforced in `src/main/services/updates/mac-updates.ts`, `src/main/ipc/updates.ts`, `src/shared/updates-url.ts`, `src/shared/ipc-contract.ts` and `scripts/store-package.mjs`; an ESLint rule keeps Electron's `autoUpdater` in the one module, and `scripts/ci-mac-update.mjs` updates a packed app on a Mac.
 
 ## Out of scope
 
