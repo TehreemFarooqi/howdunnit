@@ -455,7 +455,8 @@ describe('catching up after the code changed', () => {
     // Nothing of them is left for another press.
     expect(await shown()).toEqual([]);
     p.close();
-  });
+    // It writes and indexes 300 real files, which is slow while the other test files use the same disk.
+  }, 60_000);
 
   it('tells the writer of no more than forty parts that left', async () => {
     const p = await prepared();
