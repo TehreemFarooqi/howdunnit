@@ -8,7 +8,7 @@ import { linuxPasswordStore } from './linux-launch';
 import { runX11Relaunch, x11RelaunchPlan } from './x11-relaunch';
 import { registerIpc, meetingActive } from './ipc';
 import { notifyUpdateChanged } from './ipc/updates';
-import { MacUpdates, updateBlock } from './services/updates/mac-updates';
+import { applicationsCopy, MacUpdates, updateBlock } from './services/updates/mac-updates';
 import { BUILT_UPDATES_URL } from '../shared/updates-url';
 import { notifyAccountChanged } from './ipc/account';
 import { defaultSenderPolicy } from './ipc/handle';
@@ -245,6 +245,7 @@ app
             const parent = getMainWindow();
             return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
           },
+          copyThere: () => existsSync(applicationsCopy(app.getPath('exe'))),
           move: (conflictHandler) => app.moveToApplicationsFolder({ conflictHandler }),
         })
         .catch(() => console.log('[updates] the offer to move did not work'));

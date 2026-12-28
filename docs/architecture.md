@@ -40,7 +40,7 @@ In a meeting, the meeting bar (the small always-on-top window) captures the PC's
 
 ## Principles
 
-- Local first, bring your own key: the app talks only to the AI provider the user chose and, in a meeting, to Deepgram; in account mode the meeting's speech goes to Deepgram with a pass from the Howdunnit account server. No telemetry. The GitHub build has no account and no backend; only a Store build can sign in to a Howdunnit account (see Provider capabilities).
+- Local first, bring your own key: the app talks only to the AI provider the user chose and, in a meeting, to Deepgram; in account mode the meeting's speech goes to Deepgram with a pass from the Howdunnit account server; the paid Mac app also asks its update address (T40). No telemetry. The GitHub build has no account and no backend; only a Store build can sign in to a Howdunnit account (see Provider capabilities).
 - Models read before the question; at question time there is a local lookup and one answer call, and an answer, once given, is final.
 - At question time no file of the project is read: the lookup works on the redacted index, so the code an answer gets is as of the last reading.
 - Read-only towards the project: nothing is written to the repository or to `.git`, and git is never asked to fetch or pull.

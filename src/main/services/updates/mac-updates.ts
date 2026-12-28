@@ -1,4 +1,5 @@
 import { autoUpdater } from 'electron';
+import { posix } from 'node:path';
 import type { UpdateBlock, UpdateRestartResult, UpdateState, UpdateStatus } from '../../../shared/types';
 import { errorTag } from '../../brain/model/errors';
 
@@ -11,6 +12,9 @@ const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 const AFTER_MEETING_MS = 60_000;
 
 const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
+
+/** The message of the error Electron's mover throws when the person closes the password question: its only sign of it. */
+const PASSWORD_CANCELLED = 'User rejected the authorization request';
 
 /** What this module uses of Electron's updater. */
 export interface Updater {
@@ -41,6 +45,11 @@ export interface MacUpdatesDeps {
   log(line: string): void;
 }
 
+/** Where the move would put the bundle that holds `exe` (`<name>.app/Contents/MacOS/<name>`): the same name, in Applications. */
+export function applicationsCopy(exe: string): string {
+  return posix.join('/Applications', posix.basename(posix.join(exe, '../../..')));
+}
+
 /** The move a first start outside Applications offers: the dialog, and Electron's `app.moveToApplicationsFolder`. */
 export interface MoveDialogs {
   show(options: {
@@ -51,6 +60,8 @@ export interface MoveDialogs {
     defaultId: number;
     cancelId: number;
   }): Promise<{ response: number }>;
+  /** Whether something with this bundle's name is in the Applications folder (`applicationsCopy`). */
+  copyThere(): boolean;
   move(conflictHandler: (conflict: 'exists' | 'existsAndRunning') => boolean): boolean;
 }
 
@@ -110,11 +121,11 @@ export class MacUpdates {
       });
       updater.on('update-downloaded', (_event, _notes, name) => this.downloaded(name));
       updater.on('before-quit-for-update', () => this.deps.quitForUpdate());
-      updater.setFeedURL({ url: this.deps.url!, serverType: 'json' });
-      this.schedule(FIRST_CHECK_MS);
     } catch (err) {
       this.failed(err);
+      return;
     }
+    this.schedule(FIRST_CHECK_MS);
   }
 
   status(): UpdateStatus {
@@ -130,9 +141,15 @@ export class MacUpdates {
     return { ok: true };
   }
 
-  /** A first start outside Applications offers to move the app there. It is asked at each such start. */
+  /**
+   * A first start outside Applications offers to move the app there; it is asked at each such start. Never over a copy
+   * that is there: Electron's mover (shell/browser/ui/cocoa/electron_bundle_mover.mm) reports one without its version,
+   * looks for a running one by the letter case of its path, and where it needs an administrator's password it deletes
+   * the old one without asking the conflict handler. So the move is offered only when nothing of this name is there.
+   */
   async offerMove(dialogs: MoveDialogs): Promise<void> {
     if (!this.updatesItself() || this.deps.inApplications()) return;
+    if (dialogs.copyThere()) return this.tellOfCopy(dialogs);
     const { response } = await dialogs.show({
       type: 'question',
       message: 'Move Howdunnit to the Applications folder?',
@@ -142,24 +159,30 @@ export class MacUpdates {
       cancelId: 1,
     });
     if (response !== 0) return;
-    let running = false;
+    // Looked at again: the question may have stood open while a copy was put there.
+    if (dialogs.copyThere()) return this.tellOfCopy(dialogs);
+    let conflict = false;
     try {
-      // A copy that is there and not running is replaced (macOS puts it in the Trash); a running one is left alone.
-      dialogs.move((conflict) => {
-        running = conflict === 'existsAndRunning';
-        return !running;
+      // A copy that appears in between is left as it is, running or not.
+      dialogs.move(() => {
+        conflict = true;
+        return false;
       });
     } catch (err) {
+      if (err instanceof Error && err.message === PASSWORD_CANCELLED) return;
       this.deps.log(`[updates] the move did not work: ${errorTag(err)}`);
       await this.tell(dialogs, 'Howdunnit could not be moved.', 'Drag it into the Applications folder in Finder.');
       return;
     }
-    if (running)
-      await this.tell(
-        dialogs,
-        'Howdunnit is already running from the Applications folder.',
-        'Nothing was moved. Quit that copy, then open this one again.',
-      );
+    if (conflict) await this.tellOfCopy(dialogs);
+  }
+
+  private tellOfCopy(dialogs: MoveDialogs): Promise<void> {
+    return this.tell(
+      dialogs,
+      'Another copy of Howdunnit is in the Applications folder.',
+      'This copy does not update itself. You can replace the copy there in Finder.',
+    );
   }
 
   private async tell(dialogs: MoveDialogs, message: string, detail: string): Promise<void> {
@@ -201,6 +224,8 @@ export class MacUpdates {
     if (this.state === 'checking' || this.state === 'downloading') return;
     this.set('checking');
     try {
+      // The address is set at each check, so a set-up that did not work is tried again.
+      this.updater!.setFeedURL({ url: this.deps.url!, serverType: 'json' });
       this.updater!.checkForUpdates();
     } catch (err) {
       this.failed(err);

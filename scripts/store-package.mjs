@@ -8,6 +8,7 @@
 // HOWDUNNIT_MAC_TEST_SIGNING=1 is for a certificate with no Apple team: the package is for testing only.
 // HOWDUNNIT_TEST_COPY=1 makes a copy of the Mac app that a test can drive (it takes a debugger), unpacked in
 // release/store-mac-test. It is for testing only, and scripts/check-package.mjs refuses it.
+// HOWDUNNIT_UPDATES_URL makes a Mac package that asks another address for updates, also for testing only.
 //
 // The Windows package identity comes from Partner Center (Product identity page), passed as
 // HOWDUNNIT_APPX_IDENTITY (Package/Identity/Name), HOWDUNNIT_APPX_PUBLISHER (Package/Identity/Publisher)
@@ -24,6 +25,7 @@ const STORE_OUT = 'out-store';
 const MAC_ENTITLEMENTS = 'build/mac-account/entitlements.plist';
 const TEST_SIGNING = 'HOWDUNNIT_MAC_TEST_SIGNING';
 const TEST_COPY = 'HOWDUNNIT_TEST_COPY';
+const UPDATES_URL = 'HOWDUNNIT_UPDATES_URL';
 // What only a release has: the certificate file, and what makes electron-builder notarize.
 const RELEASE_VARS = ['CSC_LINK', 'APPLE_API_KEY', 'APPLE_ID', 'APPLE_KEYCHAIN_PROFILE'];
 const IDENTITY_VARS = {
@@ -137,13 +139,18 @@ export function macArchs(args) {
   return ['arm64'];
 }
 
-/** Whether a switch for test packages is on. Refused beside anything a release is signed or notarized with. */
+/** Refuses a variable that is for test packages beside anything a release is signed or notarized with. */
+function refuseForRelease(env, variable) {
+  const release = RELEASE_VARS.find((name) => env[name]);
+  if (release) throw new Error(`${variable} is for test packages only and ${release} is set, which is for a release.`);
+}
+
+/** Whether a switch for test packages is on. */
 function testOnly(env, variable) {
   const value = env[variable];
   if (!value) return false;
   if (value !== '1') throw new Error(`${variable} must be 1 or unset.`);
-  const release = RELEASE_VARS.find((name) => env[name]);
-  if (release) throw new Error(`${variable} is for test packages only and ${release} is set, which is for a release.`);
+  refuseForRelease(env, variable);
   return true;
 }
 
@@ -155,6 +162,14 @@ export function testSigning(env) {
 /** Whether this Mac pack is a test copy, which a test can drive. */
 export function testCopy(env) {
   return testOnly(env, TEST_COPY);
+}
+
+/** The other update address a Mac pack is built to ask, for a test, or null for the built-in one. */
+export function updatesAddress(env) {
+  const value = env[UPDATES_URL];
+  if (!value) return null;
+  refuseForRelease(env, UPDATES_URL);
+  return value;
 }
 
 /** The release entitlements plus what a certificate with no Apple team needs to load Electron's own libraries. */
@@ -174,11 +189,13 @@ async function main(root) {
   let archs;
   let forTesting = false;
   let copy = false;
+  let updates = null;
   if (mac) {
     if (process.platform !== 'darwin') throw new Error('A Mac app can be packed only on a Mac.');
     archs = macArchs(args);
     forTesting = testSigning(process.env);
     copy = testCopy(process.env);
+    updates = updatesAddress(process.env);
     config = macAccountConfig(pkg.build, pkg, { testCopy: copy });
   } else {
     // The build reads the variable, so a package for the Store is never made with it set.
@@ -189,6 +206,7 @@ async function main(root) {
   const env = { ...process.env, HOWDUNNIT_FLAVOUR: 'store', HOWDUNNIT_OUT_DIR: STORE_OUT };
   delete env.ELECTRON_RUN_AS_NODE;
   console.log(`store-package: building for ${env.HOWDUNNIT_SERVER_URL || 'the production server'}`);
+  if (mac) console.log(`store-package: updates are asked of ${updates ?? 'the production address'}`);
   // npm_execpath is set under `npm run`; running npm's script through Node avoids a shell.
   const npm = process.env.npm_execpath;
   if (!npm) throw new Error(`Run this through npm: npm run ${mac ? 'dist:store-mac' : 'dist:store'}`);

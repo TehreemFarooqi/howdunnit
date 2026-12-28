@@ -108,6 +108,13 @@ export function UpdateBanner({ preparing }: { preparing: boolean }): React.JSX.E
   const blocked: UpdateBlock | null = inMeeting ? 'meeting' : preparing ? 'preparing' : null;
   // What main said of an earlier press no longer holds once what this window sees changes.
   useEffect(() => setRefused(null), [blocked]);
+  // Main also counts an open meeting bar as a meeting, and nothing tells this window that the bar closed: coming back to
+  // the window drops what main said, and the next press asks again.
+  useEffect(() => {
+    const clear = (): void => setRefused(null);
+    window.addEventListener('focus', clear);
+    return () => window.removeEventListener('focus', clear);
+  }, []);
   return (
     <UpdateBannerView
       status={status}

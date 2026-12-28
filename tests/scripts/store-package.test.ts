@@ -9,6 +9,7 @@ import {
   storeConfig,
   testCopy,
   testSigning,
+  updatesAddress,
   withTestEntitlements,
 } from '../../scripts/store-package.mjs';
 import pkg from '../../package.json';
@@ -200,6 +201,24 @@ describe('the test copy of the paid Mac app', () => {
     expect(copy.directories.output).toBe('release/store-mac-test');
     expect({ ...copy, electronFuses: paid.electronFuses, directories: paid.directories }).toEqual(paid);
   });
+});
+
+describe('the update address of a Mac pack', () => {
+  const address = 'http://127.0.0.1:47824/releases.json';
+
+  it('is the built-in one unless the variable names another', () => {
+    expect(updatesAddress({})).toBeNull();
+    expect(updatesAddress({ HOWDUNNIT_UPDATES_URL: '' })).toBeNull();
+    expect(updatesAddress({ HOWDUNNIT_UPDATES_URL: address })).toBe(address);
+  });
+
+  it.each(['CSC_LINK', 'APPLE_API_KEY', 'APPLE_ID', 'APPLE_KEYCHAIN_PROFILE'])(
+    'refuses another address beside %s, which is for a release',
+    (name) => {
+      expect(() => updatesAddress({ HOWDUNNIT_UPDATES_URL: address, [name]: 'x' })).toThrow(name);
+      expect(updatesAddress({ [name]: 'x' })).toBeNull();
+    },
+  );
 });
 
 describe('tile images', () => {

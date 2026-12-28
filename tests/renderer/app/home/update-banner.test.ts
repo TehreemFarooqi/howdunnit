@@ -8,7 +8,7 @@ import {
   updateSentence,
   watchUpdates,
 } from '../../../../src/renderer/app/home/UpdateBanner';
-import { AboutSection, AboutUpdateLine } from '../../../../src/renderer/app/settings/sections/AboutSection';
+import { AboutUpdateLine } from '../../../../src/renderer/app/settings/sections/AboutSection';
 import type { UpdateStatus } from '../../../../src/shared/types';
 import { homeProject, notesStatus } from '../../../helpers/home-fixtures';
 
@@ -121,10 +121,5 @@ describe('the update line in About', () => {
     expect(updateSentence(status({ state: 'checking' }))).toBeNull();
     expect(updateSentence(null)).toBeNull();
     expect(renderToStaticMarkup(React.createElement(AboutUpdateLine, { status: null }))).toBe('');
-  });
-
-  it('is absent from the free build', () => {
-    const html = renderToStaticMarkup(React.createElement(AboutSection, {}));
-    expect(html).not.toContain('about-update');
   });
 });

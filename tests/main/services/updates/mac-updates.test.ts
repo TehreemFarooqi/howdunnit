@@ -1,6 +1,11 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MacUpdates, updateBlock, type MacUpdatesDeps } from '../../../../src/main/services/updates/mac-updates';
+import {
+  applicationsCopy,
+  MacUpdates,
+  updateBlock,
+  type MacUpdatesDeps,
+} from '../../../../src/main/services/updates/mac-updates';
 import type { UpdateBlock } from '../../../../src/shared/types';
 
 // Electron's updater is handed in by every test; the module's own is never reached.
@@ -81,10 +86,11 @@ describe('checking', () => {
   it('sets the one address and checks a minute after start, then every six hours', async () => {
     const m = make();
     m.updates.start();
-    expect(m.updater.setFeedURL).toHaveBeenCalledExactlyOnceWith({ url: URL_, serverType: 'json' });
     await pass(MINUTE - 1);
+    expect(m.updater.setFeedURL).not.toHaveBeenCalled();
     expect(m.updater.checkForUpdates).not.toHaveBeenCalled();
     await pass(1);
+    expect(m.updater.setFeedURL).toHaveBeenCalledExactlyOnceWith({ url: URL_, serverType: 'json' });
     expect(m.updater.checkForUpdates).toHaveBeenCalledTimes(1);
     expect(m.updates.status().state).toBe('checking');
     m.updater.emit('update-not-available');
@@ -156,15 +162,19 @@ describe('checking', () => {
     expect(m.updater.checkForUpdates).toHaveBeenCalledTimes(2);
   });
 
-  it('an updater that throws while being set up does not end the app, and reads as failed', async () => {
+  it('an updater that throws while being set up does not end the app, reads as failed, and is set up again', async () => {
     const m = make();
-    m.updater.setFeedURL.mockImplementation(() => {
+    m.updater.setFeedURL.mockImplementationOnce(() => {
       throw new Error('Could not get code signature');
     });
-    expect(() => m.updates.start()).not.toThrow();
+    m.updates.start();
+    await pass(MINUTE);
     expect(m.updates.status().state).toBe('failed');
-    await pass(24 * HOUR);
     expect(m.updater.checkForUpdates).not.toHaveBeenCalled();
+    await pass(6 * HOUR);
+    expect(m.updater.setFeedURL).toHaveBeenCalledTimes(2);
+    expect(m.updater.checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(m.updates.status().state).toBe('checking');
   });
 
   it('tells of each change of state', async () => {
@@ -237,19 +247,22 @@ describe('what stops a restart', () => {
 
 describe('a first start outside the Applications folder', () => {
   type Conflict = 'exists' | 'existsAndRunning';
-  function dialogs(response: number, conflict?: Conflict) {
-    const shown: { message: string; buttons: string[] }[] = [];
+  function dialogs(response: number, over: { conflict?: Conflict; there?: boolean[] } = {}) {
+    const shown: { message: string; detail: string; buttons: string[] }[] = [];
     const moved: boolean[] = [];
+    // What each look into the Applications folder finds, in order; the last one holds from then on.
+    const there = [...(over.there ?? [false])];
     return {
       shown,
       moved,
       io: {
-        show: vi.fn(async (o: { message: string; buttons: string[] }) => {
+        show: vi.fn(async (o: { message: string; detail: string; buttons: string[] }) => {
           shown.push(o);
-          return { response: shown.length === 1 ? response : 0 };
+          return { response: o.buttons.length > 1 ? response : 0 };
         }),
+        copyThere: vi.fn(() => (there.length > 1 ? there.shift()! : there[0]!)),
         move: vi.fn((handler: (c: Conflict) => boolean) => {
-          const go = conflict ? handler(conflict) : true;
+          const go = over.conflict ? handler(over.conflict) : true;
           moved.push(go);
           return go;
         }),
@@ -261,12 +274,20 @@ describe('a first start outside the Applications folder', () => {
     m.state.inApplications = false;
     return m;
   };
+  const expectAnotherCopy = (d: ReturnType<typeof dialogs>): void => {
+    const last = d.shown.at(-1)!;
+    expect(last.buttons).toEqual(['OK']);
+    expect(last.message).toContain('Another copy');
+    expect(last.detail).toContain('does not update itself');
+    expect(last.detail).toContain('Finder');
+  };
 
   it('offers to move the app, and moves it on a yes', async () => {
     const d = dialogs(0);
     await outside().updates.offerMove(d.io);
     expect(d.shown[0]!.buttons).toEqual(['Move to Applications', 'Not now']);
     expect(d.moved).toEqual([true]);
+    expect(d.shown).toHaveLength(1);
   });
 
   it('does nothing on Not now', async () => {
@@ -275,28 +296,46 @@ describe('a first start outside the Applications folder', () => {
     expect(d.io.move).not.toHaveBeenCalled();
   });
 
-  it('replaces a copy that is there and not running', async () => {
-    const d = dialogs(0, 'exists');
+  it('with a copy already there, offers no move, says so, and asks Electron for nothing', async () => {
+    const d = dialogs(0, { there: [true] });
     await outside().updates.offerMove(d.io);
-    expect(d.moved).toEqual([true]);
+    expect(d.io.move).not.toHaveBeenCalled();
     expect(d.shown).toHaveLength(1);
+    expectAnotherCopy(d);
   });
 
-  it('leaves a running copy alone and says so', async () => {
-    const d = dialogs(0, 'existsAndRunning');
+  it('looks again after the yes: a copy put there while the dialog was open is not moved over', async () => {
+    const d = dialogs(0, { there: [false, true] });
+    await outside().updates.offerMove(d.io);
+    expect(d.io.move).not.toHaveBeenCalled();
+    expectAnotherCopy(d);
+  });
+
+  it.each(['exists', 'existsAndRunning'] as const)('never lets Electron go on over a copy (%s)', async (conflict) => {
+    const d = dialogs(0, { conflict });
     await outside().updates.offerMove(d.io);
     expect(d.moved).toEqual([false]);
     expect(d.shown).toHaveLength(2);
-    expect(d.shown[1]!.message).toContain('running');
+    expectAnotherCopy(d);
   });
 
   it('says so when the move throws', async () => {
     const d = dialogs(0);
     d.io.move.mockImplementation(() => {
-      throw new Error('denied');
+      throw new Error('Failed to copy current bundle to the applications folder');
     });
     await outside().updates.offerMove(d.io);
     expect(d.shown).toHaveLength(2);
+    expect(d.shown[1]!.message).toContain('could not be moved');
+  });
+
+  it('says nothing when the person cancelled the password question', async () => {
+    const d = dialogs(0);
+    d.io.move.mockImplementation(() => {
+      throw new Error('User rejected the authorization request');
+    });
+    await outside().updates.offerMove(d.io);
+    expect(d.shown).toHaveLength(1);
   });
 
   it('asks nothing inside Applications, or in a build that does not update itself', async () => {
@@ -304,6 +343,13 @@ describe('a first start outside the Applications folder', () => {
       const d = dialogs(0);
       await m.updates.offerMove(d.io);
       expect(d.io.show).not.toHaveBeenCalled();
+      expect(d.io.copyThere).not.toHaveBeenCalled();
     }
+  });
+
+  it("looks for the running bundle's own name in the Applications folder", () => {
+    expect(applicationsCopy('/Users/a/Downloads/Howdunnit 2.app/Contents/MacOS/Howdunnit')).toBe(
+      '/Applications/Howdunnit 2.app',
+    );
   });
 });

@@ -35,8 +35,9 @@ const IN_SRC = {
   },
   // Electron's updater downloads and installs a new app (T40): one module sets its address and drives it.
   autoUpdater: {
-    regex: '^electron$',
-    importNames: ['autoUpdater'],
+    regex: '^electron(/main)?$',
+    // `default` too: `import electron from 'electron'` reaches the updater as `electron.autoUpdater`.
+    importNames: ['autoUpdater', 'default'],
     message: "Only src/main/services/updates/mac-updates.ts uses Electron's autoUpdater.",
   },
   // The account session token is read and written by the account service; provider-context.ts reads it for a call.

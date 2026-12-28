@@ -21,3 +21,6 @@ export function testSigning(env: Record<string, string | undefined>): boolean;
 export function testCopy(env: Record<string, string | undefined>): boolean;
 /** The release entitlements plus what a test certificate needs. */
 export function withTestEntitlements(plist: string): string;
+
+/** The other update address a Mac pack is built to ask, or null; refused beside what a release has. */
+export function updatesAddress(env: Record<string, string | undefined>): string | null;
