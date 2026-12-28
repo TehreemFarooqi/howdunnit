@@ -11,6 +11,7 @@ import { PlanStep } from '../plans/PlanStep';
 import { buildRequest, prepareReducer } from './prepare-flow';
 import { ProjectCard } from './ProjectCard';
 import { MissingBanner } from './MissingBanner';
+import { UpdateBanner } from './UpdateBanner';
 import { AccountBanner } from '../account/AccountBanner';
 import { Welcome } from '../account/Welcome';
 import { ACCOUNT_CARD_LINES, homeBody, isBlocked, type AccountView } from '../account/account-view';
@@ -53,6 +54,8 @@ export interface HomeViewProps {
   provider?: string;
   /** Reads the account state again (the banner's Try again). */
   onAccountRetry?: () => void | Promise<void>;
+  /** The banner of a downloaded update (the paid Mac app). */
+  update?: React.ReactNode;
   /** The prepare sheet, when open. The page behind it is inert, so a screen reader sees one primary button. */
   sheet?: React.ReactNode;
 }
@@ -80,6 +83,7 @@ export function HomeView({
   provider = '',
   onAccountRetry = () => undefined,
   sheet = null,
+  update = null,
 }: HomeViewProps): React.JSX.Element | null {
   const body = homeBody(projects.length, account);
   const accountBanner = isBlocked(account) ? (
@@ -106,7 +110,12 @@ export function HomeView({
           connecting={connecting}
           connectError={connectError}
           inert={sheet !== null}
-          notice={accountBanner}
+          notice={
+            <>
+              {update}
+              {accountBanner}
+            </>
+          }
           account={isAccountProviderId(provider)}
         />
         {sheet}
@@ -140,6 +149,7 @@ export function HomeView({
               </button>
             </div>
           </div>
+          {update}
           {accountBanner}
           {banner !== null && (
             // One banner for every project: the cards only say what is missing, short, beside what is greyed out.
@@ -440,6 +450,9 @@ export function Home({
         void refresh();
       }}
       sheet={sheet}
+      update={
+        <UpdateBanner preparing={projects.some((p) => p.indexing) || Object.values(notes).some((n) => n.running)} />
+      }
     />
   );
 }
