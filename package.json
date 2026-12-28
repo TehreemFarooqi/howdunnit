@@ -67,6 +67,12 @@
       "appimage": "1.0.3"
     },
     "beforePack": "./scripts/mac-package.mjs",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "win": {
       "icon": "build/icon.ico",
       "target": [

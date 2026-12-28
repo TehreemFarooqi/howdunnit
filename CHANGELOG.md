@@ -4,6 +4,10 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+
+- **The packed app cannot be started as a plain Node or with a debugger.** It ignores `ELECTRON_RUN_AS_NODE` and `--inspect`, and loads its code only from its own archive, which Windows and macOS builds check before they use it. With the Howdunnit account (Store builds only), it also ignores `NODE_OPTIONS` and `NODE_EXTRA_CA_CERTS`.
+
 ### Fixed
 
 - **Signing in no longer waits for minutes on a server that does not answer.** With the Howdunnit account (Store builds only), **Use code** gives up after 15 seconds, says Howdunnit could not be reached and lets you sign in again.

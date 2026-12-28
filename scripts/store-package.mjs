@@ -52,6 +52,8 @@ export function storeConfig(build, pkg, env) {
   delete config.dmg;
   delete config.linux;
   delete config.nsis;
+  // The paid app's account traffic must not trust a certificate added through NODE_OPTIONS or NODE_EXTRA_CA_CERTS.
+  config.electronFuses = { ...config.electronFuses, enableNodeOptionsEnvironmentVariable: false };
   config.files = config.files.map(toStoreOut);
   config.win = { ...config.win, target: ['appx'], files: config.win.files.map(toStoreOut) };
   config.artifactName = 'howdunnit-store-${version}-${arch}.${ext}';

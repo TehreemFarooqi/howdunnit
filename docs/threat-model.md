@@ -160,7 +160,9 @@ Enforced in `.github/workflows/ci.yml`, `.github/dependabot.yml` and `scripts/li
 
 No installer is downloaded. `npm run setup` builds the installer on the user's own PC from the source they cloned, after `npm ci` installs the dependencies the lockfile pins, and runs it from there. The release workflow packs a Windows x64 installer, a Windows arm64 installer, a Linux AppImage and deb, and an Apple silicon disk image and zip, only to prove they still pack, and attaches none to the release.
 
-Enforced in `scripts/setup.mjs` and `.github/workflows/release.yml`.
+The packed app refuses another program's request to run it as plain Node (`ELECTRON_RUN_AS_NODE`) or with a Node debugger (`--inspect`). It loads its code only from its own archive, and on Windows and macOS checks that archive against the hash built into it. In the Store build it also ignores `NODE_OPTIONS` and `NODE_EXTRA_CA_CERTS`, so neither can add a certificate the account traffic would trust. These are Electron fuses, set in `package.json` and `scripts/store-package.mjs` when the app is packed; `scripts/check-package.mjs` reads them back from the packed program.
+
+Enforced in `scripts/setup.mjs`, `.github/workflows/release.yml`, `package.json` (`build.electronFuses`), `scripts/store-package.mjs` and `scripts/check-package.mjs`.
 
 ### T18. Screen video is captured alongside loopback audio
 

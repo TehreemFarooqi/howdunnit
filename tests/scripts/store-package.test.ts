@@ -73,6 +73,11 @@ describe('storeConfig', () => {
     expect(build).toBeGreaterThanOrEqual(22000);
   });
 
+  it('turns NODE_OPTIONS off in the paid app and leaves it alone in the free one', () => {
+    expect(config().electronFuses).toEqual({ ...pkg.build.electronFuses, enableNodeOptionsEnvironmentVariable: false });
+    expect(pkg.build.electronFuses).not.toHaveProperty('enableNodeOptionsEnvironmentVariable');
+  });
+
   it('leaves the free app build untouched', () => {
     const before = JSON.stringify(pkg.build);
     config();

@@ -3,6 +3,9 @@
  *  `arch` is the `--arch=` override (`x64` or `arm64`); omit it to infer the arch.
  *  `platform` is `win32`, `darwin` or `linux`; omit it to check a Windows package. */
 export function checkPackage(dir: string, arch?: string, platform?: string): string[];
+/** What is wrong with the fuses of the packed program in `dir`: an empty list when they are as they should be.
+ *  `platform` is `win32`, `darwin` or `linux`; omit it to check a Windows package. */
+export function checkFuses(dir: string, platform?: string): string[];
 /** The `--arch=` value from the command line, or undefined when the flag was omitted. */
 export function readArchOption(argv: readonly string[]): string | undefined;
 /** The `--platform=` value from the command line, or undefined when the flag was omitted. */
