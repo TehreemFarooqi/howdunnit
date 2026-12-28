@@ -105,7 +105,8 @@ export async function serve(zip, requests) {
     ],
   });
   const server = http.createServer((request, response) => {
-    console.log('request', request.method, request.url, request.headers['user-agent']);
+    // All of it: what an update check shows of the computer is what the privacy page says.
+    console.log('request', request.method, request.url, JSON.stringify(request.headers));
     requests.push({ line: `${request.method} ${request.url}`, agent: request.headers['user-agent'] ?? '' });
     if (request.url === '/releases.json') {
       response.setHeader('content-type', 'application/json');
