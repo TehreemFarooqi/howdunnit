@@ -461,6 +461,25 @@ jobs:
             "com.apple.security.cs.disable-library-validation": true,
             "com.apple.security.device.audio-input": true
           }' "$RUNNER_TEMP/entitlements.json"
+      # The check a release must pass (.github/workflows/release-mac-account.yml), shown to work before anything is
+      # released: it fails this package, signed for testing, and names why.
+      - name: The release signature check refuses the test-signed package
+        run: |
+          out=$RUNNER_TEMP/signature-check
+          if node scripts/check-mac-signature.mjs --team=ABCDE12345 \
+            release/store-mac/Howdunnit-*-arm64.dmg release/store-mac/Howdunnit-*-arm64.zip 2> "$out"; then
+            exit 1
+          fi
+          cat "$out"
+          for item in 'disk image' 'app in the disk image' 'app in the zip'; do
+            grep -F "$item: no Developer ID Application authority" "$out"
+            grep -F "$item: the team identifier is" "$out"
+            grep -F "$item: stapler validate failed" "$out"
+            grep -F "$item: spctl does not accept it as notarized" "$out"
+          done
+          for item in 'app in the disk image' 'app in the zip'; do
+            grep -F "$item: the entitlement com.apple.security.cs.disable-library-validation is not one" "$out"
+          done
       - name: The paid app opens with the sandbox on, and keeps its own data folder
         run: |
           set -- "$PWD"/release/store-mac/mac*/Howdunnit.app

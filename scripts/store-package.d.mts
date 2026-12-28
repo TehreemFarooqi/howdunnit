@@ -24,3 +24,5 @@ export function withTestEntitlements(plist: string): string;
 
 /** The other update address a Mac pack is built to ask, or null; refused beside what a release has. */
 export function updatesAddress(env: Record<string, string | undefined>): string | null;
+/** `env` without the certificate and Apple's keys. */
+export function withoutSigningSecrets(env: Record<string, string | undefined>): Record<string, string | undefined>;

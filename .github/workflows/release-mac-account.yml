@@ -1,0 +1,147 @@
+name: release-mac-account
+# Turns a commit of main into the signed and notarized disk image and zip of the paid Mac app, checks them as a
+# customer's Mac will, and keeps them for one day for the script that publishes them. Started by hand only. It
+# publishes nothing.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+# One at a time. A run is never cancelled halfway.
+concurrency:
+  group: release-mac-account
+  cancel-in-progress: false
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only main is released
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "this runs on main only, not on $GITHUB_REF" >&2
+            exit 1
+          fi
+
+  # Every CI job on this commit, as before a release of the free app. It is given no secrets.
+  ci:
+    needs: [guard]
+    uses: ./.github/workflows/ci.yml
+
+  mac:
+    needs: [guard, ci]
+    runs-on: macos-15
+    timeout-minutes: 90
+    # Holds the certificate and Apple's key, and waits for a reviewer before this job gets them.
+    environment: mac-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache is restored in this job.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # These change what is built, so a release is made with neither.
+      - name: A release takes no other server or flavour
+        run: |
+          for name in HOWDUNNIT_SERVER_URL HOWDUNNIT_FLAVOUR; do
+            if [ -n "${!name+set}" ]; then
+              echo "$name is set; unset it" >&2
+              exit 1
+            fi
+          done
+          test "$(uname -m)" = arm64
+      # No dependency's install script runs here: the pack needs none of them.
+      - run: npm ci --ignore-scripts
+
+      # The only step that is given the secrets. scripts/store-package.mjs keeps them from the build commands it
+      # starts. electron-builder signs, notarizes and staples the app, but not the disk image, so the rest of the step
+      # does that as Apple asks: sign it, notarize it, staple it.
+      - name: Pack, sign and notarize
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_P8 APPLE_API_KEY_ID APPLE_API_ISSUER; do
+            if [ -z "${!name}" ]; then
+              echo "$name is not set in the mac-release environment" >&2
+              exit 1
+            fi
+          done
+          dir=$(mktemp -d "$RUNNER_TEMP/signing.XXXXXX")
+          keychain=$dir/signing.keychain-db
+          trap 'security delete-keychain "$keychain" 2>/dev/null || true; rm -rf "$dir"' EXIT
+          # electron-builder takes the notary key as a file.
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$dir/key.p8"
+          chmod 600 "$dir/key.p8"
+          unset APPLE_API_KEY_P8
+          export APPLE_API_KEY="$dir/key.p8"
+
+          npm run dist:store-mac
+
+          set -- release/store-mac/Howdunnit-*-arm64.dmg
+          test "$#" -eq 1
+          dmg=$1
+          printf '%s' "$CSC_LINK" | base64 --decode > "$dir/certificate.p12"
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$dir/certificate.p12" -k "$keychain" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          # shellcheck disable=SC2046 # one argument a keychain
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')
+          if [ -z "$identity" ]; then
+            echo 'CSC_LINK holds no valid Developer ID Application certificate' >&2
+            exit 1
+          fi
+          codesign --sign "$identity" --keychain "$keychain" --timestamp --identifier com.howdunnit.app.dmg "$dmg"
+
+          key=(--key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER")
+          xcrun notarytool submit "$dmg" "${key[@]}" --wait --timeout 30m --output-format json > "$dir/notary.json"
+          # The command also succeeds when Apple refuses the file: the status says which.
+          status=$(jq -r .status "$dir/notary.json")
+          if [ "$status" != Accepted ]; then
+            echo "Apple did not notarize the disk image: $status" >&2
+            xcrun notarytool log "$(jq -r .id "$dir/notary.json")" "${key[@]}" >&2
+            exit 1
+          fi
+          xcrun stapler staple "$dmg"
+
+      - name: Check the packed app
+        run: |
+          set -- release/store-mac/mac/Howdunnit.app
+          test -d "$1"
+          node scripts/check-package.mjs --platform=darwin --paid "$1/Contents"
+          node scripts/mac-package.mjs --paid release/store-mac
+          node scripts/check-refused-switches.mjs "$1/Contents/MacOS/Howdunnit"
+
+      - name: Check the signatures as a customer's Mac will
+        env:
+          TEAM: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$TEAM" ]; then
+            echo 'the variable APPLE_TEAM_ID is not set in the mac-release environment' >&2
+            exit 1
+          fi
+          # With assessments off, Gatekeeper accepts anything.
+          sudo spctl --global-enable
+          keep=$RUNNER_TEMP/keep
+          mkdir "$keep"
+          cp release/store-mac/Howdunnit-*-arm64.dmg release/store-mac/Howdunnit-*-arm64.zip "$keep"
+          node scripts/check-mac-signature.mjs --team="$TEAM" --commit="$GITHUB_SHA" \
+            --report="$keep/signature-report.json" "$keep"/*.dmg "$keep"/*.zip
+          cd "$keep"
+          shasum -a 256 *.dmg *.zip | tee SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: howdunnit-mac-account
+          path: ${{ runner.temp }}/keep
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

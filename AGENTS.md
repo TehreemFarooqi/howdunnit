@@ -83,4 +83,5 @@ Test what a user, caller or attacker could notice: behaviour, security and priva
 - `tests/fixtures/hosted-requests/` records the request shapes the app sends to the account server, and the server's allowlist is built from them. Changing a request shape the app sends (fields, tools, models, sizes) means re-recording those fixtures, or the server refuses the new shape.
 - The Store-flavour e2e build goes to `out-store/`, never `out/`: electron-builder packs `out/`, which must stay the GitHub flavour.
 - electron-builder merges a config object passed in code into package.json's `build`, joining arrays, so the GitHub flavour's files and resources come along. `npm run dist:store` passes its config as a file, which replaces `build`.
+- electron-builder notarizes and staples the Mac app but not the disk image around it, and a Mac with Gatekeeper's assessments off makes `spctl` accept anything. `release-mac-account.yml` handles both.
 - gitleaks flags fake keys built from string pieces and assigned to a name containing `KEY`, and comments quoting those pieces. Use neutral names such as `secret`.

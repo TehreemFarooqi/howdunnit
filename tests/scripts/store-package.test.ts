@@ -11,6 +11,7 @@ import {
   testSigning,
   updatesAddress,
   withTestEntitlements,
+  withoutSigningSecrets,
 } from '../../scripts/store-package.mjs';
 import pkg from '../../package.json';
 import { ROOT } from '../helpers/paths';
@@ -236,4 +237,23 @@ describe('unplated icons', () => {
       expect(pngSize(file)).toEqual({ width: size, height: size });
     },
   );
+});
+
+describe('withoutSigningSecrets', () => {
+  it("leaves the certificate and Apple's keys out of what the build commands are given, and keeps the rest", () => {
+    const secrets = [
+      'CSC_LINK',
+      'CSC_KEY_PASSWORD',
+      'APPLE_API_KEY',
+      'APPLE_API_KEY_P8',
+      'APPLE_API_KEY_ID',
+      'APPLE_API_ISSUER',
+      'APPLE_ID',
+      'APPLE_APP_SPECIFIC_PASSWORD',
+    ];
+    const env = { PATH: '/bin', HOWDUNNIT_FLAVOUR: 'store', ...Object.fromEntries(secrets.map((name) => [name, 'x'])) };
+    expect(withoutSigningSecrets(env)).toEqual({ PATH: '/bin', HOWDUNNIT_FLAVOUR: 'store' });
+    // The packer, in this process, still has them.
+    expect(env).toHaveProperty('CSC_LINK');
+  });
 });

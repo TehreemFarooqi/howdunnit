@@ -28,6 +28,17 @@ const TEST_COPY = 'HOWDUNNIT_TEST_COPY';
 const UPDATES_URL = 'HOWDUNNIT_UPDATES_URL';
 // What only a release has: the certificate file, and what makes electron-builder notarize.
 const RELEASE_VARS = ['CSC_LINK', 'APPLE_API_KEY', 'APPLE_ID', 'APPLE_KEYCHAIN_PROFILE'];
+// What signs and notarizes a release. The packer reads it in this process; the commands that build the app do not.
+const SIGNING_SECRETS = [
+  'CSC_LINK',
+  'CSC_KEY_PASSWORD',
+  'APPLE_API_KEY',
+  'APPLE_API_KEY_P8',
+  'APPLE_API_KEY_ID',
+  'APPLE_API_ISSUER',
+  'APPLE_ID',
+  'APPLE_APP_SPECIFIC_PASSWORD',
+];
 const IDENTITY_VARS = {
   identityName: 'HOWDUNNIT_APPX_IDENTITY',
   publisher: 'HOWDUNNIT_APPX_PUBLISHER',
@@ -172,6 +183,11 @@ export function updatesAddress(env) {
   return value;
 }
 
+/** `env` without the certificate and Apple's keys. */
+export function withoutSigningSecrets(env) {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !SIGNING_SECRETS.includes(name)));
+}
+
 /** The release entitlements plus what a certificate with no Apple team needs to load Electron's own libraries. */
 export function withTestEntitlements(plist) {
   const end = plist.lastIndexOf('</dict>');
@@ -203,7 +219,7 @@ async function main(root) {
     archs = args.length > 0 ? args : ['x64'];
     config = storeConfig(pkg.build, pkg, process.env);
   }
-  const env = { ...process.env, HOWDUNNIT_FLAVOUR: 'store', HOWDUNNIT_OUT_DIR: STORE_OUT };
+  const env = { ...withoutSigningSecrets(process.env), HOWDUNNIT_FLAVOUR: 'store', HOWDUNNIT_OUT_DIR: STORE_OUT };
   delete env.ELECTRON_RUN_AS_NODE;
   console.log(`store-package: building for ${env.HOWDUNNIT_SERVER_URL || 'the production server'}`);
   if (mac) console.log(`store-package: updates are asked of ${updates ?? 'the production address'}`);
