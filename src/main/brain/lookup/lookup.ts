@@ -5,7 +5,7 @@ import { countsOf } from './counts';
 import { LINK_KINDS } from './links';
 import { loadProject, type Loaded, type LoadedPiece } from './load';
 import { pickPassages } from './passages';
-import { best, blend, DIM, dot, interleave, keyScores, score, type Ranked } from './rank';
+import { best, blend, interleave, keyScores, score, type Ranked } from './rank';
 import { Slicer } from './slicer';
 import { wordsAndPairs } from './words';
 
@@ -53,17 +53,12 @@ const PLACES = 60;
 export class Lookup {
   /** The `keyScores` of the vectors asked with: ranking the pieces and telling other places need the same ones. */
   private readonly near = new WeakMap<Float32Array, Float64Array>();
-  /** True when at least one vector (piece, key or guide passage) is non-zero in this loaded project. */
-  private readonly hasVectors: boolean;
 
   private constructor(
     private readonly loaded: Loaded,
     /** What the index said it was when this was loaded; another value means it changed since. */
     readonly stamp: string,
-  ) {
-    this.hasVectors =
-      anyNonZero(loaded.rank.keyVectors) || anyNonZero(loaded.rank.textVectors) || anyNonZero(loaded.guide.vectors);
-  }
+  ) {}
 
   /** Loads a project's index into memory, giving the event loop back between turns of a few milliseconds. */
   static async load(store: Store, opts: { signal?: AbortSignal } = {}): Promise<Lookup> {
@@ -164,27 +159,6 @@ export class Lookup {
     return behindOf(this.loaded, store, question, shown);
   }
 
-  /**
-   * The highest cosine similarity of `vector` against any loaded key, piece or guide passage vector, or null when this
-   * project has no vectors loaded (callers then treat relevance as unknown rather than unrelated).
-   */
-  relevance(vector: Float32Array): number | null {
-    if (!this.hasVectors) return null;
-    let top = -1;
-    const near = this.nearness(vector);
-    for (let i = 0; i < near.length; i++) if (near[i] > top) top = near[i];
-    const { rank, guide } = this.loaded;
-    for (let i = 0; i < rank.size; i++) {
-      const s = dot(vector, rank.textVectors, i * DIM);
-      if (s > top) top = s;
-    }
-    for (let i = 0; i < guide.passages.length; i++) {
-      const s = dot(vector, guide.vectors, i * DIM);
-      if (s > top) top = s;
-    }
-    return top;
-  }
-
   /** The places whose sentence or questions mean nearly the same as what was asked, best first, each place once. */
   places(q: Question): Place[] {
     const { vector } = q;
@@ -203,9 +177,4 @@ export class Lookup {
       .slice(0, PLACES)
       .map(({ rel, l0, l1, says }) => ({ rel, l0, l1, says }));
   }
-}
-
-function anyNonZero(a: Float32Array): boolean {
-  for (let i = 0; i < a.length; i++) if (a[i] !== 0) return true;
-  return false;
 }

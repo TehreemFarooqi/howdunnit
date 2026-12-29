@@ -36,11 +36,11 @@ interface EarlyWork {
   index: number;
   /** The words of the turn at the signal, normalised. */
   words: string;
-  /** Aborts the question call and local relevance check; the call is the meeting's current one while it is out. */
+  /** Aborts the question call and the making of its vector; the call is the meeting's current one while it is out. */
   abort: AbortController;
   /** True once Deepgram's early end-of-turn signal (`eager`) arrived for these words (false while triggered only by a mid-turn `?`). */
   eagerSeen: boolean;
-  /** The call (and any local relevance check) has returned a verdict. */
+  /** The call has returned a verdict, and what it wrote has been checked for a repeat. */
   callDone: boolean;
   /** It returned no verdict (it failed): the turn is judged at its end as any turn. */
   failed?: boolean;
@@ -50,8 +50,12 @@ interface EarlyWork {
   written: { query: string; heard: string[]; vector: Float32Array | null; answer: EarlyAnswer | null } | null;
 }
 
-/** Maximum recent asked questions kept in memory for duplicate suppression. */
-const RECENT_ASKED_MAX = 5;
+interface AskedQuestion {
+  at: number;
+  query: string;
+  words: string;
+  vector: Float32Array | null;
+}
 
 function cosineDot(a: Float32Array, b: Float32Array): number {
   if (a.length !== b.length) return 0;
@@ -76,7 +80,7 @@ export interface DetectorHost {
 
 export type DetectorDeps = Pick<
   MeetingDeps,
-  'questionCall' | 'checkAutoRelevance' | 'autoAnswer' | 'startEarlyAnswer' | 'onAutoQuestion' | 'now' | 'windowChars'
+  'questionCall' | 'questionVector' | 'autoAnswer' | 'startEarlyAnswer' | 'onAutoQuestion' | 'now' | 'windowChars'
 >;
 
 /** Finds the questions of the other side for automatic answers: a question call for each turn, started at a question mark, at the early signal or at the end of the turn, and again when other words follow. */
@@ -85,18 +89,19 @@ export class QuestionDetector {
   private held: HeldQuestion | null = null;
   /**
    * Work started before one turn of the other side has ended, at a question mark or at the speech service's early signal: its question
-   * call, and the answer started when that call wrote a question. Nothing of it is shown until the turn ends with the same words;
-   * `resumed`, other words, a newer turn, a change of answer destination, a manual Ask and the end of the meeting all drop it. In memory only.
+   * call, and the answer started once that call wrote a question and the early signal, or the end of the turn, has come. Nothing of it is
+   * shown until the turn ends with the same words; `resumed`, other words, a newer turn, a change of answer destination, a manual Ask and the end of the meeting all drop it. In memory only.
    */
   private early: EarlyWork | null = null;
   /** The question call in flight for automatic answers, if any. A newer finished turn of the other side aborts it; the end and a manual Ask abort it too. */
   private callAbort: AbortController | null = null;
   /** The last question the question call wrote out, for the turn it judged, so the Answer key need not ask again for that turn. In memory only. */
   private lastWritten: { speaker: Speaker; index: number; words: string; question: string } | null = null;
-  /** The last questions an answer was started for in this meeting (heard ones only), oldest first. In memory only. */
-  private answeredList: string[] = [];
-  /** Recently asked heard questions with timestamps and optional query vectors for auto-answer dedup. In memory only. */
-  private recentAsked: Array<{ at: number; words: string; vector: Float32Array | null }> = [];
+  /**
+   * The heard questions of the last AUTO_DEDUP_WINDOW_MS that were answered or are being answered, oldest first: what the question call is
+   * told, and what a repeat is told by. One whose answer never came is taken out again. In memory only.
+   */
+  private asked: AskedQuestion[] = [];
   /** Vector from the last auto-question published, paired when noteAsked() records it moments later. In memory only. */
   private lastAutoVector: { words: string; vector: Float32Array | null } | null = null;
 
@@ -197,18 +202,31 @@ export class QuestionDetector {
     e.written?.answer?.cancel();
   }
 
-  /** An answer is being started for this question (heard questions only, typed ones never come here). The last few are told to the question call. */
-  noteAsked(query: string): void {
-    this.answeredList = [...this.answeredList, query].slice(-QUESTION_CALL_ANSWERED);
+  /**
+   * An answer is being started for this question (heard questions only, typed ones never come here). What is returned takes it back:
+   * to be called when no answer came, so that the question is answered when it is asked again.
+   */
+  noteAsked(query: string): () => void {
     const words = normalisedWords(query);
     const vector = this.lastAutoVector?.words === words ? this.lastAutoVector.vector : null;
     if (this.lastAutoVector?.words === words) this.lastAutoVector = null;
-    this.recentAsked = [...this.recentAsked, { at: this.deps.now(), words, vector }].slice(-RECENT_ASKED_MAX);
+    const mine: AskedQuestion = { at: this.deps.now(), query, words, vector };
+    this.asked = [...this.recentlyAsked(), mine];
+    return () => {
+      this.asked = this.asked.filter((q) => q !== mine);
+    };
   }
 
-  /** The questions an answer was started for in this meeting, oldest first (a copy). */
+  /** The last questions answered or being answered within AUTO_DEDUP_WINDOW_MS, oldest first. */
   answered(): string[] {
-    return [...this.answeredList];
+    return this.recentlyAsked()
+      .slice(-QUESTION_CALL_ANSWERED)
+      .map((q) => q.query);
+  }
+
+  private recentlyAsked(): AskedQuestion[] {
+    const since = this.deps.now() - AUTO_DEDUP_WINDOW_MS;
+    return this.asked.filter((q) => q.at >= since);
   }
 
   /** The question already written out for this turn with these words, or null. */
@@ -223,16 +241,14 @@ export class QuestionDetector {
   release(): void {
     this.dropHeld();
     this.abortCall();
-    this.recentAsked = [];
+    this.asked = [];
     this.lastAutoVector = null;
   }
 
-  /** True when an identical or semantically duplicate question was already answered within AUTO_DEDUP_WINDOW_MS. */
+  /** True when the same question, by its words or its meaning, was answered or is being answered since AUTO_DEDUP_WINDOW_MS ago. */
   private isDuplicate(query: string, vector: Float32Array | null): boolean {
-    const now = this.deps.now();
     const words = normalisedWords(query);
-    for (const r of this.recentAsked) {
-      if (now - r.at > AUTO_DEDUP_WINDOW_MS) continue;
+    for (const r of this.recentlyAsked()) {
       if (words !== '' && r.words === words) return true;
       if (vector && r.vector && cosineDot(vector, r.vector) >= AUTO_DEDUP_MIN_COS) return true;
     }
@@ -291,7 +307,7 @@ export class QuestionDetector {
     }
   }
 
-  /** The question call started at the early signal is back. A relevant, non-duplicate question starts the answer once `eager` or `end` has arrived; a skip is final for this turn, a failure is not. */
+  /** The question call started at the early signal is back. A question that is not a repeat starts the answer once `eager` or `end` has arrived; a skip is final for this turn, a failure is not. */
   private async earlyQuestionWritten(early: EarlyWork, out: QuestionCallOutcome): Promise<void> {
     try {
       if (this.early !== early) return; // dropped: the speaker carried on, a newer turn, or the end
@@ -324,17 +340,16 @@ export class QuestionDetector {
         return;
       }
       let vector: Float32Array | null = null;
-      if (this.deps.checkAutoRelevance) {
-        const rel = await Promise.resolve()
-          .then(() => this.deps.checkAutoRelevance!(this.host.project, query, early.abort.signal))
-          .catch(() => ({ relevant: true, vector: null }));
+      if (this.deps.questionVector) {
+        vector = await Promise.resolve()
+          .then(() => this.deps.questionVector!(query, early.abort.signal))
+          .catch(() => null);
         if (this.early !== early) return;
         if (early.abort.signal.aborted || !this.host.listening()) return this.cancelEarly();
         if (!this.deps.autoAnswer?.() || !this.host.autoHolds()) return this.cancelEarly();
         const turnAfter = this.host.tail.turns().find((x) => x.speaker === judged.speaker && x.index === judged.index);
         if (!turnAfter || normalisedWords(turnAfter.text) !== early.words) return this.cancelEarly();
-        vector = rel.vector;
-        if (!rel.relevant || this.isDuplicate(query, vector)) {
+        if (this.isDuplicate(query, vector)) {
           if (this.callAbort === early.abort) this.callAbort = null;
           early.callDone = true;
           if (early.confirmed) this.early = null;
@@ -387,7 +402,7 @@ export class QuestionDetector {
     this.deps.onAutoQuestion?.();
   }
 
-  /** The question call of an automatic answer is back. Only the call still current for this meeting counts; a skip, unrelated question, duplicate or failure does nothing. */
+  /** The question call of an automatic answer is back. Only the call still current for this meeting counts; a skip, a repeat or a failure does nothing. */
   private async questionWritten(
     mine: AbortController,
     judged: { speaker: Speaker; index: number },
@@ -420,17 +435,16 @@ export class QuestionDetector {
         return;
       }
       let vector: Float32Array | null = null;
-      if (this.deps.checkAutoRelevance) {
-        const rel = await Promise.resolve()
-          .then(() => this.deps.checkAutoRelevance!(this.host.project, query, mine.signal))
-          .catch(() => ({ relevant: true, vector: null }));
+      if (this.deps.questionVector) {
+        vector = await Promise.resolve()
+          .then(() => this.deps.questionVector!(query, mine.signal))
+          .catch(() => null);
         if (this.callAbort !== mine) return;
         if (mine.signal.aborted || !this.host.listening() || !this.deps.autoAnswer?.() || !this.host.autoHolds()) {
           this.callAbort = null;
           return;
         }
-        vector = rel.vector;
-        if (!rel.relevant || this.isDuplicate(query, vector)) {
+        if (this.isDuplicate(query, vector)) {
           this.callAbort = null;
           return;
         }

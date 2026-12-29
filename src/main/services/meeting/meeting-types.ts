@@ -85,14 +85,10 @@ export interface MeetingDeps {
    */
   questionCall?(call: QuestionCallRequest, signal: AbortSignal): Promise<QuestionCallOutcome>;
   /**
-   * Local relevance check for an automatically detected question, in main and without a model call. Absent means every
-   * detected question passes (used by tests that do not exercise the lookup). Manual Asks never call this.
+   * The vector of a question the question call wrote, made on this computer, for telling that it repeats one just asked; null when
+   * there is none. Absent means only the same words are a repeat.
    */
-  checkAutoRelevance?(
-    projectId: string,
-    query: string,
-    signal: AbortSignal,
-  ): Promise<{ relevant: boolean; vector: Float32Array | null }>;
+  questionVector?(query: string, signal: AbortSignal): Promise<Float32Array | null>;
   /**
    * Starts the lookup and the answer for a question the question call wrote at the speech service's early end-of-turn signal, holding
    * everything the answer says until the turn is known to be over. Null when it cannot be started now (another answer is being written):

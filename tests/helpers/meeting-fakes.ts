@@ -40,6 +40,6 @@ export function fakeMeetingApi() {
     activeTopic: vi.fn(() => ({ ids: [] as string[], titles: [] as string[] })),
     topicSettled: vi.fn(() => Promise.resolve()),
     writeOutAsk: vi.fn(async (): ReturnType<MeetingApi['writeOutAsk']> => null),
-    noteAsked: vi.fn((_query: string) => undefined),
+    noteAsked: vi.fn((_query: string) => vi.fn()),
   } satisfies MeetingApi;
 }

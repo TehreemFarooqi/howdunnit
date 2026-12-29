@@ -3,11 +3,11 @@ import type { Speaker } from '../../../shared/types';
 import { judgedPart } from './question-rules';
 
 // The question call: one small model call that writes the question out in full when the last turn heard asks something. The rules in
-// question-rules.ts run first: when they say the turn asks, the call writes the question out and skips only social talk (mode 'ask'); when
-// they are unsure, the call decides whether anything is asked (mode 'unsure'). It never judges whether the question is about the project: the answer does,
-// quietly. Pure: this file builds the request text and reads the reply, and sends nothing. Everything in the request that comes from the
-// meeting is untrusted speech and is fenced as data (shared/evidence.ts); the reply is data too, and only two shapes of it count: the word
-// SKIP, or one line.
+// question-rules.ts run first: when they say the turn asks, the call writes the question out and skips only social talk and a question
+// already answered (mode 'ask'); when they are unsure, the call decides whether anything is asked (mode 'unsure'). It never judges whether
+// the question is about the project: the answer does, quietly. Pure: this file builds the request text and reads the reply, and sends
+// nothing. Everything in the request that comes from the meeting is untrusted speech and is fenced as data (shared/evidence.ts); the reply
+// is data too, and only two shapes of it count: the word SKIP, or one line.
 
 export const QUESTION_CALL_TURNS = 6;
 /** Of a turn before the one to judge, the call gets at most this many characters, from its end: the words nearest to the question. */
@@ -17,7 +17,7 @@ export const QUESTION_CALL_REPLY_CHARS = 300;
 /** The call may write at most this many tokens: a question is one line. */
 export const QUESTION_CALL_MAX_TOKENS = 60;
 
-/** 'ask': the rules found that the last turn asks something, so the call writes it out and skips only social talk. 'unsure': the call decides. */
+/** 'ask': the rules found that the last turn asks something, so the call writes it out and skips only social talk and a question already answered. 'unsure': the call decides. */
 export type QuestionCallMode = 'ask' | 'unsure';
 
 export interface QuestionCallInput {
@@ -49,7 +49,7 @@ export const REPLY_ONE_LINE = `Your reply is ${THE_LINE}`;
 export const LAST_TURN_TO_JUDGE = 'The turn to judge is the last line of the transcript above.';
 export const LAST_TURN_TO_WRITE_OUT = 'The question to write out is in the last line of the transcript above.';
 
-// The rules found that the last turn asks something: the call writes it out, unless it is social talk.
+// The rules found that the last turn asks something: the call writes it out, unless it is social talk or was already answered.
 const RULES_ASK = [
   'You are given the last turns of a meeting. The last turn of the transcript asks the others for something: a question, a request for information, an explanation or a decision, whoever it is addressed to.',
   WRITE_OUT,

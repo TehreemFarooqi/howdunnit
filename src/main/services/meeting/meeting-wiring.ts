@@ -192,12 +192,8 @@ export function realMeetingDeps(
         signal,
       );
     },
-    checkAutoRelevance: (projectId, query, signal) =>
-      lookups.checkAutoRelevance(indexPathFor(projectId), query, {
-        embedder: loadedEmbedder(),
-        ms: SEMANTIC_ASK_MS,
-        signal,
-      }),
+    questionVector: (query, signal) =>
+      lookups.questionVector(query, { embedder: loadedEmbedder(), ms: SEMANTIC_ASK_MS, signal }),
     topicSearch: (text, projectId) => topicSearchForProject(projectId, text),
     // Matching by meaning is an extra: load the local model and build the vectors of the notes in the background.
     warmTopics: (projectId) => {

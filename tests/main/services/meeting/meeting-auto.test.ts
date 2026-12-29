@@ -311,6 +311,18 @@ describe('the questions already answered, told to the question call', () => {
     expect(s.ask.mock.calls[0][0].answered).toEqual(['q two', 'q three', 'q four']);
   });
 
+  it('are only those of the last two minutes, so that a question asked again later is answered again', async () => {
+    let clock = 0;
+    const s = await setup({ now: () => clock });
+    s.svc.noteAsked('q one');
+    clock += 90_000;
+    s.svc.noteAsked('q two');
+    clock += 60_000;
+    s.say(0, 'How does the worker retry a failed job');
+    await flush();
+    expect(s.ask.mock.calls[0][0].answered).toEqual(['q two']);
+  });
+
   it('are cleared when the meeting ends, and the next meeting starts with none', async () => {
     const notes = [1, 2].map(() => ({
       projectId: 'p1',

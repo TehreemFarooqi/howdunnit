@@ -64,29 +64,6 @@ describe('the question call of automatic answers', () => {
     }
   });
 
-  it('an auto-question rejected by the local relevance check starts no early answer and fires no card', async () => {
-    const tail = new TranscriptTail();
-    tail.apply({ kind: 'end', turnIndex: 0, text: 'What is the weather in Lisbon?' }, 'others', 0);
-    let cards = 0;
-    let answers = 0;
-    const det = new QuestionDetector(
-      { project: 'p1', tail, listening: () => true, autoHolds: () => true },
-      {
-        questionCall: async () => ({ ok: true, result: { kind: 'question', text: 'What is the weather in Lisbon?' } }),
-        checkAutoRelevance: async () => ({ relevant: false, vector: null }),
-        autoAnswer: () => true,
-        now: () => 0,
-        windowChars: () => 4000,
-        onAutoQuestion: () => void cards++,
-        startEarlyAnswer: () => (answers++, null),
-      },
-    );
-    det.finalTurn(0);
-    await new Promise((r) => setTimeout(r, 0));
-    expect([cards, answers]).toEqual([0, 0]);
-    expect(det.takeHeld()).toBeNull();
-  });
-
   it('silently skips an exact or semantically duplicate auto-question within the dedup window, and answers again after it', async () => {
     const vecA = new Float32Array(384);
     vecA[0] = 1;
@@ -109,7 +86,7 @@ describe('the question call of automatic answers', () => {
       { project: 'p1', tail, listening: () => true, autoHolds: () => true },
       {
         questionCall: async () => ({ ok: true, result: { kind: 'question', text: reply } }),
-        checkAutoRelevance: async (_p, q) => ({ relevant: true, vector: vectors[q] ?? null }),
+        questionVector: async (q) => vectors[q] ?? null,
         autoAnswer: () => true,
         now: () => clock,
         windowChars: () => 4000,
@@ -146,11 +123,64 @@ describe('the question call of automatic answers', () => {
     expect(cards).toBe(3);
   });
 
-  it('aborts an in-flight relevance check when the speaker resumes or the turn moves on, and publishes nothing', async () => {
+  it('answers a question again when its first answer never came, and still tells the call only of the answered ones', async () => {
+    const QUESTION = 'How does the worker retry a failed job?';
+    const tail = new TranscriptTail();
+    const requests: QuestionCallRequest[] = [];
+    const det = new QuestionDetector(
+      { project: 'p1', tail, listening: () => true, autoHolds: () => true },
+      {
+        questionCall: async (r) => (requests.push(r), { ok: true, result: { kind: 'question', text: QUESTION } }),
+        questionVector: async () => new Float32Array(384).fill(0.05),
+        autoAnswer: () => true,
+        now: () => 0,
+        windowChars: () => 4000,
+      },
+    );
+    const asked = async (index: number) => {
+      tail.apply({ kind: 'end', turnIndex: index, text: QUESTION }, 'others', 0);
+      det.finalTurn(index);
+      await new Promise((r) => setTimeout(r, 0));
+      return det.takeHeld();
+    };
+    expect(await asked(0)).not.toBeNull();
+    const notAnswered = det.noteAsked(QUESTION);
+    expect(await asked(1)).toBeNull(); // its answer is being written: the repeat waits for that one
+    notAnswered();
+    expect(await asked(2)).not.toBeNull();
+    expect(requests.map((r) => r.answered)).toEqual([[], [QUESTION], []]);
+    // Taking back the first does not touch the same question asked again since.
+    det.noteAsked(QUESTION);
+    notAnswered();
+    expect(await asked(3)).toBeNull();
+  });
+
+  it('knows a repeat of the last two minutes however many questions came between', async () => {
+    const tail = new TranscriptTail();
+    let reply = '';
+    const det = new QuestionDetector(
+      { project: 'p1', tail, listening: () => true, autoHolds: () => true },
+      {
+        questionCall: async () => ({ ok: true, result: { kind: 'question', text: reply } }),
+        autoAnswer: () => true,
+        now: () => 0,
+        windowChars: () => 4000,
+      },
+    );
+    const first = 'How does the worker retry a failed job?';
+    for (const q of [first, 'a?', 'b?', 'c?', 'd?', 'e?', 'f?']) det.noteAsked(q);
+    reply = first;
+    tail.apply({ kind: 'end', turnIndex: 0, text: first }, 'others', 0);
+    det.finalTurn(0);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(det.takeHeld()).toBeNull();
+  });
+
+  it('drops a question whose vector is still being made when the speaker resumes or the turn moves on, and publishes nothing', async () => {
     const tail = new TranscriptTail();
     tail.apply({ kind: 'eager', turnIndex: 0, text: 'How does the worker retry a failed job?' }, 'others', 0);
-    let resolveRel!: (r: { relevant: boolean; vector: Float32Array | null }) => void;
-    let relSignal!: AbortSignal;
+    let resolveVector!: (v: Float32Array | null) => void;
+    let vectorSignal!: AbortSignal;
     let cards = 0;
     let answers = 0;
     const det = new QuestionDetector(
@@ -160,9 +190,9 @@ describe('the question call of automatic answers', () => {
           ok: true,
           result: { kind: 'question', text: 'How does the worker retry a failed job?' },
         }),
-        checkAutoRelevance: (_p, _q, signal) => {
-          relSignal = signal;
-          return new Promise((r) => (resolveRel = r));
+        questionVector: (_q, signal) => {
+          vectorSignal = signal;
+          return new Promise((r) => (resolveVector = r));
         },
         autoAnswer: () => true,
         now: () => 0,
@@ -173,11 +203,11 @@ describe('the question call of automatic answers', () => {
     );
     det.eager(0);
     await new Promise((r) => setTimeout(r, 0));
-    expect(relSignal.aborted).toBe(false);
-    // Speaker resumes while checkAutoRelevance is still pending.
+    expect(vectorSignal.aborted).toBe(false);
+    // Speaker resumes while the vector is still being made.
     det.resumed(0);
-    expect(relSignal.aborted).toBe(true);
-    resolveRel({ relevant: true, vector: null });
+    expect(vectorSignal.aborted).toBe(true);
+    resolveVector(null);
     await new Promise((r) => setTimeout(r, 0));
     expect([cards, answers]).toEqual([0, 0]);
     expect(det.takeHeld()).toBeNull();

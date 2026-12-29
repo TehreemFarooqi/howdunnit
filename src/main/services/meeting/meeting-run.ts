@@ -37,7 +37,7 @@ export type RunDeps = DetectorDeps & Pick<MeetingDeps, 'answerDestination' | 'on
 export function runDeps(d: MeetingDeps): RunDeps {
   return {
     questionCall: d.questionCall,
-    checkAutoRelevance: d.checkAutoRelevance,
+    questionVector: d.questionVector,
     autoAnswer: d.autoAnswer,
     startEarlyAnswer: d.startEarlyAnswer,
     onAutoQuestion: d.onAutoQuestion,

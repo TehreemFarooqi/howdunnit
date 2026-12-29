@@ -13,14 +13,7 @@ import { notesInUse, readConsent } from '../notes/notes-usable';
 
 /** The heard turns that count as what was said before. */
 const TALK_TURNS = 14;
-/**
- * Minimum cosine similarity against a project's loaded vectors for an automatically detected meeting question to run an
- * answer call. Calibrated across 6 prepared repos (60/60 real meeting questions and 48/48 standalone questions >= 0.64;
- * 0 non-duplicate code/why/other_code questions lost across 14 dev+holdout meetings). Manual Asks and typed questions
- * never use this gate.
- */
-export const AUTO_RELEVANCE_MIN_COS = 0.64;
-/** Maximum cached query vectors kept in memory so an answer's `find` reuses the vector made by `checkAutoRelevance`. */
+/** Maximum cached query vectors kept in memory so an answer's `find` reuses the vector made by `questionVector`. */
 const QUERY_VECTOR_CACHE_MAX = 8;
 
 type Held = 'active' | 'meeting';
@@ -42,7 +35,7 @@ export class Lookups {
   private readonly entries = new Map<string, Entry>();
   private readonly held: Partial<Record<Held, string>> = {};
   /** Short-lived in-memory cache of query vectors, keyed by question text; cleared when a meeting ends or a project is dropped. */
-  private readonly queryVectors = new Map<string, Float32Array>();
+  private queryVectors = new Map<string, Float32Array>();
 
   /** True while a lookup of this index is in memory. */
   holds(dbPath: string): boolean {
@@ -65,7 +58,7 @@ export class Lookups {
 
   /** The meeting is over: its project is let go, unless it is the active one or a question still waits for it. */
   endMeeting(): void {
-    this.queryVectors.clear();
+    this.queryVectors = new Map(); // a new one: a vector still being made then lands in the old
     const path = this.held.meeting;
     delete this.held.meeting;
     if (path !== undefined && path !== this.held.active && !this.entries.get(path)?.holds) this.drop(path);
@@ -73,7 +66,7 @@ export class Lookups {
 
   /** Forgets this index and stops its load: the project, its index or its agreement is gone. */
   drop(dbPath: string): void {
-    this.queryVectors.clear();
+    this.queryVectors = new Map(); // a new one: a vector still being made then lands in the old
     const entry = this.entries.get(dbPath);
     this.entries.delete(dbPath);
     entry?.loading?.stop();
@@ -144,44 +137,38 @@ export class Lookups {
   }
 
   /**
-   * Checks whether an automatically detected question matches this project's loaded vectors, and returns its query
-   * vector (cached briefly in memory so the answer's `find` reuses it without embedding twice). Fails open
-   * (`relevant: true`) when the project or embedder is not loaded, when the index has no vectors, or on timeout.
+   * The vector of a question heard in a meeting, for telling a repeat, or null when it cannot be made in time. Kept briefly, so
+   * the answer's `find` does not make it again. Never rejects.
    */
-  async checkAutoRelevance(
-    dbPath: string,
+  async questionVector(
     question: string,
     o: { embedder: Embedder | null; ms: number; signal?: AbortSignal },
-  ): Promise<{ relevant: boolean; vector: Float32Array | null }> {
+  ): Promise<Float32Array | null> {
     try {
-      if (o.signal?.aborted) return { relevant: true, vector: null };
-      const vector = await this.embedQuery(question, o.embedder, o.ms);
-      if (o.signal?.aborted || !vector) return { relevant: true, vector: null };
-      const lookup = this.entries.get(dbPath)?.lookup;
-      if (!lookup) return { relevant: true, vector };
-      const score = lookup.relevance(vector);
-      return { relevant: score === null || score >= AUTO_RELEVANCE_MIN_COS, vector };
+      if (o.signal?.aborted) return null;
+      return await this.embedQuery(question, o.embedder, o.ms);
     } catch {
-      return { relevant: true, vector: null };
+      return null;
     }
   }
 
   /** Reuses a recently embedded query vector when available, else embeds and caches it (bounded in memory). */
   private async embedQuery(text: string, embedder: Embedder | null, ms: number): Promise<Float32Array | null> {
-    const cached = this.queryVectors.get(text);
+    const vectors = this.queryVectors;
+    const cached = vectors.get(text);
     if (cached) {
       // Refresh LRU position.
-      this.queryVectors.delete(text);
-      this.queryVectors.set(text, cached);
+      vectors.delete(text);
+      vectors.set(text, cached);
       return cached;
     }
     const vector = await vectorOf(embedder, text, ms);
     if (vector) {
-      if (this.queryVectors.size >= QUERY_VECTOR_CACHE_MAX) {
-        const oldest = this.queryVectors.keys().next().value;
-        if (oldest !== undefined) this.queryVectors.delete(oldest);
+      if (vectors.size >= QUERY_VECTOR_CACHE_MAX) {
+        const oldest = vectors.keys().next().value;
+        if (oldest !== undefined) vectors.delete(oldest);
       }
-      this.queryVectors.set(text, vector);
+      vectors.set(text, vector);
     }
     return vector;
   }
