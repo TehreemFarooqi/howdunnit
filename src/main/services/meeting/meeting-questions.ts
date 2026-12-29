@@ -38,8 +38,6 @@ interface EarlyWork {
   words: string;
   /** Aborts the question call and the making of its vector; the call is the meeting's current one while it is out. */
   abort: AbortController;
-  /** True once Deepgram's early end-of-turn signal (`eager`) arrived for these words (false while triggered only by a mid-turn `?`). */
-  eagerSeen: boolean;
   /** The call has returned a verdict, and what it wrote has been checked for a repeat. */
   callDone: boolean;
   /** It returned no verdict (it failed): the turn is judged at its end as any turn. */
@@ -89,8 +87,8 @@ export class QuestionDetector {
   private held: HeldQuestion | null = null;
   /**
    * Work started before one turn of the other side has ended, at a question mark or at the speech service's early signal: its question
-   * call, and the answer started once that call wrote a question and the early signal, or the end of the turn, has come. Nothing of it is
-   * shown until the turn ends with the same words; `resumed`, other words, a newer turn, a change of answer destination, a manual Ask and the end of the meeting all drop it. In memory only.
+   * call, and the answer started when that call wrote a question that is not a repeat. Nothing of it is shown until the turn ends with the
+   * same words; `resumed`, other words, a newer turn, a change of answer destination, a manual Ask and the end of the meeting all drop it. In memory only.
    */
   private early: EarlyWork | null = null;
   /** The question call in flight for automatic answers, if any. A newer finished turn of the other side aborts it; the end and a manual Ask abort it too. */
@@ -111,48 +109,21 @@ export class QuestionDetector {
   ) {}
 
   /**
-   * More words of an open turn of the other side. Work started for fewer words ends. A question mark starts the question call
-   * early (saving its rewrite latency), while holding the expensive early answer until the speech service's early end-of-turn
-   * signal (`eager`) or the end of the turn arrives. A call still out for another turn is left to finish.
+   * More words of an open turn of the other side. Work started for fewer words ends. A question mark starts work as the early signal does:
+   * the words of a question are complete about 0.3 s after its last sound, and the signal waits for silence (0.3 to 1.3 s; 7 spoken test
+   * questions). A call still out for another turn is left to finish.
    */
   heard(turnIndex: number): void {
     const turn = this.host.tail.turns().find((x) => x.speaker === 'others' && x.index === turnIndex);
     if (!turn || turn.final) return;
     if (this.early?.index === turnIndex && normalisedWords(turn.text) !== this.early.words) this.cancelEarly();
     if (!turn.text.endsWith('?') || (this.callAbort && this.early?.index !== turnIndex)) return;
-    this.launchQuestionCall(turnIndex, true, false);
+    this.launchQuestionCall(turnIndex, true);
   }
 
   /** The speech service's early end-of-turn signal for a turn of the other side. */
   eager(turnIndex: number): void {
-    const early = this.early;
-    if (early && early.index === turnIndex) {
-      const turn = this.host.tail.turns().find((x) => x.speaker === 'others' && x.index === turnIndex);
-      if (turn && normalisedWords(turn.text) === early.words) {
-        early.eagerSeen = true;
-        if (
-          early.written &&
-          !early.written.answer &&
-          !early.confirmed &&
-          this.host.listening() &&
-          this.deps.autoAnswer?.() &&
-          this.host.autoHolds()
-        ) {
-          try {
-            early.written.answer =
-              this.deps.startEarlyAnswer?.({
-                projectId: this.host.project,
-                query: early.written.query,
-                heard: early.written.heard,
-              }) ?? null;
-          } catch {
-            early.written.answer = null;
-          }
-        }
-        return;
-      }
-    }
-    this.launchQuestionCall(turnIndex, true, true);
+    this.launchQuestionCall(turnIndex, true);
   }
 
   /** The other side carried on: the early work for that turn is dropped; nothing was shown, so nothing needs explaining. */
@@ -168,7 +139,7 @@ export class QuestionDetector {
       if (turn && normalisedWords(turn.text) === early.words) return this.confirmEarly(early);
       this.cancelEarly();
     }
-    this.launchQuestionCall(turnIndex, false, false);
+    this.launchQuestionCall(turnIndex, false);
   }
 
   /** The held question, once. */
@@ -260,7 +231,7 @@ export class QuestionDetector {
    * too short. A newer turn ends the call in flight. Before the end of the turn (`early`) the call's question is held until the turn ends
    * with the same words. Never throws into the meeting, and nothing about the turn is logged.
    */
-  private launchQuestionCall(turnIndex: number, early: boolean, fromEager: boolean): void {
+  private launchQuestionCall(turnIndex: number, early: boolean): void {
     try {
       if (!this.deps.autoAnswer?.() || !this.host.autoHolds() || !this.deps.questionCall) return;
       const all = this.host.tail.turns();
@@ -277,7 +248,6 @@ export class QuestionDetector {
             index: turnIndex,
             words,
             abort: mine,
-            eagerSeen: fromEager,
             callDone: false,
             confirmed: false,
             written: null,
@@ -307,7 +277,7 @@ export class QuestionDetector {
     }
   }
 
-  /** The question call started at the early signal is back. A question that is not a repeat starts the answer once `eager` or `end` has arrived; a skip is final for this turn, a failure is not. */
+  /** The question call started at the early signal is back. A question that is not a repeat starts the answer, held; a skip is final for this turn, a failure is not. */
   private async earlyQuestionWritten(early: EarlyWork, out: QuestionCallOutcome): Promise<void> {
     try {
       if (this.early !== early) return; // dropped: the speaker carried on, a newer turn, or the end
@@ -360,12 +330,10 @@ export class QuestionDetector {
       early.callDone = true;
       this.lastWritten = { ...judged, words: early.words, question: out.result.text };
       let answer: EarlyAnswer | null = null;
-      if (early.eagerSeen || early.confirmed) {
-        try {
-          answer = this.deps.startEarlyAnswer?.({ projectId: this.host.project, query, heard }) ?? null;
-        } catch {
-          answer = null; // no early answer: it starts when the turn ends
-        }
+      try {
+        answer = this.deps.startEarlyAnswer?.({ projectId: this.host.project, query, heard }) ?? null;
+      } catch {
+        answer = null; // no early answer: it starts when the turn ends
       }
       early.written = { query, heard, vector, answer };
       if (early.confirmed) this.publishEarly(early);
@@ -386,7 +354,7 @@ export class QuestionDetector {
   /** The early work brought no verdict and its turn has ended: it is judged as any finished turn. */
   private judgeAfterFailure(early: EarlyWork): void {
     this.early = null;
-    this.launchQuestionCall(early.index, false, false);
+    this.launchQuestionCall(early.index, false);
   }
 
   /** The held question becomes the detected question: the bar is told, and asks for it through the same pipeline as the hotkey. */

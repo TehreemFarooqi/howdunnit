@@ -21,10 +21,10 @@ The version was chosen with the help of the 84 questions, so the 47 are the fair
 
 | What was measured | Version 0.5.0 | Main branch |
 |---|---|---|
-| Automatic answers started, per hour of meeting | 70.9 | 53.8 |
-| Questions about the project that got an automatic answer | 109 of 113 (96 percent) | 104 of 113 (92 percent); 5 more repeated a question from the two minutes before |
-| Automatic answers that were for a question about the project | 109 of 352 (31 percent) | 104 of 267 (39 percent) |
-| Automatic answers that were for a question of any kind, also social ones | 215 of 352 (61 percent) | 196 of 267 (73 percent) |
+| Automatic answers started, per hour of meeting | 70.9 | 58.6 |
+| Questions about the project that got an automatic answer | 109 of 113 (96 percent) | 107 of 113 (95 percent); 2 more repeated a question from the two minutes before |
+| Automatic answers that were for a question about the project | 109 of 352 (31 percent) | 107 of 291 (37 percent) |
+| Automatic answers that were for a question of any kind, also social ones | 215 of 352 (61 percent) | 207 of 291 (71 percent) |
 
 The sample is 1,049 turns from recordings of 8 public OpenTelemetry community meetings (5 hours). The small model's replies were stored once and both versions replayed on them, so nothing was heard live, and the replay counts the turns of every speaker. The turns were labelled by an AI assistant that did not see which version answered; a second one labelled 120 of them on its own and agreed on 97 percent about what is a question about the project. The replay does not cover the instruction that lets the small model skip a question already answered.
 

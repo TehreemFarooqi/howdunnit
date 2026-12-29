@@ -7,7 +7,6 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 ### Changed
 
 - **Fewer automatic answers nobody asked for.** In a meeting, a long turn without a question mark is now checked before it counts as a question. A question that repeats one from the last two minutes is not answered again by itself, unless its answer failed, was stopped or was replaced. **Answer** always answers.
-- **Fewer answers started and thrown away.** At a question mark in the middle of a turn Howdunnit still writes the question out, but it starts the answer only when the turn seems to be ending.
 
 ### Fixed
 

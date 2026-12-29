@@ -16,7 +16,7 @@ export const HOTKEY_WINDOW_MS = 3_000;
 /** A detected question older than this is no longer worth answering. */
 export const AUTO_QUESTION_TTL_MS = 30_000;
 /** Minimum cosine similarity between two auto-detected questions within AUTO_DEDUP_WINDOW_MS to treat the second as a repeat. */
-export const AUTO_DEDUP_MIN_COS = 0.89;
+export const AUTO_DEDUP_MIN_COS = 0.95;
 /** Window (ms) in which an identical or semantically duplicate auto-detected question is silently skipped. */
 export const AUTO_DEDUP_WINDOW_MS = 120_000;
 /** When the rules are unsure about a turn of the other side, it is looked at by the question call only when it has at least this many words. */

@@ -268,7 +268,7 @@ describe('a question mark in the words so far starts the work before the speech 
     return { r, m: r.current() };
   }
 
-  it('the answer is started from it once eager arrives and shown when the turn ends with those words, from one question call', async () => {
+  it('the answer is started from it and shown when the turn ends with those words, from one question call', async () => {
     const { r, m } = await started();
     r.say(m.others, 0, ASKED, 'update');
     expect(r.calls).toHaveLength(0); // no question mark yet
@@ -276,10 +276,9 @@ describe('a question mark in the words so far starts the work before the speech 
     expect(r.calls).toHaveLength(1);
     r.calls[0].settle(question(WHOLE));
     await flush();
-    expect(r.answers).toHaveLength(0); // held until eager so mid-turn question marks do not start wasted answers
+    expect(r.answers).toHaveLength(1);
     r.say(m.others, 0, WHOLE, 'update');
     r.say(m.others, 0, WHOLE, 'eager');
-    expect(r.answers).toHaveLength(1);
     expect(r.onAuto).not.toHaveBeenCalled();
     r.say(m.others, 0, WHOLE);
     expect(r.onAuto).toHaveBeenCalledOnce();
@@ -294,7 +293,6 @@ describe('a question mark in the words so far starts the work before the speech 
     r.say(m.others, 0, `${WHOLE} I mean`, 'update');
     expect(r.calls[0].signal.aborted).toBe(true);
     r.say(m.others, 0, `${WHOLE} I mean in production?`, 'update');
-    r.say(m.others, 0, `${WHOLE} I mean in production?`, 'eager');
     r.calls[1].settle(question(WHOLE));
     await flush();
     expect(r.answers).toHaveLength(1);

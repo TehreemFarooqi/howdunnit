@@ -91,7 +91,7 @@ Every page is treated as compromisable, because pages show text from repositorie
 
 The question call never judges whether a turn is about the project. That is left to the answer: an automatic answer that finds nothing in the project shows no card.
 
-The call may start at a question mark in what is being said, but the answer starts only at the speech service's early sign that the turn is ending, or at its end. A question that repeats one answered, or being answered, in the last two minutes gets no second automatic answer. `QuestionDetector` tells a repeat by its words, or by its meaning with the local embedding model when both questions were found automatically. The call is also told up to three of those questions and may skip one of them. A question whose answer failed, was stopped or was replaced by a newer one no longer counts, so it is answered when it is asked again. The Answer key and typed questions are never checked for repeats.
+A question that repeats one answered, or being answered, in the last two minutes gets no second automatic answer. `QuestionDetector` tells a repeat by its words, or by its meaning with the local embedding model when both questions were found automatically. The call is also told up to three of those questions and may skip one of them. A question whose answer failed, was stopped or was replaced by a newer one no longer counts, so it is answered when it is asked again. The Answer key and typed questions are never checked for repeats.
 
 ## Code map
 
