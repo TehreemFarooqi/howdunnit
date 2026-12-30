@@ -265,8 +265,7 @@ export const STATUS_WORKING = 'Thinking…';
 export const STATUS_DONE = 'Dunnit';
 export const STATUS_NOT_FOUND = 'Not found';
 /** Said under a finished answer that the provider stopped before it was finished (the token limit). */
-export const STATUS_CUT_SHORT =
-  'This answer was cut short. The model stopped before it finished, so it may be incomplete.';
+export const STATUS_CUT_SHORT = 'This answer was cut short and may be incomplete.';
 
 /** The answer's status line, in the design system's words. Errors and the idle state have no status line. */
 export function statusLine(status: AskStatus, notFound: string | null): string | null {

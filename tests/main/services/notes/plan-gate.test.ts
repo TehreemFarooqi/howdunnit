@@ -87,7 +87,7 @@ describe('the plan gate', () => {
 
   it.each([
     ['has counted lets it start with no room left', { counted: true }, null],
-    ['may never have seen needs room like a new one', {}, expect.stringContaining('project-note pages')],
+    ['may never have seen needs room like a new one', {}, expect.stringContaining('new pages')],
   ])('a part whose page the account %s', async (_, seen, said) => {
     const t = setup({ plan: async () => room(0, 0, 5) });
     storeRecord({ on: true, history: true });

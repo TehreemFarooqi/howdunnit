@@ -54,7 +54,7 @@ const KINDS: Array<[string, unknown, RegExp]> = [
   ['no credit', reply(429, { code: 'insufficient_quota' }), /billing/],
   ['spend limit', reply(429, { code: 'project_spend_limit_exceeded' }), /spending limit/],
   ['model', reply(404, { code: 'model_not_found' }), /model/],
-  ['too large', reply(413), /more.*than|too much/],
+  ['too large', reply(413), /cannot take this much/],
   ['request refused', reply(400), /did not accept/],
   ['refused', reply(400, { code: 'content_policy_violation' }), /declined/],
   ['rate limit', reply(429), /limiting/],

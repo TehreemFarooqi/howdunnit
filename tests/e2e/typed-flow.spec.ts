@@ -173,9 +173,7 @@ test.describe('typed flow', () => {
           return out;
         }, id);
         for (const m of reveal)
-          expect(m).toContain(
-            'That file is not in the project folder. It may have moved, been deleted, or be outside the project.',
-          );
+          expect(m).toContain('That file is not in the project folder. It may have been moved or deleted.');
         const asPath = await main.evaluate(() =>
           window.howdunnit.projectCatchUp('C:\\Windows').then(
             () => 'accepted',

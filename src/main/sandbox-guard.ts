@@ -2,7 +2,7 @@ export type SandboxOffReason = 'no-sandbox-flag' | 'disable-sandbox-env';
 
 /** Shown when a packaged Linux app would start with Chromium's sandbox off. */
 export const SANDBOX_OFF_FIX =
-  'On Ubuntu or Debian, install the .deb package so the sandbox stays on. Otherwise start Howdunnit without --no-sandbox and without ELECTRON_DISABLE_SANDBOX.';
+  'On Ubuntu or Debian, install the .deb package. Or start Howdunnit without --no-sandbox and ELECTRON_DISABLE_SANDBOX.';
 
 /**
  * Why a packaged Linux app must not continue, or null when this launch may start.

@@ -59,7 +59,7 @@ export const newPagesFor = (work: PageWork): number =>
 
 /** What a project is refused with when the plan has less room for new pages than it needs. */
 export const newPagesShort = (left: number, needed: number): string =>
-  `Preparing this project needs room for ${needed} new project-note ${needed === 1 ? 'page' : 'pages'}, and your Howdunnit account has ${left} left this month. Nothing was started. New pages start again next month.`;
+  `Preparing needs ${needed} new ${needed === 1 ? 'page' : 'pages'} and you have ${left} left this month. Nothing was started. New pages reset next month.`;
 
 export type PageGate = 'new_pages_used' | 'page_updates_used' | null;
 

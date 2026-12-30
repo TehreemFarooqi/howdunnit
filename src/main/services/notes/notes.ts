@@ -70,7 +70,7 @@ export const BUILD_RUNNING = 'The project notes are already being written.';
 
 /** What a prepare is refused with when the plan's projects are all connected. Names only controls that exist. */
 export const projectsFullSentence = (limit: number): string =>
-  `Your Howdunnit account covers ${limit} ${limit === 1 ? 'project' : 'projects'} at a time. Open the Project menu on a project card and choose Remove project to make room.`;
+  `Your Howdunnit account covers ${limit} ${limit === 1 ? 'project' : 'projects'} at a time. To make room, choose Remove project in a project card's menu.`;
 
 export const OUT_OF_DATE = 'Some pages are out of date. Prepare the project to update them.';
 export const STILL_OUT_OF_DATE = 'Some pages are still out of date. Press Catch up on changes to finish.';
