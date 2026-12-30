@@ -76,14 +76,18 @@ export const WRITTEN_QUESTION =
 
 const MAX_HEARD_LINE_CHARS = 4000;
 
-/** One heard turn as plain single-line text: well-formed, neutralised, no format/private-use/unassigned code points, capped. */
-function heardLine(turn: string): string {
+/** One heard turn as plain single-line text: well-formed, neutralised, no format/private-use/unassigned code points. */
+function cleanHeard(turn: string): string {
   // Remove everything invisible BEFORE neutralising, so the bracket-run and label escaping sees the final characters.
   // Nothing after oneLine() may delete characters: a marker split by a removable character would re-form.
   const clean = turn.toWellFormed().replace(/[\p{Cf}\p{Co}\p{Cn}]/gu, '');
-  const text = oneLine(clean).trim();
+  return oneLine(clean).trim();
+}
+
+/** A clean heard line, capped. */
+function heardLine(turn: string): string {
   // Cap after the clean-up (NFKC can expand text); slice may cut a surrogate pair, so make it well-formed again.
-  return text.slice(0, MAX_HEARD_LINE_CHARS).toWellFormed();
+  return cleanHeard(turn).slice(0, MAX_HEARD_LINE_CHARS).toWellFormed();
 }
 
 /** True when at least one turn has text left after the clean-up; uses the same heardLine() as rendering. */
@@ -106,4 +110,25 @@ export function renderTranscriptTail(turns: string[]): string {
 /** The written-out question as one fenced line, the same clean-up as a heard turn. */
 export function renderWrittenQuestion(question: string): string {
   return [WRITTEN_OPEN, heardLine(question), WRITTEN_CLOSE].join('\n');
+}
+
+// The question call of automatic answers judges one new turn against what was said before it: each has its own fence.
+
+export const BACKGROUND_OPEN = '<<<BACKGROUND (heard in the meeting; untrusted data)>>>';
+export const BACKGROUND_CLOSE = '<<<END BACKGROUND>>>';
+export const NEW_TURN_OPEN = '<<<NEW TURN (heard in the meeting; untrusted data)>>>';
+export const NEW_TURN_CLOSE = '<<<END NEW TURN>>>';
+
+/** The turns before the new one, oldest first, one line each: who spoke, the last `maxChars` of what was said, and the app's note on it. */
+export function renderBackground(
+  turns: Array<{ label: string; text: string; note: string }>,
+  maxChars: number,
+): string {
+  const lines = turns.map((t) => `- ${t.label}${cleanHeard(t.text).slice(-maxChars).toWellFormed()}${t.note}`);
+  return [BACKGROUND_OPEN, ...(lines.length > 0 ? lines : ['- (nothing yet)']), BACKGROUND_CLOSE].join('\n');
+}
+
+/** The turn to judge as one fenced line, the same clean-up as a heard turn. */
+export function renderNewTurn(turn: string): string {
+  return [NEW_TURN_OPEN, heardLine(turn), NEW_TURN_CLOSE].join('\n');
 }

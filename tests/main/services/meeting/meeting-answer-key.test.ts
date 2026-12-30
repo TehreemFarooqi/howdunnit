@@ -30,9 +30,8 @@ describe('the Answer key', () => {
     expect(await first).toBe(ASK_REPLACED);
     expect(await second).toBe('Which retry limit?');
     expect(r.calls[0].request).toMatchObject({
+      kind: 'answer-key',
       projectId: 'p1',
-      mode: 'unsure',
-      mustAnswer: true,
       answered: ['Earlier?'],
     });
   });

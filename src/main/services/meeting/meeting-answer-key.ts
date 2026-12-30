@@ -24,7 +24,7 @@ export class AnswerKey {
   ) {}
 
   /**
-   * The question call over everything just heard, which may not reply SKIP. The written-out question; null when there is no call, it
+   * The question call over everything just heard, which is told not to reply SKIP. The written-out question; null when there is no call, it
    * fails, says SKIP or takes longer than `ms`: the caller then uses the turn as it was heard. ASK_REPLACED when a later press took
    * this one's place.
    */
@@ -52,7 +52,7 @@ export class AnswerKey {
       );
       const out = await Promise.race([
         questionCall(
-          { projectId: host.project, turns, answered: host.questions.answered(), mode: 'unsure', mustAnswer: true },
+          { kind: 'answer-key', projectId: host.project, turns, answered: host.questions.answered() },
           limit.signal,
         ),
         over,
