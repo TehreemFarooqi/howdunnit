@@ -8,11 +8,12 @@ import {
 } from '../common/audio-capture';
 import { nextLevel, peakOf } from '../common/level';
 import { startPcmCapture } from '../common/pcm-capture';
-import { playChime } from '../common/chime';
+import { CHIME_END_S, playChime } from '../common/chime';
 
 // What runs in the audio test's hidden window. It opens the PC's audio and, when asked, the microphone, reads the loudness of each as
 // three steps, and reports the steps to main about ten times a second. Samples never leave this function: the report holds levels,
-// two error flags and whether the microphone fell back to the default. It also plays one short chime once the PC's audio is open. The window shows nothing and is destroyed by main when the test ends, which stops every track.
+// two error flags and whether the microphone fell back to the default. It also plays one short chime once the PC's audio is open. While that chime sounds the
+// microphone's level is not read: an echo canceller that has not adapted yet lets some of it through. The window shows nothing and is destroyed by main when the test ends, which stops every track.
 
 export interface PageOptions {
   microphone: boolean;
@@ -35,9 +36,12 @@ export interface PageDeps {
   startMeter(stream: AudioOnlyStream, onPeak: (peak: number) => void): Promise<{ stop(): void }>;
   report(report: AudioTestReport): void;
   now(): number;
-  /** Plays the short chime on this PC's default output, so the capture of PC audio has something to hear. */
-  playChime(): void;
+  /** Plays the short chime on this PC's default output, so the capture of PC audio has something to hear. `done` once it is over. */
+  playChime(done: () => void): void;
 }
+
+/** The longest the chime is waited for. A context can stay silent for ever: its resume or its last note's end may never come. */
+export const CHIME_WAIT_MS = CHIME_END_S * 1000 + 2000;
 
 export function realDeps(): PageDeps {
   return {
@@ -45,12 +49,23 @@ export function realDeps(): PageDeps {
     startMeter: (stream, onPeak) => startPcmCapture({ kind: 'stream', stream }, (frame) => onPeak(peakOf(frame))),
     report: (r) => void window.howdunnit.audioTestReport(r).catch(() => undefined),
     now: () => Date.now(),
-    playChime: () => {
+    playChime: (done) => {
       const ctx = new AudioContext();
-      void ctx.resume().then(
-        () => playChime(ctx as never, () => void ctx.close()),
-        () => void ctx.close(),
-      );
+      let over = false;
+      const end = (): void => {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        void ctx.close(); // a chime given up on must not sound later
+        done();
+      };
+      const timer = setTimeout(end, CHIME_WAIT_MS);
+      void ctx
+        .resume()
+        .then(() => {
+          if (!over) playChime(ctx as never, end);
+        })
+        .catch(end);
     },
   };
 }
@@ -65,6 +80,8 @@ export async function runAudioTestPage(options: PageOptions, deps: PageDeps): Pr
   let pcError = false;
   let micFellBack = false;
   let stopped = false;
+  /** While the page's own chime sounds, the microphone may hear it: what it reads then says nothing about the person. */
+  let chiming = false;
   let lastSent: {
     mic: AudioLevel;
     pc: AudioLevel;
@@ -122,8 +139,10 @@ export async function runAudioTestPage(options: PageOptions, deps: PageDeps): Pr
       // The meter is listening: now the app makes its own sound, so the person does not have to find something to play.
       if (!stopped) {
         try {
-          deps.playChime();
+          chiming = true;
+          deps.playChime(() => (chiming = false));
         } catch {
+          chiming = false;
           // no sound could be made: the check then asks the person to play something, and PC audio is still listened to
         }
       }
@@ -147,6 +166,7 @@ export async function runAudioTestPage(options: PageOptions, deps: PageDeps): Pr
       if (!keep(stream)) return;
       meters.push(
         await deps.startMeter(stream, (peak) => {
+          if (chiming) return;
           mic = nextLevel(mic ?? 0, peak) as AudioLevel;
           maybeSend();
         }),
