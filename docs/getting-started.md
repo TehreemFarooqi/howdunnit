@@ -59,7 +59,7 @@ After you change the code, **Catch up on changes** rewrites the paragraphs of th
 - If automatic answers cannot be given because of the key, credit, a spending limit, the model or your account, the bar says so once.
 - Collapse the bar with its collapse button or `Ctrl+Shift+\` (`Cmd+Shift+\` on a Mac). Select the tile to expand it. **Settings → Shortcuts** lists both shortcuts.
 - While a meeting runs, Settings shows only **Meeting bar**: the bar's look and auto-answer. Other settings and keys wait until the meeting ends.
-- While the meeting listens the main window is hidden, with no taskbar button and, on a Mac, no Dock icon.
+- While the meeting listens the main window is hidden, with no taskbar button. On a Mac the app leaves the Dock too, but an icon you keep there, or one among the Dock's recent apps, stays.
 - Press **End** to stop listening and return to the main window.
 
 The bar stays above other windows. On a Wayland session on Linux, the installed app restarts itself under XWayland to do this.
