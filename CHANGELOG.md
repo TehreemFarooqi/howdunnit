@@ -4,23 +4,31 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30 · Quieter in meetings, better on a Mac
+
+Howdunnit gives fewer automatic answers nobody asked for, and fixes problems found by using it on a real Mac. Projects prepared with 0.5.0 stay ready.
+
 ### Changed
 
-- **The Mac apps no longer declare camera or Bluetooth access.** Howdunnit uses neither.
-- **On a Mac, Howdunnit leaves the Dock during a meeting.** It comes back with the main window. An icon you keep in the Dock stays, and so does one the Dock shows among its recent apps.
-- **The packed app cannot be started as a plain Node or with a Node debugger.** It ignores `ELECTRON_RUN_AS_NODE` and `--inspect`. It looks for the app's own code only in its archive, which Windows and macOS builds check before they use it. With the Howdunnit account (Store builds only), it also ignores `NODE_OPTIONS` and `NODE_EXTRA_CA_CERTS`.
-- **The packed app does not start with a page debugger or a wrapper program.** It exits at once when started with `--remote-debugging-port`, `--remote-debugging-pipe` or a switch that runs one of its processes through another program, such as `--renderer-cmd-prefix`.
 - **Fewer automatic answers nobody asked for.** In a meeting, a long turn without a question mark is now checked before it counts as a question. A question that repeats one from the last two minutes is not answered again by itself, unless its answer failed, was stopped or was replaced. **Answer** always answers.
+- **On a Mac, Howdunnit leaves the Dock during a meeting.** It comes back with the main window. An icon you keep in the Dock stays, and so does one the Dock shows among its recent apps.
+- **The Mac app no longer declares camera or Bluetooth use.** Howdunnit uses neither.
+- **The packed app cannot be started as a plain Node or with a Node debugger.** It ignores `ELECTRON_RUN_AS_NODE` and `--inspect`. It looks for the app's own code only in its archive, which Windows and macOS builds check before they use it.
+- **The packed app does not start with a page debugger or a wrapper program.** It exits at once when started with `--remote-debugging-port`, `--remote-debugging-pipe` or a switch that runs one of its processes through another program, such as `--renderer-cmd-prefix`.
 
 ### Fixed
 
-- **Signing in no longer waits for minutes on a server that does not answer.** With the Howdunnit account (Store builds only), **Use code** gives up after 15 seconds, says Howdunnit could not be reached and lets you sign in again.
-- **A sign-in that fails on the way back from the browser says so.** With the Howdunnit account (Store builds only), the app went on saying "Finish signing in in your browser." for up to five minutes. It now says what went wrong at once and lets you sign in again.
 - **Setup on a Mac says Mac.** The transcription step said a meeting sends everything your PC plays.
 - **The audio check no longer hears its own chime as your voice.** What the microphone picks up while the chime plays does not count, so **Microphone heard** is not shown for the chime alone.
 - **A Mac asks less for your folders.** Preparing a project on the Desktop, or in Documents or Downloads, no longer lists the folders beside it. If macOS asks for such a folder, it now says why.
 - **A refused permission on a Mac says how to turn it on.** The audio check and the meeting bar name the list in System Settings.
 - **The Settings button sits at the right edge on a Mac.**
+
+### Known limitations
+
+- With macOS set to show recent apps in the Dock, which is its default, the icon stays there during a meeting.
+- Text documents such as a README or a runbook are not read, so information found only there can be missed.
+- The packages are built on your computer and are unsigned.
 
 ## [0.5.0] - 2026-12-26 · Answers from the code
 
