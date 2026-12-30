@@ -174,7 +174,7 @@ export function disclosure(i: DisclosureInfo): Disclosure {
         ? `Used by ${to} on this ${word}: the code and that history, to write the project notes. Each question uses the parts it needs.`
         : `Sent to ${to}: the code and that history, to write the project notes. Each question sends the parts it needs.`,
       `Kept on this ${word}: the project notes and the index.`,
-      `Common key and password formats are taken out of the code and history first. Unusual ones can be missed. Questions ${local ? 'are used' : 'go'} as you type them.`,
+      `Common key and password formats are removed from the code and history first. Unusual ones can be missed. Questions ${local ? 'are used' : 'go'} as you type them.`,
     ],
     lines: [
       `To write the notes, ${to} gets this project's code, settings, commit messages, and Claude Code and Cursor chats.`,
