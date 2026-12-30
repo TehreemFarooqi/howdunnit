@@ -108,6 +108,27 @@ describe('a turn that breaks off', () => {
     });
   });
 
+  it('does not count the empty updates the speech service sends in silence as the next turn being heard', async () => {
+    const s = await setup();
+    await s.others(0, 'And what if');
+    s.tick(250);
+    await s.others(1, '', 'update');
+    s.tick(600_000);
+    await s.others(1, 'Does the worker retry a job?');
+    expect(s.requests.at(-1)!.turn).toBe('Does the worker retry a job?');
+  });
+
+  it('is not joined to a next turn that was cut off when the audio was switched off', async () => {
+    const s = await setup();
+    s.gate.hold = true;
+    await s.others(0, 'And what if');
+    await s.others(1, 'twice', 'update');
+    s.svc.setSource(OVERLAY, 'pc', false);
+    await s.release();
+    expect(s.requests.map((r) => r.turn)).toEqual(['And what if']);
+    expect(s.answer()).toBeNull();
+  });
+
   it('counts from when the next turn is first heard, not from when it ends', async () => {
     const s = await setup();
     await s.others(0, 'And what if');
@@ -260,7 +281,7 @@ describe('what the next call is told was answered', () => {
     expect(marks(s.requests.at(-1)!)).toEqual([false]);
   });
 
-  it('marks, for the Answer key, the turn whose question was written already, else the latest turn of the other side', async () => {
+  it('marks, for the Answer key, the turn whose question was written already, else the latest turn of the other side at the press', async () => {
     const s = await setup();
     await s.others(0, ASKED);
     const written = s.answer()!;
@@ -273,7 +294,7 @@ describe('what the next call is told was answered', () => {
     await t.others(0, 'We merged it yesterday');
     await t.others(1, 'So the retry limit');
     await t.you(0, 'Let me check');
-    t.svc.noteAsked('What is the retry limit?');
+    t.svc.noteAsked((await t.svc.writeOutAsk()) as string);
     await t.others(2, 'Is there a limit?');
     expect(marks(t.requests.at(-1)!)).toEqual([false, true, false]);
   });
@@ -289,5 +310,22 @@ describe('a reply without its leading word', () => {
       expect(s.onAuto, reply).not.toHaveBeenCalled();
       expect(s.startEarlyAnswer, reply).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('the turn an Answer key press is for', () => {
+  it('is the one last heard at the press, not one said while the question was written out', async () => {
+    const s = await setup();
+    await s.others(0, 'We merged the retry change yesterday');
+    s.gate.hold = true;
+    const written = s.svc.writeOutAsk();
+    await s.others(1, 'So we wait');
+    await s.release();
+    s.svc.noteAsked((await written) as string);
+    await s.others(2, 'Is there a limit on it?');
+    expect(s.requests.at(-1)!.before.map((b) => [b.text, b.answered])).toEqual([
+      ['We merged the retry change yesterday', true],
+      ['So we wait', false],
+    ]);
   });
 });

@@ -6,7 +6,7 @@ import type { QuestionDetector } from './meeting-questions';
 export interface AnswerKeyHost {
   readonly project: string;
   readonly tail: TranscriptTail;
-  readonly questions: Pick<QuestionDetector, 'writtenFor' | 'answered'>;
+  readonly questions: Pick<QuestionDetector, 'writtenFor' | 'answered' | 'pressed'>;
   /** This meeting is the current one and listening. */
   listening(): boolean;
   /** The question call got through. */
@@ -30,6 +30,7 @@ export class AnswerKey {
    */
   async writeOut(ms: number): Promise<string | null | typeof ASK_REPLACED> {
     const { host, questionCall } = this;
+    host.questions.pressed();
     if (!questionCall) return null;
     const turns = host.tail.turns().map((x) => ({ speaker: x.speaker, text: x.text }));
     if (turns.length === 0) return null;

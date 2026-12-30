@@ -158,7 +158,9 @@ export function parseTurnCall(reply: string): QuestionCallResult {
   // Marks that stood before the word, such as quotes around it or the whole reply, are not part of the question.
   const marks = before.replace(/\s/g, '') + '*';
   let start = 0;
-  while (start < rest.length && (SEPARATOR.test(rest[start]) || marks.includes(rest[start]))) start++;
+  // A full stop is a separator only before a space: ".env" keeps its own.
+  const stop = (at: number): boolean => rest[at] === '.' && /\s/.test(rest[at + 1] ?? ' ');
+  while (start < rest.length && (SEPARATOR.test(rest[start]) || marks.includes(rest[start]) || stop(start))) start++;
   const line = rest
     .slice(start)
     .split(BREAKS)[0]
@@ -167,6 +169,6 @@ export function parseTurnCall(reply: string): QuestionCallResult {
   let end = line.length;
   while (end > 0 && (line[end - 1] === ' ' || marks.includes(line[end - 1]))) end--;
   const text = line.slice(0, end).trim();
-  if (text === '' || text.length > QUESTION_CALL_REPLY_CHARS) return { kind: 'skip' };
+  if (!/[\p{L}\p{N}]/u.test(text) || text.length > QUESTION_CALL_REPLY_CHARS) return { kind: 'skip' };
   return { kind: 'question', text };
 }

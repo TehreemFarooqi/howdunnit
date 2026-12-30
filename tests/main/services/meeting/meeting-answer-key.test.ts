@@ -13,7 +13,7 @@ function rig() {
     {
       project: 'p1',
       tail,
-      questions: { writtenFor: () => null, answered: () => ['Earlier?'] },
+      questions: { writtenFor: () => null, answered: () => ['Earlier?'], pressed: () => undefined },
       listening: () => state.listening,
     },
     (request) => new Promise((settle) => void calls.push({ request, settle })),

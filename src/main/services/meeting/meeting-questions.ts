@@ -60,7 +60,7 @@ interface AskedQuestion {
   query: string;
   words: string;
   vector: Float32Array | null;
-  /** The turn it was asked in, which the question call is told was answered; null when nothing of the other side is kept. */
+  /** The turn it was asked in, which the question call is told was answered; null when that is not known. */
   turn: TurnRef | null;
 }
 
@@ -111,6 +111,10 @@ export class QuestionDetector {
   private asked: AskedQuestion[] = [];
   /** Vector and turn of the last auto-question published, paired when noteAsked() records it moments later. In memory only. */
   private lastAuto: { words: string; vector: Float32Array | null; turn: TurnRef } | null = null;
+  /** The other side's turn that last came to its own end: one cut off with the audio does not, and is never judged. */
+  private lastEnded: number | null = null;
+  /** The turn that was the other side's latest when the Answer key was pressed, until that question is noted. In memory only. */
+  private pressedFor: TurnRef | null = null;
   /** The words of turns that broke off, kept for the next turn of the other side. */
   private readonly pieces = new OpenPieces();
 
@@ -125,7 +129,7 @@ export class QuestionDetector {
    * questions). A call still out for another turn is left to finish.
    */
   heard(turnIndex: number): void {
-    this.pieces.seen(turnIndex, this.deps.now());
+    this.noteSeen(turnIndex);
     const turn = this.host.tail.turns().find((x) => x.speaker === 'others' && x.index === turnIndex);
     if (!turn || turn.final) return;
     if (this.early?.index === turnIndex && normalisedWords(turn.text) !== this.early.words) this.cancelEarly();
@@ -133,9 +137,15 @@ export class QuestionDetector {
     this.launchQuestionCall(turnIndex, true);
   }
 
+  /** The first words of a turn: the speech service sends empty updates for the next turn while nobody speaks, and those are not one. */
+  private noteSeen(turnIndex: number): void {
+    if (this.host.tail.turns().some((x) => x.speaker === 'others' && x.index === turnIndex))
+      this.pieces.seen(turnIndex, this.deps.now());
+  }
+
   /** The speech service's early end-of-turn signal for a turn of the other side. */
   eager(turnIndex: number): void {
-    this.pieces.seen(turnIndex, this.deps.now());
+    this.noteSeen(turnIndex);
     this.launchQuestionCall(turnIndex, true);
   }
 
@@ -146,7 +156,8 @@ export class QuestionDetector {
 
   /** A turn of the other side has ended: the early work for it is the answer when the words are the same, else it is dropped and the turn is judged as any turn. */
   finalTurn(turnIndex: number): void {
-    this.pieces.seen(turnIndex, this.deps.now());
+    this.noteSeen(turnIndex);
+    this.lastEnded = turnIndex;
     const early = this.early;
     if (early && early.index === turnIndex) {
       const turn = this.host.tail.turns().find((x) => x.speaker === 'others' && x.index === turnIndex);
@@ -196,6 +207,7 @@ export class QuestionDetector {
     const auto = this.lastAuto?.words === words ? this.lastAuto : null;
     if (auto) this.lastAuto = null;
     const turn = auto?.turn ?? this.turnAsked(words);
+    if (!auto) this.pressedFor = null;
     const mine: AskedQuestion = { at: this.deps.now(), query, words, vector: auto?.vector ?? null, turn };
     this.asked = [...this.recentlyAsked(), mine];
     return () => {
@@ -210,15 +222,19 @@ export class QuestionDetector {
       .map((q) => q.query);
   }
 
-  /** The turn of a question the Answer key asks: the one it was already written out for, else the other side's latest. */
-  private turnAsked(words: string): TurnRef | null {
-    const w = this.lastWritten;
-    if (w && normalisedWords(w.question) === words) return { speaker: w.speaker, index: w.index };
+  /** The Answer key was pressed: what it asks was said by now, whatever is said while the question is written out. */
+  pressed(): void {
     const latest = this.host.tail
       .turns()
       .filter((x) => x.speaker === 'others')
       .at(-1);
-    return latest ? { speaker: latest.speaker, index: latest.index } : null;
+    this.pressedFor = latest ? { speaker: latest.speaker, index: latest.index } : null;
+  }
+
+  /** The turn of a question the Answer key asks: the one it was already written out for, else the other side's latest at the press. */
+  private turnAsked(words: string): TurnRef | null {
+    const w = this.lastWritten;
+    return w && normalisedWords(w.question) === words ? { speaker: w.speaker, index: w.index } : this.pressedFor;
   }
 
   private recentlyAsked(): AskedQuestion[] {
@@ -240,6 +256,7 @@ export class QuestionDetector {
     this.abortCall();
     this.asked = [];
     this.lastAuto = null;
+    this.pressedFor = null;
     this.pieces.clear();
   }
 
@@ -399,7 +416,7 @@ export class QuestionDetector {
     if (!turn) return;
     this.pieces.hold(turnIndex, turn.text, turn.endedAt ?? this.deps.now());
     const next = others.find((x) => x.index > turnIndex);
-    if (next?.final) this.launchQuestionCall(next.index, false);
+    if (next && next.index === this.lastEnded) this.launchQuestionCall(next.index, false);
   }
 
   /** The early work brought no verdict and its turn has ended: it is judged as any finished turn. */

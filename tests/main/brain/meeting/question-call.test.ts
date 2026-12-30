@@ -205,6 +205,15 @@ describe('the new-turn reply', () => {
       expect(parseTurnCall(r), r).toEqual(skip);
   });
 
+  it('needs words after NEW: marks alone are no question, and a full stop after the label is not part of it', () => {
+    for (const r of ['NEW.', 'NEW?', 'NEW: ...', 'NEW - ?']) expect(parseTurnCall(r), r).toEqual({ kind: 'skip' });
+    expect(parseTurnCall('NEW. Does it retry?')).toEqual({ kind: 'question', text: 'Does it retry?' });
+    expect(parseTurnCall('NEW .env files: who reads them?')).toEqual({
+      kind: 'question',
+      text: '.env files: who reads them?',
+    });
+  });
+
   it('reads OPEN as open', () => {
     for (const r of ['OPEN', ' OPEN\n', '**OPEN**', 'OPEN - it breaks off'])
       expect(parseTurnCall(r), r).toEqual({ kind: 'open' });
