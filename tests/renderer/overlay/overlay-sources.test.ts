@@ -43,7 +43,30 @@ describe('Mac wording for system audio', () => {
     expect(barView(input()).pc.name).toBe('Switch Mac audio off');
     expect(barView(input({ pcOn: false })).pc.name).toBe('Switch Mac audio on');
     expect(barView(input()).pc.menuLabel).toBe('Mac audio device');
-    expect(noticeSentence('pc-unavailable')).toBe('Mac audio could not be captured. Typed questions still work.');
+    expect(noticeSentence('pc-unavailable', none)).toContain('Mac audio');
+  });
+
+  // macOS asks for a permission once: after a refusal the line has to say where it is turned back on.
+  it('says where in System Settings a source this page could not open is turned on, on a Mac only', () => {
+    const on = (platform: string) => {
+      (globalThis as { window?: unknown }).window = { howdunnit: { hostPlatform: () => platform } };
+      const failed = { pc: true, mic: true };
+      return { pc: noticeSentence('pc-unavailable', failed), mic: noticeSentence('mic-unavailable', failed) };
+    };
+    const mac = on('darwin');
+    expect(mac.mic).toContain(MIC_UNAVAILABLE_NOTICE);
+    expect(mac.mic).toMatch(/System Settings.*Privacy & Security.*Microphone/);
+    expect(mac.pc).toMatch(/System Settings.*Privacy & Security.*Screen & System Audio Recording/);
+    for (const platform of ['win32', 'linux'])
+      expect(on(platform)).toEqual({ pc: PC_UNAVAILABLE_NOTICE, mic: MIC_UNAVAILABLE_NOTICE });
+  });
+
+  // Main reports the same codes when the speech service's connection fails: the permission is fine then.
+  it('does not send a Mac to System Settings for a source that opened and was lost elsewhere', () => {
+    (globalThis as { window?: unknown }).window = { howdunnit: { hostPlatform: () => 'darwin' } };
+    for (const code of ['pc-unavailable', 'mic-unavailable'] as const)
+      expect(noticeSentence(code, { pc: false, mic: false })).not.toContain('System Settings');
+    expect(noticeSentence('mic-unavailable', { pc: true, mic: false })).not.toContain('System Settings');
   });
 });
 
@@ -120,8 +143,8 @@ describe('the notice lines', () => {
     ]);
   });
   it('show the fixed sentences', () => {
-    expect(noticeSentence('pc-unavailable')).toBe(PC_UNAVAILABLE_NOTICE);
-    expect(noticeSentence('mic-unavailable')).toBe(MIC_UNAVAILABLE_NOTICE);
+    expect(noticeSentence('pc-unavailable', none)).toBe(PC_UNAVAILABLE_NOTICE);
+    expect(noticeSentence('mic-unavailable', none)).toBe(MIC_UNAVAILABLE_NOTICE);
     expect(barView({ ...input(), notices: ['pc-unavailable', 'mic-unavailable'] }).notices).toEqual([
       PC_UNAVAILABLE_NOTICE,
       MIC_UNAVAILABLE_NOTICE,

@@ -448,6 +448,30 @@ describe('the block, drawn', () => {
     expect(has(draw({ phase: 'testing', mic: live(0) }), 'audio-fell-back')).toBe(false);
   });
 
+  // macOS asks for a permission once: after a refusal the error has to say where it is turned back on.
+  it('says where in System Settings a source that could not be opened is turned on, on a Mac only', () => {
+    const failed = { status: 'failed' as const, level: 0 as const, heard: false, error: 'open-failed' as const };
+    const errors = (platform: string) => {
+      (globalThis as { window?: unknown }).window = { howdunnit: { hostPlatform: () => platform } };
+      const html = draw({ pc: failed, mic: failed });
+      // The error's sentence sits in a span after its mark.
+      const text = (id: string) =>
+        new RegExp(`data-testid="${id}"[\\s\\S]*?<span>([^<]*)</span></p>`).exec(html)?.[1] ?? '';
+      return { pc: text('audio-error-pc'), mic: text('audio-error-mic') };
+    };
+    try {
+      const mac = errors('darwin');
+      expect(mac.mic).toMatch(/System Settings.*Privacy (&|&amp;) Security.*Microphone.*reopen/);
+      expect(mac.pc).toMatch(/System Settings.*Screen (&|&amp;) System Audio Recording.*reopen/);
+      for (const platform of ['win32', 'linux']) {
+        const other = errors(platform);
+        expect(other.pc + other.mic).not.toContain('System Settings');
+      }
+    } finally {
+      delete (globalThis as { window?: unknown }).window;
+    }
+  });
+
   it('on a Mac the check names Mac audio and the Mac default', () => {
     (globalThis as { window?: unknown }).window = { howdunnit: { hostPlatform: () => 'darwin' } };
     try {

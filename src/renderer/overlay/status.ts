@@ -66,11 +66,19 @@ export function noticeCodesShown(fromMain: readonly MeetingNoticeCode[], failed:
   return out;
 }
 
-export function noticeSentence(code: MeetingNoticeCode): string {
-  if (code !== 'pc-unavailable') return MIC_UNAVAILABLE_NOTICE;
-  return rendererPlatform() === 'darwin'
-    ? 'Mac audio could not be captured. Typed questions still work.'
-    : PC_UNAVAILABLE_NOTICE;
+/**
+ * The line for a notice code. macOS never asks for a refused permission again, so there the line also says where it is turned on, but
+ * only for a source this page could not open: main reports the same codes when the speech service's connection fails.
+ */
+export function noticeSentence(code: MeetingNoticeCode, failed: CaptureFailed): string {
+  const mac = rendererPlatform() === 'darwin';
+  if (code !== 'pc-unavailable')
+    return mac && failed.mic
+      ? `${MIC_UNAVAILABLE_NOTICE} Check System Settings, Privacy & Security, Microphone.`
+      : MIC_UNAVAILABLE_NOTICE;
+  if (!mac) return PC_UNAVAILABLE_NOTICE;
+  const line = 'Mac audio could not be captured. Typed questions still work.';
+  return failed.pc ? `${line} Check System Settings, Privacy & Security, Screen & System Audio Recording.` : line;
 }
 
 /** The notice lines that come from main's state itself, as sentences. */

@@ -38,7 +38,11 @@ export const AUDIO_CHECK_WORDS = {
 
 type AudioCheckWords = { [K in keyof typeof AUDIO_CHECK_WORDS]: string };
 
-/** macOS names Mac audio and the Mac default. Every other host keeps the Windows sentences. */
+/** macOS never asks for a refused permission again, and uses one turned on again only after the app is reopened. */
+const macTurnOn = (list: string): string =>
+  `If you did not allow it, turn Howdunnit on in System Settings, Privacy & Security, ${list}, then quit and reopen Howdunnit.`;
+
+/** macOS names Mac audio and the Mac default, and says where a refused permission is turned on. Every other host keeps the Windows sentences. */
 function audioCheckWords(platform: string): AudioCheckWords {
   const audio = systemAudioName(platform);
   return {
@@ -53,6 +57,10 @@ function audioCheckWords(platform: string): AudioCheckWords {
     pcHeard: `${audio} heard`,
     pcAnySound: `Play any sound to check ${audio}.`,
     pcError: `${audio} could not be opened.`,
+    ...(hostPlatformOf(platform) === 'darwin' && {
+      pcError: `${audio} could not be opened. ${macTurnOn('Screen & System Audio Recording')}`,
+      micError: `${AUDIO_CHECK_WORDS.micError} ${macTurnOn('Microphone')}`,
+    }),
   };
 }
 
