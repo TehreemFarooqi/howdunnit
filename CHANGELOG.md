@@ -4,7 +4,7 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-30 · Quieter in meetings, better on a Mac
+## [0.6.0] - 2026-12-30 · Fewer unwanted answers, and Mac fixes
 
 Howdunnit gives fewer automatic answers nobody asked for, and fixes problems found by using it on a real Mac. Projects prepared with 0.5.0 stay ready.
 
