@@ -585,6 +585,42 @@ test.describe('Howdunnit account', () => {
     }
   });
 
+  test('Store flavour: Sign in points to the browser at once, while a slow one is still opening, and takes it back when none opens', async () => {
+    test.setTimeout(120_000);
+    const server: FakeAccountServer = await startFakeAccountServer();
+    const base = tempDir('howdunnit-account-slow-browser-');
+    let app: ElectronApplication | undefined;
+    try {
+      const userData = join(base, 'userData');
+      mkdirSync(userData, { recursive: true });
+      app = await launchApp(
+        userData,
+        { HOWDUNNIT_E2E: '1', HOWDUNNIT_E2E_OPEN_EXTERNAL: 'capture', HOWDUNNIT_SERVER_URL: server.url },
+        storeMain,
+      );
+      const running: ElectronApplication = app;
+      const main = await mainPage(running);
+      await running.evaluate(() => {
+        const g = globalThis as { __howdunnitBrowserOpening?: Promise<void>; __noBrowser?: () => void };
+        g.__howdunnitBrowserOpening = new Promise((_, reject) => {
+          g.__noBrowser = () => reject(new Error('no browser'));
+        });
+      });
+
+      await main.getByRole('button', { name: 'Sign in' }).click();
+      await openedSignIn(running); // asked for, and still opening
+      await expect(main.getByLabel('Paste code')).toBeVisible();
+
+      await running.evaluate(() => (globalThis as { __noBrowser?: () => void }).__noBrowser!());
+      await expect(main.getByRole('alert')).toBeVisible();
+      await expect(main.getByLabel('Paste code')).toHaveCount(0);
+      await expect(main.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    } finally {
+      await Promise.allSettled([server.close(), app?.close()]);
+      await removeTempDir(base);
+    }
+  });
+
   test('Store flavour: a sign-in the browser hands back that fails says why, and a new one works', async () => {
     test.setTimeout(180_000);
     const server: FakeAccountServer = await startFakeAccountServer();

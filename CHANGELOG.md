@@ -9,7 +9,7 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 - **Errors say what failed.** A failure Howdunnit did not expect now says what did not happen, the cause when it is known (a full disk, a file in use, no permission), and a code to report, in place of "Something went wrong".
 - **Shorter text throughout the app.** An agreement you already gave still counts.
 
-## [0.6.0] - 2026-12-30 · Quieter in meetings, better on a Mac
+## [0.6.0] - 2026-12-30 · Fewer unwanted answers, and Mac fixes
 
 Howdunnit gives fewer automatic answers nobody asked for, and fixes problems found by using it on a real Mac. Projects prepared with 0.5.0 stay ready.
 
