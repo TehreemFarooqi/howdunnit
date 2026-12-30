@@ -19,11 +19,8 @@ export function welcomeLead(platform: string, account: boolean = accountAvailabl
   return `Answers about your project, in your meetings. Your code is read on this ${computerWord(platform)} and sent to ${to}, with keys and passwords removed where they are recognised.`;
 }
 
-/** The first screen of both builds: the heading, and the one-sentence lead under it. */
-export const WELCOME = {
-  heading: 'You dunnit. Now for the how.',
-  lead: welcomeLead('win32'),
-} as const;
+/** The heading of the first screen of both builds. */
+export const WELCOME_HEADING = 'You dunnit. Now for the how.';
 
 /** Whether the account is signed in and not stopped: active, pending (a new account), or paused or unreachable, which is the service's state and not the person's. */
 const usable = (s: SetupAccountStatus): boolean =>

@@ -17,7 +17,7 @@ import {
   firstStep,
   nextHint,
   previousStep,
-  WELCOME,
+  WELCOME_HEADING,
   welcomeLead,
   type SetupStep,
 } from './setup-steps';
@@ -161,7 +161,7 @@ export function Setup({
     <div className="home-empty home-empty--setup" data-testid="setup">
       <div className="home-empty__text">
         <h1 className="display-l" tabIndex={-1} data-view-heading>
-          {WELCOME.heading}
+          {WELCOME_HEADING}
         </h1>
         <p className="body hd-muted">{welcomeLead(rendererPlatform())}</p>
         {stepList}

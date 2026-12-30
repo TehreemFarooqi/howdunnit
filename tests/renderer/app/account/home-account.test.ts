@@ -51,6 +51,18 @@ describe('Home with the account as the answers provider', () => {
     expect(buttonNames(html)).not.toContain('Connect a project');
   });
 
+  it('on a Mac the welcome page says the code is read on this Mac, not on this PC', () => {
+    const before = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = { howdunnit: { hostPlatform: () => 'darwin' } };
+    try {
+      const html = home('signed-out', []);
+      expect(html).toContain('this Mac');
+      expect(html).not.toMatch(/\bPC\b/);
+    } finally {
+      (globalThis as { window?: unknown }).window = before;
+    }
+  });
+
   it('with no project and the account fine, off, or still being read, is the empty home with Connect a project', () => {
     for (const v of ['ok', 'off', 'loading'] as const) {
       const html = home(v, []);
