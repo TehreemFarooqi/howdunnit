@@ -111,8 +111,8 @@ export class QuestionDetector {
   private asked: AskedQuestion[] = [];
   /** Vector and turn of the last auto-question published, paired when noteAsked() records it moments later. In memory only. */
   private lastAuto: { words: string; vector: Float32Array | null; turn: TurnRef } | null = null;
-  /** The other side's turn that last came to its own end: one cut off with the audio does not, and is never judged. */
-  private lastEnded: number | null = null;
+  /** The other side's turns that came to their own end: one cut off with the audio does not, and is never judged. Numbers only. */
+  private readonly ended = new Set<number>();
   /** The turn that was the other side's latest when the Answer key was pressed, until that question is noted. In memory only. */
   private pressedFor: TurnRef | null = null;
   /** The words of turns that broke off, kept for the next turn of the other side. */
@@ -157,7 +157,7 @@ export class QuestionDetector {
   /** A turn of the other side has ended: the early work for it is the answer when the words are the same, else it is dropped and the turn is judged as any turn. */
   finalTurn(turnIndex: number): void {
     this.noteSeen(turnIndex);
-    this.lastEnded = turnIndex;
+    this.ended.add(turnIndex);
     const early = this.early;
     if (early && early.index === turnIndex) {
       const turn = this.host.tail.turns().find((x) => x.speaker === 'others' && x.index === turnIndex);
@@ -257,6 +257,7 @@ export class QuestionDetector {
     this.asked = [];
     this.lastAuto = null;
     this.pressedFor = null;
+    this.ended.clear();
     this.pieces.clear();
   }
 
@@ -416,7 +417,7 @@ export class QuestionDetector {
     if (!turn) return;
     this.pieces.hold(turnIndex, turn.text, turn.endedAt ?? this.deps.now());
     const next = others.find((x) => x.index > turnIndex);
-    if (next && next.index === this.lastEnded) this.launchQuestionCall(next.index, false);
+    if (next && this.ended.has(next.index)) this.launchQuestionCall(next.index, false);
   }
 
   /** The early work brought no verdict and its turn has ended: it is judged as any finished turn. */

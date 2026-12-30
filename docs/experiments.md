@@ -17,9 +17,9 @@ These results were measured on Claude, the default provider.
 
 The version was chosen with the help of the 84 questions, so the 47 are the fairer check of it. The first two rows were measured with the same requests outside the app.
 
-## Automatic answers on the main branch, not yet released
+## Automatic answers in version 0.6.0
 
-| What was measured | Version 0.5.0 | Main branch |
+| What was measured | Version 0.5.0 | Version 0.6.0 |
 |---|---|---|
 | Automatic answers started, per hour of meeting | 70.9 | 58.6 |
 | Questions about the project that got an automatic answer | 109 of 113 (96 percent) | 107 of 113 (95 percent); 2 more repeated a question from the two minutes before |

@@ -118,6 +118,17 @@ describe('a turn that breaks off', () => {
     expect(s.requests.at(-1)!.turn).toBe('Does the worker retry a job?');
   });
 
+  it('is joined to a short next turn that ended while it was checked, also when more turns ended since', async () => {
+    const s = await setup();
+    s.gate.hold = true;
+    await s.others(0, 'And what if');
+    await s.others(1, 'twice');
+    await s.others(2, 'okay');
+    await s.others(3, '');
+    await s.release();
+    expect(s.requests.map((r) => r.turn)).toEqual(['And what if', 'And what if twice']);
+  });
+
   it('is not joined to a next turn that was cut off when the audio was switched off', async () => {
     const s = await setup();
     s.gate.hold = true;
