@@ -122,7 +122,7 @@ On macOS the switch is offered and main still sets content protection before the
 
 On Linux the switch is not offered and content protection is not set. A stored choice of hidden is turned into shown before the bar is made, and the screen says hiding is not available. No Linux capture-exclusion call is made.
 
-The value that is applied is part of the agreement. Main never changes it while the bar exists, and the setting cannot change during a meeting. The bar's page can neither read nor write it, and the tile, being the same window, keeps whatever was set. The main window is not excluded; it hides while a meeting listens.
+The value that is applied is part of the agreement. Main never changes it while the bar exists, and the setting cannot change during a meeting. The bar's page can neither read nor write it, and the tile, being the same window, keeps whatever was set. The main window is not excluded; it hides while a meeting listens, and on macOS the app's Dock icon goes with it.
 
 Enforced in `src/shared/platform.ts`, `src/main/platform/window-chrome.ts`, `src/main/windows/overlay.ts`, `src/renderer/app/settings/screen-share-switch.tsx`, `src/shared/bar-settings.ts` and `src/shared/settings-schema.ts`.
 
