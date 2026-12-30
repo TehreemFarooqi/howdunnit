@@ -269,6 +269,9 @@ test.describe('real loopback (needs a sound device)', () => {
       await expect(main.getByTestId('meeting-microphone')).toHaveAttribute('aria-checked', 'true');
       const overlay = await agreeAndListen(app, main);
       await expect(overlay.getByTestId('mic-control')).toHaveAttribute('data-state', 'on');
+      // Every recent turn, not only the latest: macOS 27 also counts sound played into the virtual microphone as the computer's,
+      // so a turn of the others' can follow at once and take the bar's one line.
+      await overlay.getByTestId('heard-expand').click();
 
       const play = speakIntoMic(base, writeSpeech(base));
       try {
