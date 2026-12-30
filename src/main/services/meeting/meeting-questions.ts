@@ -4,7 +4,7 @@ import { checkQuestion } from '../../brain/meeting/question-rules';
 import { MAX_QUERY_CHARS, type TranscriptTail } from '../../brain/meeting/transcript';
 import type { Problem } from '../ask/answer-runner';
 import type { EarlyAnswer } from './early-answer';
-import { QUESTION_CALL_MIN_WORDS, type MeetingDeps } from './meeting-types';
+import { AUTO_DEDUP_MIN_COS, AUTO_DEDUP_WINDOW_MS, QUESTION_CALL_MIN_WORDS, type MeetingDeps } from './meeting-types';
 import type { QuestionCallOutcome } from './question-call';
 
 /** How the question call is to treat a turn of the other side, from the rules that read its text; null when there is no call (small talk, or too short to judge). */
@@ -36,16 +36,30 @@ interface EarlyWork {
   index: number;
   /** The words of the turn at the signal, normalised. */
   words: string;
-  /** Aborts the question call; the call is the meeting's current one while it is out. */
+  /** Aborts the question call and the making of its vector; the call is the meeting's current one while it is out. */
   abort: AbortController;
-  /** The call has returned (a question, a skip or a failure). */
+  /** The call has returned a verdict, and what it wrote has been checked for a repeat. */
   callDone: boolean;
   /** It returned no verdict (it failed): the turn is judged at its end as any turn. */
   failed?: boolean;
   /** The turn ended with the same words while the call was out or the answer was held. */
   confirmed: boolean;
   /** The question the call wrote and the answer started for it, when it wrote one. */
-  written: { query: string; heard: string[]; answer: EarlyAnswer | null } | null;
+  written: { query: string; heard: string[]; vector: Float32Array | null; answer: EarlyAnswer | null } | null;
+}
+
+interface AskedQuestion {
+  at: number;
+  query: string;
+  words: string;
+  vector: Float32Array | null;
+}
+
+function cosineDot(a: Float32Array, b: Float32Array): number {
+  if (a.length !== b.length) return 0;
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+  return s;
 }
 
 /** What the detector needs from the meeting it belongs to. */
@@ -64,7 +78,7 @@ export interface DetectorHost {
 
 export type DetectorDeps = Pick<
   MeetingDeps,
-  'questionCall' | 'autoAnswer' | 'startEarlyAnswer' | 'onAutoQuestion' | 'now' | 'windowChars'
+  'questionCall' | 'questionVector' | 'autoAnswer' | 'startEarlyAnswer' | 'onAutoQuestion' | 'now' | 'windowChars'
 >;
 
 /** Finds the questions of the other side for automatic answers: a question call for each turn, started at a question mark, at the early signal or at the end of the turn, and again when other words follow. */
@@ -73,16 +87,21 @@ export class QuestionDetector {
   private held: HeldQuestion | null = null;
   /**
    * Work started before one turn of the other side has ended, at a question mark or at the speech service's early signal: its question
-   * call, and the answer started when that call wrote a question. Nothing of it is shown until the turn ends with the same words;
-   * `resumed`, other words, a newer turn, a change of answer destination, a manual Ask and the end of the meeting all drop it. In memory only.
+   * call, and the answer started when that call wrote a question that is not a repeat. Nothing of it is shown until the turn ends with the
+   * same words; `resumed`, other words, a newer turn, a change of answer destination, a manual Ask and the end of the meeting all drop it. In memory only.
    */
   private early: EarlyWork | null = null;
   /** The question call in flight for automatic answers, if any. A newer finished turn of the other side aborts it; the end and a manual Ask abort it too. */
   private callAbort: AbortController | null = null;
   /** The last question the question call wrote out, for the turn it judged, so the Answer key need not ask again for that turn. In memory only. */
   private lastWritten: { speaker: Speaker; index: number; words: string; question: string } | null = null;
-  /** The last questions an answer was started for in this meeting (heard ones only), oldest first. In memory only. */
-  private answeredList: string[] = [];
+  /**
+   * The heard questions of the last AUTO_DEDUP_WINDOW_MS that were answered or are being answered, oldest first: what the question call is
+   * told, and what a repeat is told by. One whose answer never came is taken out again. In memory only.
+   */
+  private asked: AskedQuestion[] = [];
+  /** Vector from the last auto-question published, paired when noteAsked() records it moments later. In memory only. */
+  private lastAutoVector: { words: string; vector: Float32Array | null } | null = null;
 
   constructor(
     private readonly host: DetectorHost,
@@ -154,14 +173,31 @@ export class QuestionDetector {
     e.written?.answer?.cancel();
   }
 
-  /** An answer is being started for this question (heard questions only, typed ones never come here). The last few are told to the question call. */
-  noteAsked(query: string): void {
-    this.answeredList = [...this.answeredList, query].slice(-QUESTION_CALL_ANSWERED);
+  /**
+   * An answer is being started for this question (heard questions only, typed ones never come here). What is returned takes it back:
+   * to be called when no answer came, so that the question is answered when it is asked again.
+   */
+  noteAsked(query: string): () => void {
+    const words = normalisedWords(query);
+    const vector = this.lastAutoVector?.words === words ? this.lastAutoVector.vector : null;
+    if (this.lastAutoVector?.words === words) this.lastAutoVector = null;
+    const mine: AskedQuestion = { at: this.deps.now(), query, words, vector };
+    this.asked = [...this.recentlyAsked(), mine];
+    return () => {
+      this.asked = this.asked.filter((q) => q !== mine);
+    };
   }
 
-  /** The questions an answer was started for in this meeting, oldest first (a copy). */
+  /** The last questions answered or being answered within AUTO_DEDUP_WINDOW_MS, oldest first. */
   answered(): string[] {
-    return [...this.answeredList];
+    return this.recentlyAsked()
+      .slice(-QUESTION_CALL_ANSWERED)
+      .map((q) => q.query);
+  }
+
+  private recentlyAsked(): AskedQuestion[] {
+    const since = this.deps.now() - AUTO_DEDUP_WINDOW_MS;
+    return this.asked.filter((q) => q.at >= since);
   }
 
   /** The question already written out for this turn with these words, or null. */
@@ -176,6 +212,18 @@ export class QuestionDetector {
   release(): void {
     this.dropHeld();
     this.abortCall();
+    this.asked = [];
+    this.lastAutoVector = null;
+  }
+
+  /** True when the same question, by its words or its meaning, was answered or is being answered since AUTO_DEDUP_WINDOW_MS ago. */
+  private isDuplicate(query: string, vector: Float32Array | null): boolean {
+    const words = normalisedWords(query);
+    for (const r of this.recentlyAsked()) {
+      if (words !== '' && r.words === words) return true;
+      if (vector && r.vector && cosineDot(vector, r.vector) >= AUTO_DEDUP_MIN_COS) return true;
+    }
+    return false;
   }
 
   /**
@@ -196,7 +244,14 @@ export class QuestionDetector {
       const mine = new AbortController();
       this.callAbort = mine;
       const work: EarlyWork | null = early
-        ? { index: turnIndex, words, abort: mine, callDone: false, confirmed: false, written: null }
+        ? {
+            index: turnIndex,
+            words,
+            abort: mine,
+            callDone: false,
+            confirmed: false,
+            written: null,
+          }
         : null;
       if (work) this.early = work;
       const call = this.deps.questionCall(
@@ -213,8 +268,8 @@ export class QuestionDetector {
         // Said even when a newer turn has replaced this call: the next check would fail the same way.
         if (out.ok) this.host.works?.();
         else if (out.problem) this.host.problem?.(out.problem);
-        if (work) this.earlyQuestionWritten(work, out);
-        else this.questionWritten(mine, { speaker: 'others', index: turnIndex }, out);
+        if (work) void this.earlyQuestionWritten(work, out);
+        else void this.questionWritten(mine, { speaker: 'others', index: turnIndex }, out);
       };
       void Promise.resolve(call).then(done, () => done({ ok: false, reason: 'failed' }));
     } catch {
@@ -222,19 +277,24 @@ export class QuestionDetector {
     }
   }
 
-  /** The question call started at the early signal is back. A question starts the answer, held; a skip is final for this turn, a failure is not. */
-  private earlyQuestionWritten(early: EarlyWork, out: QuestionCallOutcome): void {
+  /** The question call started at the early signal is back. A question that is not a repeat starts the answer, held; a skip is final for this turn, a failure is not. */
+  private async earlyQuestionWritten(early: EarlyWork, out: QuestionCallOutcome): Promise<void> {
     try {
       if (this.early !== early) return; // dropped: the speaker carried on, a newer turn, or the end
-      if (this.callAbort === early.abort) this.callAbort = null;
-      early.callDone = true;
       if (early.abort.signal.aborted || !this.host.listening()) return this.cancelEarly();
       if (!out.ok) {
+        if (this.callAbort === early.abort) this.callAbort = null;
+        early.callDone = true;
         early.failed = true;
         if (early.confirmed) this.judgeAfterFailure(early);
         return;
       }
-      if (out.result.kind !== 'question') return; // not asked again for this turn when it ends with the same words
+      if (out.result.kind !== 'question') {
+        if (this.callAbort === early.abort) this.callAbort = null;
+        early.callDone = true;
+        if (early.confirmed) this.early = null;
+        return; // not asked again for this turn when it ends with the same words
+      }
       if (!this.deps.autoAnswer?.() || !this.host.autoHolds()) return this.cancelEarly();
       const judged = { speaker: 'others' as Speaker, index: early.index };
       const turn = this.host.tail.turns().find((x) => x.speaker === judged.speaker && x.index === judged.index);
@@ -243,6 +303,31 @@ export class QuestionDetector {
       const heard = this.host.tail.forAsk(this.deps.windowChars(), judged)?.heard;
       if (!heard) return this.cancelEarly();
       const query = out.result.text.slice(-MAX_QUERY_CHARS).toWellFormed();
+      if (this.isDuplicate(query, null)) {
+        if (this.callAbort === early.abort) this.callAbort = null;
+        early.callDone = true;
+        if (early.confirmed) this.early = null;
+        return;
+      }
+      let vector: Float32Array | null = null;
+      if (this.deps.questionVector) {
+        vector = await Promise.resolve()
+          .then(() => this.deps.questionVector!(query, early.abort.signal))
+          .catch(() => null);
+        if (this.early !== early) return;
+        if (early.abort.signal.aborted || !this.host.listening()) return this.cancelEarly();
+        if (!this.deps.autoAnswer?.() || !this.host.autoHolds()) return this.cancelEarly();
+        const turnAfter = this.host.tail.turns().find((x) => x.speaker === judged.speaker && x.index === judged.index);
+        if (!turnAfter || normalisedWords(turnAfter.text) !== early.words) return this.cancelEarly();
+        if (this.isDuplicate(query, vector)) {
+          if (this.callAbort === early.abort) this.callAbort = null;
+          early.callDone = true;
+          if (early.confirmed) this.early = null;
+          return;
+        }
+      }
+      if (this.callAbort === early.abort) this.callAbort = null;
+      early.callDone = true;
       this.lastWritten = { ...judged, words: early.words, question: out.result.text };
       let answer: EarlyAnswer | null = null;
       try {
@@ -250,7 +335,7 @@ export class QuestionDetector {
       } catch {
         answer = null; // no early answer: it starts when the turn ends
       }
-      early.written = { query, heard, answer };
+      early.written = { query, heard, vector, answer };
       if (early.confirmed) this.publishEarly(early);
     } catch {
       // a failed notification is a missed automatic answer, never a broken meeting
@@ -280,26 +365,59 @@ export class QuestionDetector {
     if (!this.deps.autoAnswer?.() || !this.host.autoHolds()) return this.cancelEarly();
     this.early = null;
     this.dropHeld();
+    this.lastAutoVector = { words: normalisedWords(w.query), vector: w.vector };
     this.held = { query: w.query, heard: w.heard, at: this.deps.now(), ...(w.answer ? { early: w.answer } : {}) };
     this.deps.onAutoQuestion?.();
   }
 
-  /** The question call of an automatic answer is back. Only the call still current for this meeting counts; a skip or a failure does nothing. */
-  private questionWritten(
+  /** The question call of an automatic answer is back. Only the call still current for this meeting counts; a skip, a repeat or a failure does nothing. */
+  private async questionWritten(
     mine: AbortController,
     judged: { speaker: Speaker; index: number },
     out: QuestionCallOutcome,
-  ): void {
+  ): Promise<void> {
     try {
       if (this.callAbort !== mine) return; // replaced by a newer turn, or ended
-      this.callAbort = null;
-      if (mine.signal.aborted || !this.host.listening()) return;
-      if (!out.ok || out.result.kind !== 'question') return;
+      if (mine.signal.aborted || !this.host.listening()) {
+        this.callAbort = null;
+        return;
+      }
+      if (!out.ok || out.result.kind !== 'question') {
+        this.callAbort = null;
+        return;
+      }
       // The setting and the destination are looked at again: either may have changed while the call was out.
-      if (!this.deps.autoAnswer?.() || !this.host.autoHolds()) return;
+      if (!this.deps.autoAnswer?.() || !this.host.autoHolds()) {
+        this.callAbort = null;
+        return;
+      }
       // The tail ends at the turn that was judged: turns said while the call was out (yours or short ones) come after the question, never before it.
       const heard = this.host.tail.forAsk(this.deps.windowChars(), judged)?.heard;
-      if (!heard) return; // the judged turn is gone from the tail: there is nothing to answer it against
+      if (!heard) {
+        this.callAbort = null;
+        return; // the judged turn is gone from the tail: there is nothing to answer it against
+      }
+      const query = out.result.text.slice(-MAX_QUERY_CHARS).toWellFormed();
+      if (this.isDuplicate(query, null)) {
+        this.callAbort = null;
+        return;
+      }
+      let vector: Float32Array | null = null;
+      if (this.deps.questionVector) {
+        vector = await Promise.resolve()
+          .then(() => this.deps.questionVector!(query, mine.signal))
+          .catch(() => null);
+        if (this.callAbort !== mine) return;
+        if (mine.signal.aborted || !this.host.listening() || !this.deps.autoAnswer?.() || !this.host.autoHolds()) {
+          this.callAbort = null;
+          return;
+        }
+        if (this.isDuplicate(query, vector)) {
+          this.callAbort = null;
+          return;
+        }
+      }
+      this.callAbort = null;
       this.lastWritten = {
         ...judged,
         words: normalisedWords(
@@ -308,9 +426,11 @@ export class QuestionDetector {
         question: out.result.text,
       };
       this.dropHeld();
-      this.held = { query: out.result.text.slice(-MAX_QUERY_CHARS).toWellFormed(), heard, at: this.deps.now() };
+      this.lastAutoVector = { words: normalisedWords(query), vector };
+      this.held = { query, heard, at: this.deps.now() };
       this.deps.onAutoQuestion?.();
     } catch {
+      if (this.callAbort === mine) this.callAbort = null;
       // a failed notification is a missed automatic answer, never a broken meeting
     }
   }

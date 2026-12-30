@@ -460,11 +460,14 @@ export class MeetingService {
     }
   }
 
-  /** An answer is being started for this question (heard questions only, typed ones never come here). The last few are told to the question call. */
-  noteAsked(query: string): void {
+  /**
+   * An answer is being started for this question (heard questions only, typed ones never come here). The last few are told to the question
+   * call, and a repeat of one is not answered by itself. What is returned takes it back, when no answer came.
+   */
+  noteAsked(query: string): () => void {
     const run = this.run;
-    if (!run || this.state !== 'listening') return;
-    run.questions.noteAsked(query);
+    if (!run || this.state !== 'listening') return () => undefined;
+    return run.questions.noteAsked(query);
   }
 
   /**

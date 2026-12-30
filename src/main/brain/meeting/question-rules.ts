@@ -8,6 +8,8 @@ export type RuleVerdict = 'ask' | 'smalltalk' | 'unsure';
 
 /** A clause scoring at least this much makes the turn an ask. */
 export const ASK_THRESHOLD = 0.4;
+/** A turn without a question mark is forced to 'ask' only up to this many words; longer turns go to the question call as 'unsure'. */
+export const ASK_NO_QUESTION_MARK_MAX_WORDS = 15;
 /** Words per clause: a long run without a full stop is cut into clauses of this many words. */
 const CLAUSE_WORDS = 25;
 /** A '?' or a tag like "right?" counts only in the last sentence of the turn or within this many words of its end. */
@@ -231,7 +233,8 @@ export function checkQuestion(text: string): RuleVerdict {
   const words = wordsOf(turn).length;
   if (words === 0) return 'smalltalk';
   if (isSmallTalk(turn)) return 'smalltalk';
-  if (ruleScore(turn) >= ASK_THRESHOLD && words >= 3) return 'ask';
+  if (ruleScore(turn) >= ASK_THRESHOLD && words >= 3 && (turn.includes('?') || words <= ASK_NO_QUESTION_MARK_MAX_WORDS))
+    return 'ask';
   // a very short question ("Why not?") is still an ask
   if (words === 2 && /\?\s*$/.test(turn.trim()) && WH.test(lead(plain(turn)))) return 'ask';
   return 'unsure';

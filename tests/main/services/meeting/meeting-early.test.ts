@@ -103,6 +103,25 @@ describe('the early end of turn', () => {
     expect(s.onAuto).not.toHaveBeenCalled();
   });
 
+  it('a repeat in other words starts no early answer and is not shown', async () => {
+    const s = await setup({ questionVector: async () => new Float32Array(384).fill(Math.sqrt(1 / 384)) });
+    s.svc.noteAsked('nothing heard yet'); // asked with the key: known by its words only
+    const asks = async (turnIndex: number, text: string): Promise<void> => {
+      s.say(turnIndex, text, 'eager');
+      s.calls.at(-1)!.settle(question(`${text}?`));
+      await flush();
+      s.say(turnIndex, text, 'end');
+      await flush();
+    };
+    await asks(0, 'How does the worker retry a failed job');
+    expect(s.startEarlyAnswer).toHaveBeenCalledOnce();
+    s.svc.noteAsked(s.svc.takeAutoInput()!.query);
+    await asks(1, 'How does a worker retry failed jobs');
+    expect(s.calls).toHaveLength(2);
+    expect(s.startEarlyAnswer).toHaveBeenCalledOnce();
+    expect(s.onAuto).toHaveBeenCalledOnce();
+  });
+
   it('a final turn with the same words (case and punctuation aside) becomes the answer, shown once', async () => {
     const s = await setup();
     s.say(0, 'how does the worker retry a failed job', 'eager');

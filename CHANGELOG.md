@@ -4,6 +4,10 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+
+- **Fewer automatic answers nobody asked for.** In a meeting, a long turn without a question mark is now checked before it counts as a question. A question that repeats one from the last two minutes is not answered again by itself, unless its answer failed, was stopped or was replaced. **Answer** always answers.
+
 ### Fixed
 
 - **Signing in no longer waits for minutes on a server that does not answer.** With the Howdunnit account (Store builds only), **Use code** gives up after 15 seconds, says Howdunnit could not be reached and lets you sign in again.

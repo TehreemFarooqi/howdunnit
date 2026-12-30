@@ -15,6 +15,10 @@ export const RECENT_TURNS_SHOWN = 6;
 export const HOTKEY_WINDOW_MS = 3_000;
 /** A detected question older than this is no longer worth answering. */
 export const AUTO_QUESTION_TTL_MS = 30_000;
+/** Minimum cosine similarity between two auto-detected questions within AUTO_DEDUP_WINDOW_MS to treat the second as a repeat. */
+export const AUTO_DEDUP_MIN_COS = 0.95;
+/** Window (ms) in which an identical or semantically duplicate auto-detected question is silently skipped. */
+export const AUTO_DEDUP_WINDOW_MS = 120_000;
 /** When the rules are unsure about a turn of the other side, it is looked at by the question call only when it has at least this many words. */
 export const QUESTION_CALL_MIN_WORDS = 3;
 /** The Answer key waits this long for the question to be written out, then uses the turn as it was heard. */
@@ -80,6 +84,11 @@ export interface MeetingDeps {
    * (automatic answers on, the destination held) or the Answer key was pressed. Absent means no such call. It must never reject.
    */
   questionCall?(call: QuestionCallRequest, signal: AbortSignal): Promise<QuestionCallOutcome>;
+  /**
+   * The vector of a question the question call wrote, made on this computer, for telling that it repeats one just asked; null when
+   * there is none. Absent means only the same words are a repeat.
+   */
+  questionVector?(query: string, signal: AbortSignal): Promise<Float32Array | null>;
   /**
    * Starts the lookup and the answer for a question the question call wrote at the speech service's early end-of-turn signal, holding
    * everything the answer says until the turn is known to be over. Null when it cannot be started now (another answer is being written):

@@ -51,7 +51,7 @@ function base(over: Record<string, unknown> = {}) {
     })),
     beginAsk: vi.fn((_trigger?: string, _startedAt?: number) => ({ firstToken: vi.fn(), noteAnswer: vi.fn() })),
     writeOutAsk: vi.fn(async (): Promise<string | null> => 'Which retry limit does the worker use?'),
-    noteAsked: vi.fn((_q: string) => undefined),
+    noteAsked: vi.fn((_q: string) => vi.fn()),
     ...over,
   };
   return {
@@ -61,6 +61,22 @@ function base(over: Record<string, unknown> = {}) {
     ask: vi.fn(async (_a: unknown) => undefined),
   };
 }
+
+describe('a question counts as answered only when an answer came', () => {
+  const ends = {
+    done: { stream: async () => ({ kind: 'done' as const, done: {} }), takenBack: false },
+    failed: { stream: async () => ({ kind: 'error' as const, message: 'x' }), takenBack: true },
+    replaced: { stream: async () => ({ kind: 'superseded' as const }), takenBack: true },
+    thrown: { stream: async () => Promise.reject(new Error('x')), takenBack: true },
+  };
+  it.each(Object.entries(ends))('%s', async (_name, { stream, takenBack }) => {
+    const { meetingAsk } = await load();
+    const notAnswered = vi.fn();
+    const d = { ...base({ noteAsked: () => notAnswered }), stream: vi.fn(stream) };
+    await meetingAsk(wc() as never, 1, d as never).catch(() => undefined);
+    expect(notAnswered).toHaveBeenCalledTimes(takenBack ? 1 : 0);
+  });
+});
 
 describe('the Answer key uses the question written out', () => {
   it('answers the written-out question, with the turns heard as they were, and tells the meeting which question it started for', async () => {

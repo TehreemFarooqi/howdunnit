@@ -13,6 +13,8 @@ import { notesInUse, readConsent } from '../notes/notes-usable';
 
 /** The heard turns that count as what was said before. */
 const TALK_TURNS = 14;
+/** Maximum cached query vectors kept in memory so an answer's `find` reuses the vector made by `questionVector`. */
+const QUERY_VECTOR_CACHE_MAX = 8;
 
 type Held = 'active' | 'meeting';
 
@@ -32,6 +34,8 @@ interface Entry {
 export class Lookups {
   private readonly entries = new Map<string, Entry>();
   private readonly held: Partial<Record<Held, string>> = {};
+  /** Short-lived in-memory cache of query vectors, keyed by question text; cleared when a meeting ends or a project is dropped. */
+  private queryVectors = new Map<string, Float32Array>();
 
   /** True while a lookup of this index is in memory. */
   holds(dbPath: string): boolean {
@@ -54,6 +58,7 @@ export class Lookups {
 
   /** The meeting is over: its project is let go, unless it is the active one or a question still waits for it. */
   endMeeting(): void {
+    this.queryVectors = new Map(); // a new one: a vector still being made then lands in the old
     const path = this.held.meeting;
     delete this.held.meeting;
     if (path !== undefined && path !== this.held.active && !this.entries.get(path)?.holds) this.drop(path);
@@ -61,6 +66,7 @@ export class Lookups {
 
   /** Forgets this index and stops its load: the project, its index or its agreement is gone. */
   drop(dbPath: string): void {
+    this.queryVectors = new Map(); // a new one: a vector still being made then lands in the old
     const entry = this.entries.get(dbPath);
     this.entries.delete(dbPath);
     entry?.loading?.stop();
@@ -104,9 +110,10 @@ export class Lookups {
         .join(' ')
         .slice(-TALK_CHARS);
       // Each is waited for by itself: a long talk that takes too long must not take the question's own vector with it.
-      const [vector, talkVector] = await Promise.all(
-        (talk ? [q.question, talk] : [q.question]).map((text) => vectorOf(o.embedder, text, o.ms)),
-      );
+      const [vector, talkVector] = await Promise.all([
+        this.embedQuery(q.question, o.embedder, o.ms),
+        talk ? vectorOf(o.embedder, talk, o.ms) : Promise.resolve(null),
+      ]);
       if (o.signal?.aborted) return null;
       const lookup = this.entries.get(dbPath)?.lookup;
       const found =
@@ -127,6 +134,43 @@ export class Lookups {
       console.warn(`[lookup] nothing could be looked up: ${errorTag(err)}`);
       return null;
     }
+  }
+
+  /**
+   * The vector of a question heard in a meeting, for telling a repeat, or null when it cannot be made in time. Kept briefly, so
+   * the answer's `find` does not make it again. Never rejects.
+   */
+  async questionVector(
+    question: string,
+    o: { embedder: Embedder | null; ms: number; signal?: AbortSignal },
+  ): Promise<Float32Array | null> {
+    try {
+      if (o.signal?.aborted) return null;
+      return await this.embedQuery(question, o.embedder, o.ms);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Reuses a recently embedded query vector when available, else embeds and caches it (bounded in memory). */
+  private async embedQuery(text: string, embedder: Embedder | null, ms: number): Promise<Float32Array | null> {
+    const vectors = this.queryVectors;
+    const cached = vectors.get(text);
+    if (cached) {
+      // Refresh LRU position.
+      vectors.delete(text);
+      vectors.set(text, cached);
+      return cached;
+    }
+    const vector = await vectorOf(embedder, text, ms);
+    if (vector) {
+      if (vectors.size >= QUERY_VECTOR_CACHE_MAX) {
+        const oldest = vectors.keys().next().value;
+        if (oldest !== undefined) vectors.delete(oldest);
+      }
+      vectors.set(text, vector);
+    }
+    return vector;
   }
 
   /** Makes this index one of the two held, and forgets whatever is neither. */
