@@ -6,6 +6,7 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 ### Changed
 
+- **Errors say what failed.** A failure Howdunnit did not expect now says what did not happen, the cause when it is known (a full disk, a file in use, no permission), and a code to report, in place of "Something went wrong".
 - **A Privacy link.** With the Howdunnit account (Store builds only), the prepare sheet, the meeting screen and **Settings → About** open the privacy page in your browser.
 - **Shorter text throughout the app.** With the Howdunnit account (Store builds only), the prepare sheet and the meeting screen now name who receives your data: Anthropic (Claude), through Howdunnit, and Deepgram. An agreement you already gave still counts.
 - **The Mac apps no longer declare camera or Bluetooth access.** Howdunnit uses neither.

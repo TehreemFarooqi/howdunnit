@@ -45,7 +45,7 @@ describe('the agreement to listen and the ends of a meeting (main window, bar, n
   });
   const fromMain = () => event(MAIN, page('app'));
   const fromBar = () => event(BAR, page('overlay'));
-  const refused = 'Something went wrong. Try again.';
+  const refused = /this code: meeting:/;
   const NOT_STARTED = MSG_NOT_STARTED;
   const DISCONNECTED = MSG_SPEECH_DISCONNECTED;
   const UNREACHABLE = 'Could not reach the speech service. Check your Deepgram key and connection.';
@@ -351,7 +351,7 @@ describe('the agreement to listen and the ends of a meeting (main window, bar, n
     expect(((await invoke(IPC.meetingDisclosure, fromMain(), 'p2')) as { projectName: string }).projectName).toBe(
       'Beta',
     );
-    expect(d.map.map((r) => r.label)).toEqual(['To Deepgram', 'To Anthropic (Claude)', 'Kept after the meeting']);
+    expect(d.map.map((r) => r.label)).toEqual(['To Deepgram', 'To Anthropic (Claude)', 'Kept by Howdunnit']);
     expect(d.map[0]!.text).toMatch(/your microphone/);
     live = { ...live, microphone: false, autoAnswer: false, hideFromScreenShare: true, hasKey: false };
     const e = (await invoke(IPC.meetingDisclosure, fromMain(), 'p1')) as {

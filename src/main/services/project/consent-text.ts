@@ -174,12 +174,14 @@ export function disclosure(i: DisclosureInfo): Disclosure {
         ? `Used by ${to} on this ${word}: the code and that history, to write the project notes. Each question uses the parts it needs.`
         : `Sent to ${to}: the code and that history, to write the project notes. Each question sends the parts it needs.`,
       `Kept on this ${word}: the project notes and the index.`,
-      'Common key and password formats are removed first. Unusual ones can be missed.',
+      `Common key and password formats are taken out of the code and history first. Unusual ones can be missed. Questions ${local ? 'are used' : 'go'} as you type them.`,
     ],
     lines: [
       `To write the notes, ${to} gets this project's code, settings, commit messages, and Claude Code and Cursor chats.`,
       `With each question, ${to} gets the question, matching lines of code and settings, and parts of the notes and history.`,
-      'Catching up on changes sends the new and changed files and history.',
+      local
+        ? 'Catching up on changes uses the changed files, files related to them, and new history. After large changes it uses all the code and settings again.'
+        : 'Catching up on changes sends the changed files, files related to them, and new history. After large changes it sends all the code and settings again.',
       `Short records of decisions found in the history are kept on this ${word} with the notes.`,
       ...changeOfProviderLines(),
       'Remove project deletes the notes and the index.',

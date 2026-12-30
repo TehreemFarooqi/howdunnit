@@ -1,11 +1,13 @@
 import type { AnswerDone, AskOutcome } from '../../../shared/types';
 import { IPC } from '../../../shared/ipc-contract';
+import { failureText } from '../../failure-text';
 import { cancelAnswer } from './answer-runner';
 import { askQuestion } from './ask';
 import { startRecording } from '../feedback/record';
 import { askTracker, type AskTarget, type AskTracker } from './ask-tracker';
 
-export const ASK_FAILED = 'Something went wrong answering this question.';
+/** An answer that ended with no word of how: only a cancelled one does, and its window has dropped it. */
+export const ASK_FAILED = 'The question was not answered. Ask it again.';
 
 /**
  * Streams one answer to the window that asked. Every event carries this request's id, and nothing is sent once a
@@ -69,11 +71,12 @@ export async function streamAsk(
         },
       },
     });
-  } catch {
+  } catch (err) {
     // A throw after the answer already ended changes nothing; otherwise never the error's own text, which can hold paths or provider output.
     if (outcome === null) {
-      outcome = { kind: 'error', message: ASK_FAILED };
-      send(IPC.evAnswerError, { message: ASK_FAILED });
+      const message = failureText('The question was not answered', err, 'ask');
+      outcome = { kind: 'error', message };
+      send(IPC.evAnswerError, { message });
     }
   } finally {
     wc.removeListener?.('destroyed', onDestroyed);

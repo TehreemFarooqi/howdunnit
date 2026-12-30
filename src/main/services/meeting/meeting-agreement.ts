@@ -111,7 +111,7 @@ export function meetingDisclosure(i: MeetingDisclosureInput): MeetingDisclosure 
       label: `To ${to}`,
       text: `Each question, with the recent conversation and matching parts of your project. ${auto}${warm}`,
     },
-    { label: 'Kept after the meeting', text: 'No audio and no transcript.' },
+    { label: 'Kept by Howdunnit', text: 'No audio and no transcript.' },
   ];
   return {
     projectName: i.projectName,

@@ -1,7 +1,9 @@
 import { app, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { resolve } from 'node:path';
 import type { z } from 'zod';
-import { CHANNEL_AUDIENCE, type Audience } from '../../shared/ipc-contract';
+import { CHANNEL_AUDIENCE, type Audience, type InvokeChannel } from '../../shared/ipc-contract';
+import { errorTag } from '../brain/model/errors';
+import { failureText, WHAT_FAILED } from '../failure-text';
 import { UserFacingError } from './user-facing-error';
 import { devOriginOf, isTrustedFrame, type FrameLike, type SenderPolicy } from '../trusted-frame';
 
@@ -148,17 +150,12 @@ export function handle<A extends z.ZodType<unknown[]>, R>(
     try {
       return await (fn as (e: IpcMainInvokeEvent, ...a: unknown[]) => R | Promise<R>)(event, ...parsed.data);
     } catch (err) {
-      // Only wording written for the user crosses; anything else (an errno with a path, provider text) is logged by name only.
+      // Only wording written for the user crosses; of anything else (an errno with a path, provider text) only the name and code do.
       // eslint-disable-next-line preserve-caught-error -- the cause is dropped on purpose
       if (err instanceof UserFacingError) throw new Error(err.message); // no cause: Electron logs a rejection in full, so raw text must not ride along
-      const code = (err as { code?: unknown } | null)?.code;
-      const rawName = err instanceof Error ? err.name : 'non-Error';
-      const name = /^[\w.]{1,60}$/.test(rawName) ? rawName : 'Error';
-      console.error(
-        `[ipc] ${channel} failed: ${name}${typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? ` ${code}` : ''}`,
-      );
+      console.error(`[ipc] ${channel} failed: ${errorTag(err)}`);
       // eslint-disable-next-line preserve-caught-error -- the cause is dropped on purpose (see above)
-      throw new Error('Something went wrong. Try again.');
+      throw new Error(failureText(WHAT_FAILED[channel as InvokeChannel], err, channel));
     }
   });
   registry.set(channel, argsSchema); // only after ipcMain.handle accepted the channel

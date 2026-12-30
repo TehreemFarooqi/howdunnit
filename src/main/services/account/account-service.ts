@@ -179,7 +179,7 @@ export class AccountService {
 
   private rechecking: Promise<void> | null = null;
 
-  /** Opens one of the website's two pages in the browser, on the account server's origin (the server sends a browser on to the website). No request is made and no token is sent. */
+  /** Opens one of the website's fixed pages in the browser, on the account server's origin (the server sends a browser on to the website). No request is made and no token is sent. */
   openWeb(page: WebPage): Promise<void> {
     return this.deps.openExternal(new URL(`/${page}`, this.deps.host()).toString());
   }

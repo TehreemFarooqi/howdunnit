@@ -6,7 +6,8 @@ import { z } from 'zod';
 import type * as HandleModule from '../../../src/main/ipc/handle';
 import { cleanIpcError } from '../../../src/renderer/common/format';
 
-const GENERIC = 'Something went wrong. Try again.';
+// What did not happen, and the code a person can report: the channel and the error's name.
+const REPORTED = /answer:copy Error\.$/;
 
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (e: unknown, ...a: unknown[]) => Promise<unknown>>(),
@@ -121,7 +122,7 @@ describe('argument check', () => {
 describe('errors from a handler', () => {
   const ok = top(fileUrl('overlay', 'index.html'));
 
-  it('reaches the caller as one generic message, and the log has the error name but no message or path', async () => {
+  it('reaches the caller as what failed and a code, and neither that nor the log has its message or a path', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { call } = register(
       vi.fn(() => {
@@ -129,14 +130,15 @@ describe('errors from a handler', () => {
       }),
     );
     const err = await call(ok, 'ab', 1).catch((e: Error) => e);
-    expect((err as Error).message).toBe('Something went wrong. Try again.');
+    expect((err as Error).message).toMatch(REPORTED);
+    expect((err as Error).message).not.toMatch(/Users|EPERM|C:/);
     const logged = log.mock.calls.map((c) => c.join(' ')).join('\n');
     expect(logged).toContain('[ipc] answer:copy failed: Error');
     expect(logged).not.toMatch(/Users|EPERM|C:/);
     log.mockRestore();
   });
 
-  it('shows the renderer only the generic sentence for a provider error that carries a key and the raw response body', async () => {
+  it('shows the renderer nothing but a code for a provider error that carries a key and the raw response body', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const secret = 'sk-secret-value-0123456789';
     const body =
@@ -153,14 +155,14 @@ describe('errors from a handler', () => {
     const err = (await call(ok, 'ab', 1).catch((e: Error) => e)) as Error;
     // What the renderer shows is what its own error cleaner makes of the rejection Electron sends across.
     const shown = cleanIpcError(new Error(`Error invoking remote method 'answer:copy': Error: ${err.message}`));
-    expect(shown).toBe(GENERIC);
+    expect(shown).toMatch(REPORTED);
     expect(shown).not.toContain(secret);
     expect(JSON.stringify(err)).not.toContain(secret);
     expect(log.mock.calls.map((c) => c.join(' ')).join('\n')).not.toContain(secret);
     log.mockRestore();
   });
 
-  it('logs a string errno code, still without the message', async () => {
+  it('logs and shows a string errno code, still without the message', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { call } = register(
       vi.fn(() => {
@@ -169,7 +171,7 @@ describe('errors from a handler', () => {
         });
       }),
     );
-    await expect(call(ok, 'ab', 1)).rejects.toThrow('Something went wrong. Try again.');
+    await expect(call(ok, 'ab', 1)).rejects.toThrow(/\(EPERM\)/);
     const logged = log.mock.calls.map((c) => c.join(' ')).join('\n');
     expect(logged).toContain('EPERM');
     expect(logged).not.toMatch(/Users|settings\.json|operation/);
@@ -199,7 +201,7 @@ describe('errors from a handler', () => {
 
 describe('errors reaching the caller carry no cause', () => {
   const ok = top(fileUrl('overlay', 'index.html'));
-  it('neither the generic error nor a UserFacingError message has a cause', async () => {
+  it('neither the reworded error nor a UserFacingError message has a cause', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { UserFacingError } = await import('../../../src/main/ipc/user-facing-error');
     const generic = register(
@@ -208,7 +210,7 @@ describe('errors reaching the caller carry no cause', () => {
       }) as never,
     );
     const g = (await generic.call(ok, 'ab', 1).catch((e: Error) => e)) as Error;
-    expect(g.message).toBe('Something went wrong. Try again.');
+    expect(g.message).toMatch(REPORTED);
     expect(g.cause).toBeUndefined();
     mod.registeredChannels(); // keep one registration per module instance
     log.mockRestore();

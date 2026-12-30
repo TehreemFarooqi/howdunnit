@@ -3,7 +3,7 @@ import type { Store } from '../../../../src/main/brain/index/store';
 import { buildNotes } from '../../../../src/main/services/notes/build/orchestrator';
 import type { BuildProgress, NotesBuildDeps } from '../../../../src/main/services/notes/build/types';
 import { buildDeps, newStore } from '../../../helpers/staged-agent';
-import { MAP_FAILED } from '../../../../src/main/services/notes/build/messages';
+import { ERROR_TEXT } from '../../../../src/main/services/notes/build/messages';
 import { codeStore, guideAgent, openingText } from '../../../helpers/guide-agent';
 
 // What holds in every stage of a build: the price shown, consent, and what is never sent.
@@ -69,6 +69,6 @@ describe('an opening that names no part', () => {
     const agent = guideAgent({ reply: (c) => (c.kind === 'opening' ? openingText([]) : undefined) });
     const r = await buildNotes(buildDeps(store, { run: agent.run }));
     expect(r.reason).toBe('error');
-    expect(r.message).toBe(MAP_FAILED);
+    expect(r.message).toBe(ERROR_TEXT.unreadable);
   });
 });

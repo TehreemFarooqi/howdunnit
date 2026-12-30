@@ -44,7 +44,7 @@ Matching a question to the code and the notes, by words and by meaning, runs on 
 |---|---|
 | To Deepgram | Your PC audio, and your microphone if you switch it on (at the start or during the meeting), to turn speech into text. Each audio stream opts out of Deepgram's Model Improvement Program, so Deepgram keeps the audio only as long as it takes to transcribe it and does not use it to train models. With the Howdunnit account, Howdunnit's server gives each audio stream a short-lived pass and counts the minutes; the audio goes from this PC straight to Deepgram. |
 | To your answer provider | Each question you ask, or that is answered for you, with the last part of the meeting and the lines of code, the notes and the history that fit it. With auto-answer on, or from when you switch it on during the meeting, also what others say, as it is heard, to find questions, with the turns just before it; your own words are among them when your microphone is on. When the provider caches prompts and a model is set, the overview of the project notes is also sent once when listening starts, before anyone speaks. With the Howdunnit account, the screen names Anthropic (Claude), through Howdunnit. |
-| Kept after the meeting | No audio and no transcript. |
+| Kept by Howdunnit | No audio and no transcript. |
 
 When the answer provider is at an address you typed that is not this PC, the answer-provider row names its host and port. When the address is this PC, it says the provider is on this PC. Whether it runs here is decided from the address, never from the provider's name.
 

@@ -581,11 +581,12 @@ describe('events sent to the window (streamAsk)', () => {
         message: 'Prepare this project on Home first.',
       });
     });
-    it('a thrown error gives ASK_FAILED, never its text', async () => {
+    it('a thrown error gives its name to report, never its text', async () => {
       const out = await run(target(), async () => {
-        throw new Error('C:/secret/path');
+        throw new TypeError('C:/secret/path');
       });
-      expect(out).toEqual({ kind: 'error', message: ASK_FAILED });
+      expect(out).toEqual({ kind: 'error', message: expect.stringContaining('ask TypeError') });
+      expect(JSON.stringify(out)).not.toContain('secret');
     });
     it('superseded by a newer request', async () => {
       const w = target();
@@ -743,7 +744,7 @@ describe('events sent to the window (streamAsk)', () => {
     });
   });
 
-  it('turns a thrown error into a short fixed message, never its text', async () => {
+  it('sends a thrown error as its name to report, never its text', async () => {
     const w = target();
     await streamAsk(
       w,
@@ -755,7 +756,8 @@ describe('events sent to the window (streamAsk)', () => {
         },
       },
     );
-    expect(w.sent).toEqual([['answer:error', { requestId: 3, message: ASK_FAILED }]]);
+    expect(w.sent).toEqual([['answer:error', { requestId: 3, message: expect.stringContaining('ask Error') }]]);
+    expect(JSON.stringify(w.sent)).not.toContain('secret');
   });
 
   it('a stop cancels only the current request of its own window', () => {

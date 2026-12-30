@@ -134,8 +134,8 @@
         }
       ],
       "extendInfo": {
-        "NSAudioCaptureUsageDescription": "Howdunnit turns what your Mac plays into text, during a meeting you start.",
-        "NSMicrophoneUsageDescription": "Howdunnit turns your voice into text, during a meeting you start with the microphone on.",
+        "NSAudioCaptureUsageDescription": "In a meeting you start, Howdunnit turns what your Mac plays into text. Test audio uses it too.",
+        "NSMicrophoneUsageDescription": "In a meeting you start, Howdunnit turns your voice into text. Test audio uses the microphone too.",
         "NSDesktopFolderUsageDescription": "Howdunnit reads the project folder you connect.",
         "NSDocumentsFolderUsageDescription": "Howdunnit reads the project folder you connect.",
         "NSDownloadsFolderUsageDescription": "Howdunnit reads the project folder you connect.",
