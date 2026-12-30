@@ -21,7 +21,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ONNX = 'node_modules/onnxruntime-node/bin/napi-v6/';
-const USAGE_KEYS = ['NSAudioCaptureUsageDescription', 'NSMicrophoneUsageDescription'];
+const USAGE_KEYS = [
+  'NSAudioCaptureUsageDescription',
+  'NSMicrophoneUsageDescription',
+  // A project's folder: macOS gives these as the reason when it asks about one of them.
+  'NSDesktopFolderUsageDescription',
+  'NSDocumentsFolderUsageDescription',
+  'NSDownloadsFolderUsageDescription',
+  'NSRemovableVolumesUsageDescription',
+  'NSNetworkVolumesUsageDescription',
+];
 const ARCH_BY_NUMBER = ['ia32', 'x64', 'armv7l', 'arm64', 'universal'];
 // The names each Mac package goes by: the free app's, and the paid app's (scripts/store-package.mjs).
 const ARTIFACT = {

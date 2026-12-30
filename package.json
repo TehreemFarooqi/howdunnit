@@ -134,7 +134,12 @@
       ],
       "extendInfo": {
         "NSAudioCaptureUsageDescription": "Howdunnit listens to audio playing on this Mac during a meeting you start, to transcribe what other people say.",
-        "NSMicrophoneUsageDescription": "Howdunnit uses the microphone during a meeting you start, when you turn the microphone on, to transcribe what you say."
+        "NSMicrophoneUsageDescription": "Howdunnit uses the microphone during a meeting you start, when you turn the microphone on, to transcribe what you say.",
+        "NSDesktopFolderUsageDescription": "Howdunnit reads the project folder you connect.",
+        "NSDocumentsFolderUsageDescription": "Howdunnit reads the project folder you connect.",
+        "NSDownloadsFolderUsageDescription": "Howdunnit reads the project folder you connect.",
+        "NSRemovableVolumesUsageDescription": "Howdunnit reads the project folder you connect.",
+        "NSNetworkVolumesUsageDescription": "Howdunnit reads the project folder you connect."
       },
       "files": [
         "out/**",

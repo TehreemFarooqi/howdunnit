@@ -39,7 +39,15 @@ const winOnnx = [`${ONNX}darwin\${/*}`, `${ONNX}linux\${/*}`];
 const usage = {
   NSAudioCaptureUsageDescription: 'Listens to audio playing on this Mac during a meeting you start.',
   NSMicrophoneUsageDescription: 'Uses the microphone during a meeting you start, when you turn it on.',
+  NSDesktopFolderUsageDescription: 'Reads the project you connect.',
+  NSDocumentsFolderUsageDescription: 'Reads the project you connect.',
+  NSDownloadsFolderUsageDescription: 'Reads the project you connect.',
+  NSRemovableVolumesUsageDescription: 'Reads the project you connect.',
+  NSNetworkVolumesUsageDescription: 'Reads the project you connect.',
 };
+/** The sentences for the folders and drives a project can sit on, as plist keys. */
+const folderKeys = Object.keys(usage).filter((key) => /Folder|Volumes/.test(key));
+const folderSentences = folderKeys.map((key) => `<key>${key}</key><string>Reads the project.</string>`).join('');
 
 /** A build config that ships an unsigned arm64 dmg and zip and leaves the other systems' runtimes where they are. */
 function goodBuild() {
@@ -222,12 +230,15 @@ describe('assertMacPack', () => {
 describe('usage and arch checks', () => {
   const plist = (body: string): string => `<?xml version="1.0" encoding="UTF-8"?>\n<plist><dict>${body}</dict></plist>`;
   const pair = (audio: string, mic: string): string =>
-    `<key>NSAudioCaptureUsageDescription</key><string>${audio}</string><key>NSMicrophoneUsageDescription</key><string>${mic}</string>`;
+    `<key>NSAudioCaptureUsageDescription</key><string>${audio}</string><key>NSMicrophoneUsageDescription</key><string>${mic}</string>${folderSentences}`;
 
-  it('reads both usage strings from a plist and from plutil output', () => {
+  it('reads the usage strings from a plist and from plutil output', () => {
     expect(usageProblems(plist(pair('hears the call', 'hears the room')))).toEqual([]);
-    const printed =
-      '"NSAudioCaptureUsageDescription" => "hears the call"\n"NSMicrophoneUsageDescription" => "hears the room"';
+    const printed = [
+      '"NSAudioCaptureUsageDescription" => "hears the call"',
+      '"NSMicrophoneUsageDescription" => "hears the room"',
+      ...folderKeys.map((key) => `"${key}" => "reads the project"`),
+    ].join('\n');
     expect(usageProblems(printed)).toEqual([]);
   });
 
@@ -239,6 +250,17 @@ describe('usage and arch checks', () => {
       /NSMicrophoneUsageDescription is empty/,
     );
     expect(usageProblems('').join('\n')).toMatch(/NSAudioCaptureUsageDescription is missing/);
+  });
+
+  it.each([
+    'NSDesktopFolderUsageDescription',
+    'NSDocumentsFolderUsageDescription',
+    'NSDownloadsFolderUsageDescription',
+    'NSRemovableVolumesUsageDescription',
+    'NSNetworkVolumesUsageDescription',
+  ])('names %s when the question for a project’s folder would give no reason', (key) => {
+    const without = pair('hears the call', 'hears the room').replace(`<key>${key}</key>`, '<key>Other</key>');
+    expect(usageProblems(plist(without))).toEqual([`${key} is missing`]);
   });
 
   it('accepts arm64 and rejects intel or a universal binary', () => {
@@ -310,7 +332,7 @@ function appFixture(options?: { skip?: string; extra?: string }): string {
   const body =
     options?.skip === 'mic-key'
       ? '<key>NSAudioCaptureUsageDescription</key><string>Hears the call.</string>'
-      : `<key>NSAudioCaptureUsageDescription</key><string>${audio}</string><key>NSMicrophoneUsageDescription</key><string>${mic}</string>`;
+      : `<key>NSAudioCaptureUsageDescription</key><string>${audio}</string><key>NSMicrophoneUsageDescription</key><string>${mic}</string>${folderSentences}`;
   writeFileSync(join(dir, 'Contents', 'Info.plist'), `<?xml version="1.0"?><plist><dict>${body}</dict></plist>`);
   if (options?.extra) mkdirSync(join(arm, '..', '..', options.extra), { recursive: true });
   return dir;
