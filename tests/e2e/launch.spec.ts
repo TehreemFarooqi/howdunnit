@@ -197,6 +197,8 @@ test.describe('built app', () => {
         BrowserWindow.getAllWindows().map((w) => w.webContents.getURL()),
       );
       expect(urls).toHaveLength(1);
+      // Nothing a page can call opens Bluetooth, which macOS would stop the app for.
+      expect(await main.evaluate(() => 'bluetooth' in navigator)).toBe(false);
       expect(urls.some((u) => u.includes('/overlay/'))).toBe(false);
       expect(app.windows()).toHaveLength(1);
       await checkWindows(app, 1);

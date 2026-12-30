@@ -14,6 +14,14 @@ export function archName(arch: unknown): string;
 export function assertMacPack(platform: unknown, arch: unknown): void;
 /** electron-builder hook. */
 export function beforePack(context: { electronPlatformName?: string; arch?: number } | undefined): Promise<void>;
+/** XML plist text without the usage keys the app has no use for. */
+export function withoutUnusedUsageKeys(plistText: string): string;
+/** electron-builder hook: takes those keys out of the packed Mac app and its helpers. */
+export function afterPack(context: {
+  electronPlatformName?: string;
+  appOutDir: string;
+  packager: { appInfo: { productFilename: string } };
+}): Promise<void>;
 /** Missing or blank usage strings in `plutil -p` output or an XML Info.plist. */
 export function usageProblems(plistText: string): string[];
 /** `lipo -archs` or `file` output that is not arm64 alone. */
@@ -47,6 +55,7 @@ export function parseMacArgs(argv: readonly string[]): {
 export type MacBuild = {
   files?: unknown;
   beforePack?: unknown;
+  afterPack?: unknown;
   artifactName?: unknown;
   extraResources?: unknown;
   mac?: {

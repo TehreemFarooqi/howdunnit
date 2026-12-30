@@ -14,6 +14,7 @@ import {
   readSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -30,6 +31,13 @@ const USAGE_KEYS = [
   'NSDownloadsFolderUsageDescription',
   'NSRemovableVolumesUsageDescription',
   'NSNetworkVolumesUsageDescription',
+];
+// Electron's own Info.plist asks for these. The app opens neither a camera nor Bluetooth, so no Mac package carries
+// them; macOS stops an app that opens one without its key.
+const UNUSED_USAGE_KEYS = [
+  'NSCameraUsageDescription',
+  'NSBluetoothAlwaysUsageDescription',
+  'NSBluetoothPeripheralUsageDescription',
 ];
 const ARCH_BY_NUMBER = ['ia32', 'x64', 'armv7l', 'arm64', 'universal'];
 // The names each Mac package goes by: the free app's, and the paid app's (scripts/store-package.mjs).
@@ -159,6 +167,8 @@ export function macConfigProblems(build, dir = root) {
     if (typeof info[key] !== 'string' || info[key].trim() === '') problems.push(`${key} is missing`);
   }
   if (build?.beforePack !== './scripts/mac-package.mjs') problems.push('beforePack is not the mac pack check');
+  if (build?.afterPack !== './scripts/mac-package.mjs')
+    problems.push('afterPack does not take the unused usage keys out');
   problems.push(...iconProblems(mac?.icon, dir));
   for (const problem of [
     keptProblem(build, 'mac', 'mac', 'arm64', ['darwin/arm64']),
@@ -208,6 +218,47 @@ export function assertMacPack(platform, arch) {
 /** electron-builder hook. Named `beforePack` so the packager calls it for every platform. */
 export async function beforePack(context) {
   assertMacPack(context?.electronPlatformName, context?.arch);
+}
+
+/** The Info.plist of the app and of everything bundled in it, as paths from the app. */
+function infoPlists(appDir) {
+  return walk(appDir)
+    .map((rel) => rel.replaceAll('\\', '/'))
+    .filter((rel) => /(^|\/)Contents\/Info\.plist$/.test(rel));
+}
+
+/** XML plist text without the usage keys the app has no use for, each with its sentence. */
+export function withoutUnusedUsageKeys(plistText) {
+  const entry = new RegExp(
+    `[ \\t]*<key>(?:${UNUSED_USAGE_KEYS.join('|')})</key>\\s*(?:<string>[^<]*</string>|<string\\s*/>)(?:\\r?\\n)?`,
+    'g',
+  );
+  return plistText.replace(entry, '');
+}
+
+/**
+ * electron-builder hook, run after the app and its helpers are laid out and before they are signed. It deletes the
+ * keys: `mac.extendInfo` can only set one.
+ */
+export async function afterPack(context) {
+  if (context?.electronPlatformName !== 'darwin') return;
+  const app = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+  for (const rel of infoPlists(app)) {
+    const file = join(app, rel);
+    const text = readFileSync(file, 'utf8');
+    const kept = withoutUnusedUsageKeys(text);
+    if (kept !== text) writeFileSync(file, kept);
+  }
+}
+
+/** The unused usage keys any Info.plist in the app still has. */
+function unusedUsageProblems(appDir) {
+  return infoPlists(appDir).flatMap((rel) => {
+    const xml = plistXml(join(appDir, rel));
+    return UNUSED_USAGE_KEYS.filter((key) => xml.includes(`<key>${key}</key>`)).map(
+      (key) => `${rel} has ${key}, for something the app never opens`,
+    );
+  });
 }
 
 function usageValue(text, key) {
@@ -403,6 +454,7 @@ export function macAppProblems(appDir, { paid = false } = {}) {
   if (existsSync(asar)) problems.push(...asarLeakProblems(listAsarEntries(asar)));
   const napi = join(resources, 'app.asar.unpacked', 'node_modules', 'onnxruntime-node', 'bin', 'napi-v6');
   problems.push(...darwinOnnxProblems(napi));
+  problems.push(...unusedUsageProblems(appDir));
   return problems;
 }
 

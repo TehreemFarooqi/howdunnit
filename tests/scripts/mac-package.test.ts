@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  afterPack,
   archProblems,
   appBundles,
   artifactProblems,
@@ -19,6 +20,7 @@ import {
   parseMacArgs,
   runtimeFoldersKept,
   usageProblems,
+  withoutUnusedUsageKeys,
 } from '../../scripts/mac-package.mjs';
 import pkg from '../../package.json';
 import { fromRoot } from '../helpers/paths';
@@ -54,6 +56,7 @@ function goodBuild() {
   return {
     artifactName: 'howdunnit-Setup-${version}-${arch}.${ext}',
     beforePack: './scripts/mac-package.mjs',
+    afterPack: './scripts/mac-package.mjs',
     files: [...globalOnnx],
     extraResources: [{ to: 'models' }, { to: 'LICENSE.txt' }, { to: 'THIRD_PARTY_NOTICES.txt' }],
     win: { target: ['nsis'], files: [...winOnnx] },
@@ -654,5 +657,109 @@ describe('the paid Mac package', () => {
     expect(parseMacArgs(['--paid', 'release/store-mac'])).toEqual({ release: 'release/store-mac', paid: true });
     expect(parseMacArgs(['--app', 'Howdunnit.app', '--paid'])).toEqual({ app: 'Howdunnit.app', paid: true });
     expect(parseMacArgs(['release'])).not.toHaveProperty('paid');
+  });
+});
+
+const UNUSED = [
+  'NSCameraUsageDescription',
+  'NSBluetoothAlwaysUsageDescription',
+  'NSBluetoothPeripheralUsageDescription',
+];
+
+/** An Info.plist as Electron's own is written: one key and its value a line each, among others that stay. */
+const electronPlist = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<plist version="1.0">',
+  '  <dict>',
+  '    <key>CFBundleName</key>',
+  '    <string>Howdunnit</string>',
+  '    <key>NSBluetoothAlwaysUsageDescription</key>',
+  '    <string>This app needs access to Bluetooth</string>',
+  '    <key>NSBluetoothPeripheralUsageDescription</key>',
+  '    <string>This app needs access to Bluetooth</string>',
+  '    <key>NSCameraUsageDescription</key>',
+  '    <string>This app needs access to the camera</string>',
+  '    <key>NSMicrophoneUsageDescription</key>',
+  '    <string>Hears the room.</string>',
+  '  </dict>',
+  '</plist>',
+  '',
+].join('\n');
+
+const stripped = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<plist version="1.0">',
+  '  <dict>',
+  '    <key>CFBundleName</key>',
+  '    <string>Howdunnit</string>',
+  '    <key>NSMicrophoneUsageDescription</key>',
+  '    <string>Hears the room.</string>',
+  '  </dict>',
+  '</plist>',
+  '',
+].join('\n');
+
+/** The main plist and two helpers' of a packed app, all as Electron writes them. */
+function packedPlists(appOutDir: string): string[] {
+  const app = join(appOutDir, 'Howdunnit.app', 'Contents');
+  const dirs = [
+    app,
+    join(app, 'Frameworks', 'Howdunnit Helper.app', 'Contents'),
+    join(app, 'Frameworks', 'Howdunnit Helper (Renderer).app', 'Contents'),
+  ];
+  return dirs.map((dir) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'Info.plist'), electronPlist);
+    return join(dir, 'Info.plist');
+  });
+}
+
+describe('usage texts for what the app never opens', () => {
+  it('takes the camera and Bluetooth keys out of a plist and leaves every other line', () => {
+    expect(withoutUnusedUsageKeys(electronPlist)).toBe(stripped);
+    expect(withoutUnusedUsageKeys(stripped)).toBe(stripped);
+  });
+
+  it('the packager hook takes them out of the Mac app and each helper', async () => {
+    const appOutDir = tempDir('mac-pack-');
+    const plists = packedPlists(appOutDir);
+    const packager = { appInfo: { productFilename: 'Howdunnit' } };
+    await afterPack({ electronPlatformName: 'darwin', appOutDir, packager });
+    for (const plist of plists) expect(readFileSync(plist, 'utf8'), plist).toBe(stripped);
+  });
+
+  it('the packager hook does nothing for another platform', async () => {
+    const appOutDir = tempDir('mac-pack-other-');
+    const plists = packedPlists(appOutDir);
+    await afterPack({
+      electronPlatformName: 'win32',
+      appOutDir,
+      packager: { appInfo: { productFilename: 'Howdunnit' } },
+    });
+    expect(readFileSync(plists[0]!, 'utf8')).toBe(electronPlist);
+  });
+
+  it.each(UNUSED)('the packed-app check fails when a helper still has %s', (key) => {
+    const app = appFixture();
+    const helper = join(app, 'Contents', 'Frameworks', 'howdunnit Helper.app', 'Contents');
+    mkdirSync(helper, { recursive: true });
+    writeFileSync(join(helper, 'Info.plist'), `<plist><dict><key>${key}</key><string>x</string></dict></plist>`);
+    expect(macAppProblems(app)).toEqual([expect.stringMatching(new RegExp(`Helper\\.app.*${key}`))]);
+  });
+
+  it('the packed-app check fails when the main plist still has one', () => {
+    const app = appFixture();
+    const plist = join(app, 'Contents', 'Info.plist');
+    const before = readFileSync(plist, 'utf8');
+    writeFileSync(plist, before.replace('<dict>', '<dict><key>NSCameraUsageDescription</key><string>x</string>'));
+    expect(macAppProblems(app)).toEqual([expect.stringMatching(/Contents\/Info\.plist.*NSCameraUsageDescription/)]);
+  });
+
+  it('the config check fails when the removal hook is not wired', () => {
+    const dir = tempDir('mac-config-after-');
+    writeFileSync(join(dir, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const build = goodBuild() as { afterPack?: string };
+    delete build.afterPack;
+    expect(macConfigProblems(build, dir).join('\n')).toMatch(/afterPack/);
   });
 });

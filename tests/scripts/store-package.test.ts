@@ -117,6 +117,8 @@ describe('macAccountConfig', () => {
   it('has no part for another system and keeps the pack check', () => {
     for (const key of ['win', 'linux', 'nsis', 'appx']) expect(mac()).not.toHaveProperty(key);
     expect(mac().beforePack).toBe(pkg.build.beforePack);
+    // The hook that takes Electron's camera and Bluetooth keys out.
+    expect(mac().afterPack).toBe('./scripts/mac-package.mjs');
   });
 
   it('must be signed, with the hardened runtime, and refuses a lower version as an update', () => {

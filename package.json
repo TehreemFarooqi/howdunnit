@@ -68,6 +68,7 @@
       "appimage": "1.0.3"
     },
     "beforePack": "./scripts/mac-package.mjs",
+    "afterPack": "./scripts/mac-package.mjs",
     "electronFuses": {
       "runAsNode": false,
       "enableNodeCliInspectArguments": false,
