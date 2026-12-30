@@ -351,12 +351,7 @@ describe('the agreement to listen and the ends of a meeting (main window, bar, n
     expect(((await invoke(IPC.meetingDisclosure, fromMain(), 'p2')) as { projectName: string }).projectName).toBe(
       'Beta',
     );
-    expect(d.map.map((r) => r.label)).toEqual([
-      'To Deepgram',
-      'To Anthropic (Claude)',
-      'Also to Anthropic (Claude)',
-      'Kept by Howdunnit',
-    ]);
+    expect(d.map.map((r) => r.label)).toEqual(['To Deepgram', 'To Anthropic (Claude)', 'Kept after the meeting']);
     expect(d.map[0]!.text).toMatch(/your microphone/);
     live = { ...live, microphone: false, autoAnswer: false, hideFromScreenShare: true, hasKey: false };
     const e = (await invoke(IPC.meetingDisclosure, fromMain(), 'p1')) as {
@@ -367,9 +362,9 @@ describe('the agreement to listen and the ends of a meeting (main window, bar, n
     expect(e.needsKey).toBe(true);
     expect(e.hideFromScreenShare).toBe(true);
     expect(e.map[0]!.text).toMatch(
-      /^Your PC audio, to transcribe it\. Your microphone too, if you switch it on during the meeting\.$/,
+      /^Your PC audio, to turn speech into text\. Your microphone too, if you turn it on\.$/,
     );
-    expect(e.map).toHaveLength(4);
+    expect(e.map).toHaveLength(3);
   });
 
   it('agree is refused while a meeting runs, with its sentence, and stores no note and creates no bar', async () => {

@@ -438,9 +438,7 @@ test.describe('Howdunnit account', () => {
         await dialog.getByRole('button', { name: 'Open the pricing page' }).click();
         const waiting = main.getByRole('dialog', { name: 'Waiting for your payment' });
         await expect(waiting).toBeVisible();
-        await expect(
-          waiting.getByText('Finish paying in your browser. Howdunnit carries on when the payment arrives.'),
-        ).toBeVisible();
+        await expect(waiting.getByText('Finish paying in your browser.')).toBeVisible();
         await expect(waiting.getByRole('button', { name: 'Cancel' })).toBeVisible();
         //SHOT-WAITING
         const [, pricing] = await openedPages(running, 2);

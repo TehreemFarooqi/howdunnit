@@ -46,12 +46,12 @@ export function PlanStepView(p: PlanStepViewProps): React.JSX.Element {
         {p.phase === 'waiting' && (
           <p className="plan-step__waiting body-s" role="status" data-testid="plan-waiting">
             <span className="app-account__dot" aria-hidden="true" />
-            Finish paying in your browser. Howdunnit carries on when the payment arrives.
+            Finish paying in your browser.
           </p>
         )}
         {p.phase === 'gave-up' && (
           <p className="body-s" role="status" data-testid="plan-gave-up">
-            Howdunnit has not seen a payment yet. Cancel, then choose a plan again if you still want to pay.
+            No payment yet. Cancel to choose a plan again.
           </p>
         )}
 
@@ -70,15 +70,14 @@ export function PlanStepView(p: PlanStepViewProps): React.JSX.Element {
         {p.phase === 'choose' && !p.subscribed && (
           <>
             <p className="body-s" data-testid="plan-where">
-              Plans are bought on the Howdunnit website.{' '}
+              Choose a plan on our website.{' '}
               {p.email ? (
                 <>
-                  Sign in there with the account you use here: <strong>{p.email}</strong>.
+                  Sign in there as <strong>{p.email}</strong>.
                 </>
               ) : (
                 'Sign in there with the account you use here.'
-              )}{' '}
-              Howdunnit carries on when the payment arrives.
+              )}
             </p>
             <div className="plan-step__actions">
               <button

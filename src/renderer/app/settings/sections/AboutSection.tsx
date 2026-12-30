@@ -25,8 +25,7 @@ export function AboutSection(): React.JSX.Element {
       <AboutUpdateLine status={update} />
       <p className="body">You dunnit. Now for the how.</p>
       <p className="app-setting__help body-s hd-muted">
-        Howdunnit is open source under the MIT licence. The licences of the software and typefaces it includes are in
-        its third-party notices.
+        Open source under the MIT licence. Other licences are in the third-party notices.
       </p>
     </section>
   );

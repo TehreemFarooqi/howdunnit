@@ -18,7 +18,7 @@ import {
   nextHint,
   previousStep,
   WELCOME_HEADING,
-  welcomeLead,
+  WELCOME_LEAD,
   type SetupStep,
 } from './setup-steps';
 
@@ -163,7 +163,7 @@ export function Setup({
         <h1 className="display-l" tabIndex={-1} data-view-heading>
           {WELCOME_HEADING}
         </h1>
-        <p className="body hd-muted">{welcomeLead(rendererPlatform())}</p>
+        <p className="body hd-muted">{WELCOME_LEAD}</p>
         {stepList}
         {step === 1 ? keysBody : transcriptionBody}
       </div>

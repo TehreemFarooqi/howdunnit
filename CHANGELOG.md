@@ -6,6 +6,7 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 ### Changed
 
+- **Shorter text throughout the app.** With the Howdunnit account (Store builds only), the prepare sheet and the meeting screen now name who receives your data: Anthropic (Claude), through Howdunnit, and Deepgram. An agreement you already gave still counts.
 - **The Mac apps no longer declare camera or Bluetooth access.** Howdunnit uses neither.
 - **On a Mac, Howdunnit leaves the Dock during a meeting.** It comes back with the main window. An icon you keep in the Dock stays, and so does one the Dock shows among its recent apps.
 - **The packed app cannot be started as a plain Node or with a Node debugger.** It ignores `ELECTRON_RUN_AS_NODE` and `--inspect`. It looks for the app's own code only in its archive, which Windows and macOS builds check before they use it. With the Howdunnit account (Store builds only), it also ignores `NODE_OPTIONS` and `NODE_EXTRA_CA_CERTS`.

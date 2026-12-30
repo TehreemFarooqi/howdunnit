@@ -2,8 +2,7 @@ import React, { useEffect, useReducer, useRef } from 'react';
 import type { MeetingDisclosure } from '../../../shared/types';
 import { Icon, Mark } from '../../common/design/Icon';
 import { SettingSwitch } from '../settings/controls';
-import { rendererPlatform } from '../../common/host-platform';
-import { AUTO_ANSWER_SWITCH, MICROPHONE_SWITCH, microphoneTip } from '../settings/meeting-switch-words';
+import { AUTO_ANSWER_SWITCH, MICROPHONE_SWITCH } from '../settings/meeting-switch-words';
 import { ScreenShareSwitch } from '../settings/screen-share-switch';
 import type { SettingsProps } from '../useSettings';
 import { AudioCheck, useAudioCheck } from '../audio-test/AudioCheck';
@@ -124,7 +123,7 @@ export function MeetingStartView(p: MeetingStartViewProps): React.JSX.Element {
         <div className="meeting-start__switches">
           <SettingSwitch
             label={MICROPHONE_SWITCH.label}
-            tip={microphoneTip(rendererPlatform())}
+            tip={MICROPHONE_SWITCH.tip}
             checked={microphone}
             onChange={p.onMicrophone}
             disabled={waiting}

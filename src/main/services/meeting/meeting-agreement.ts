@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { MSG_AGREE_RUNNING, MSG_SETTINGS_CHANGED } from '../../../shared/constants';
 import { computerWord } from '../../../shared/platform';
 import type { MeetingDisclosure } from '../../../shared/types';
-import { ACCOUNT_NAME } from '../project/consent-text';
+import { DEEPGRAM } from '../../../shared/stt-providers';
+import { ACCOUNT_DESTINATION } from '../project/consent-text';
 
 // The agreement to listen. The before-you-start screen shows words written here, from the settings as they are now, and sends back
 // only their fingerprint. Main then keeps a note that lasts 30 seconds and is used once; a meeting starts only with a fresh note.
@@ -87,42 +88,31 @@ export const MEETING_NOTE = 'Tell the people in the meeting that an assistant is
 export function meetingDisclosure(i: MeetingDisclosureInput): MeetingDisclosure {
   // The host is named when the answers leave this PC for an address the user typed, so the sentence never reads as local when it is not.
   const account = i.billedByHowdunnit === true;
-  const name = account
-    ? ACCOUNT_NAME
+  const to = account
+    ? ACCOUNT_DESTINATION
     : i.answersHost
       ? `${i.providerName} at ${i.answersHost}`
       : i.answersHere
         ? `${i.providerName} on this ${computerWord(i.platform ?? 'win32')}`
         : i.providerName;
-  const audio = i.platform === 'darwin' ? 'Mac audio' : 'PC audio';
+  const audio = `${computerWord(i.platform ?? 'win32')} audio`;
   const heard = i.microphone
-    ? `Your ${audio} and your microphone, to transcribe them.`
-    : `Your ${audio}, to transcribe it. Your microphone too, if you switch it on during the meeting.`;
+    ? `Your ${audio} and your microphone, to turn speech into text.`
+    : `Your ${audio}, to turn speech into text. Your microphone too, if you turn it on.`;
+  // Automatic answers are a live switch: the row says what is sent now, or what switching them on sends.
+  const auto = i.autoAnswer
+    ? 'Auto-answer also sends what is said, to find questions.'
+    : 'If you turn on auto-answer, what is said is sent too, to find questions.';
+  const warm = i.warmsCache ? ' An overview of the notes is sent once at the start.' : '';
   const map: MeetingDisclosure['map'] = [
+    // The account listens through Deepgram, whatever the settings hold.
+    { label: `To ${account ? DEEPGRAM.name : i.sttName}`, text: heard },
     {
-      label: account ? `Your audio, to ${ACCOUNT_NAME}` : `To ${i.sttName}`,
-      text: heard,
+      label: `To ${to}`,
+      text: `Each question, with the recent conversation and matching parts of your project. ${auto}${warm}`,
     },
-    {
-      label: `To ${name}`,
-      text:
-        'Each question you ask, or that is answered for you, with the last part of the meeting, the overview of the project notes, and what fits the question: redacted lines of code and settings, passages of the notes and history excerpts.' +
-        (i.warmsCache
-          ? ' The overview of the project notes is also sent once when listening starts, before anyone speaks, to speed up the first answer.'
-          : ''),
-    },
+    { label: 'Kept after the meeting', text: 'No audio and no transcript.' },
   ];
-  // Automatic answers are a live switch, so their row is always there: what is sent now, or what switching them on sends. What is judged
-  // is each turn the others speak together with the turns before it from both sides, so your own words go too once your microphone is on.
-  const judged =
-    'What others say, as it is heard, to find questions, with the turns just before it. Your own words are among them when your microphone is on.';
-  map.push({
-    label: `Also to ${name}`,
-    text: i.autoAnswer
-      ? judged
-      : `If you switch auto-answer on during the meeting: ${judged.charAt(0).toLowerCase()}${judged.slice(1)}`,
-  });
-  map.push({ label: 'Kept by Howdunnit', text: 'No meeting transcript or answers after the meeting ends.' });
   return {
     projectName: i.projectName,
     map,

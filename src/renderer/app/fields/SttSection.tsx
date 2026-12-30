@@ -11,7 +11,7 @@ import { verifyCall, VerifyResultView } from './LlmSection';
 function AccountListeningNote(): React.JSX.Element {
   return (
     <p className="body-s hd-muted" data-testid="stt-account-note">
-      Meetings are transcribed through your Howdunnit account.
+      Included in your Howdunnit account.
     </p>
   );
 }

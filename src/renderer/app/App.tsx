@@ -144,7 +144,6 @@ export function App(): React.JSX.Element {
             onSheetOpen={setSheetOpen}
             projects={projects}
             account={account}
-            provider={settings.llm.provider}
             onAccountRetry={retryAccount}
           />
         )}

@@ -39,7 +39,7 @@ const QUESTION: Record<Exclude<ConfirmState, 'idle'>, { yesId: string; yes: stri
 function removeQuestion(platform: string): { text: string; yesId: string; yes: string; noId: string; no: string } {
   return {
     ...QUESTION.remove,
-    text: `Remove this project from Howdunnit? Its index and project notes on this ${computerWord(platform)} are deleted. The folder is not touched.`,
+    text: `Remove this project? Its notes and index are deleted from this ${computerWord(platform)}. The folder is not touched.`,
   };
 }
 

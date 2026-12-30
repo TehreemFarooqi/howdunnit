@@ -183,11 +183,11 @@ describe('the prepare sheet', () => {
     const tag = /<details[^>]*data-testid="disclosure-details"[^>]*>/.exec(html)![0];
     expect(tag).not.toMatch(/\sopen(=|\s|>)/);
     const summaryHtml = html.slice(summary, html.indexOf('</ul>', summary));
-    for (const l of disc().summary) expect(summaryHtml).toContain(l);
+    const asHtml = (l: string): string => l.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
+    for (const l of disc().summary) expect(summaryHtml).toContain(asHtml(l));
     const inside = html.slice(details, html.indexOf('</details>', details));
     expect(inside).toContain('data-testid="disclosure-lines"');
-    for (const l of disc().lines)
-      expect(inside).toContain(l.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;'));
+    for (const l of disc().lines) expect(inside).toContain(asHtml(l));
     expect(html).toContain('Anthropic');
   });
 

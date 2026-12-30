@@ -76,9 +76,7 @@ export function TranscriptionSection({
       {banner && (
         <KeyBannerView banner={banner} sttName={sttName} saved={keyStored} onBack={() => onBackToMeeting?.()} />
       )}
-      <p className="app-settings__lead body-s hd-muted">
-        Turns what is said in a meeting into text. Needed only for meetings.
-      </p>
+      <p className="app-settings__lead body-s hd-muted">Turns speech into text. Needed only for meetings.</p>
       <SettingsGroup title="Connection">
         <SttSection
           settings={settings}

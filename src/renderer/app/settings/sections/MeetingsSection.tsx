@@ -3,8 +3,7 @@ import type { Settings } from '../../../../shared/types';
 import type { SettingsProps } from '../../useSettings';
 import { AudioCheck, useAudioCheck } from '../../audio-test/AudioCheck';
 import { SettingSwitch, SettingsGroup } from '../controls';
-import { rendererPlatform } from '../../../common/host-platform';
-import { AUTO_ANSWER_SWITCH, MICROPHONE_SWITCH, microphoneTip } from '../meeting-switch-words';
+import { AUTO_ANSWER_SWITCH, MICROPHONE_SWITCH } from '../meeting-switch-words';
 import { ScreenShareSwitch } from '../screen-share-switch';
 
 export function toggleMicrophone(settings: Settings, update: SettingsProps['update']): void {
@@ -48,7 +47,7 @@ export function MeetingsView({
           testId="microphone"
           checked={settings.meeting.microphone}
           onChange={() => toggleMicrophone(settings, update)}
-          tip={microphoneTip(rendererPlatform())}
+          tip={MICROPHONE_SWITCH.tip}
         />
         <SettingSwitch
           label={AUTO_ANSWER_SWITCH.label}

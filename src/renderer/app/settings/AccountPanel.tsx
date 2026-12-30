@@ -156,11 +156,7 @@ export function AccountPanelView(p: AccountPanelViewProps): React.JSX.Element {
     return frame(
       waiting ? 'Waiting for your browser.' : ended ? p.codeError! : '',
       <>
-        {!p.hideIntro && !waiting && (
-          <p className="body-s hd-muted">
-            Sign in to answer questions through your Howdunnit account, with no API key of your own.
-          </p>
-        )}
+        {!p.hideIntro && !waiting && <p className="body-s hd-muted">Sign in to use Howdunnit. No API keys needed.</p>}
         {waiting ? (
           <>
             <p className="app-account__waiting body-s">

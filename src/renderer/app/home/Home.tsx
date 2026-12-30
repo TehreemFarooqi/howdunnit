@@ -1,6 +1,5 @@
 import React, { useEffect, useReducer, useRef, useState } from 'react';
 import type { IndexProgress, NotesStatus, ProjectInfo } from '../../../shared/types';
-import { isAccountProviderId } from '../../../shared/providers';
 import { cleanIpcError } from '../../common/format';
 import { Mark } from '../../common/design/Icon';
 import { ConnectError } from './ConnectError';
@@ -50,8 +49,6 @@ export interface HomeViewProps {
   onDismissEnded?: () => void;
   /** What the account state says (Store build, answers on the account): Home swaps its body and shows one banner for it. `off` is every other case. */
   account?: AccountView;
-  /** The stored answers provider, which the welcome page needs to know whether answers use the account. */
-  provider?: string;
   /** Reads the account state again (the banner's Try again). */
   onAccountRetry?: () => void | Promise<void>;
   /** The banner of a downloaded update (the paid Mac app). */
@@ -80,7 +77,6 @@ export function HomeView({
   onDismissEnded = () => undefined,
   onRemoved,
   account = 'off',
-  provider = '',
   onAccountRetry = () => undefined,
   sheet = null,
   update = null,
@@ -116,7 +112,6 @@ export function HomeView({
               {accountBanner}
             </>
           }
-          account={isAccountProviderId(provider)}
         />
         {sheet}
       </>
@@ -263,11 +258,9 @@ export function Home({
   projects: read,
   onSheetOpen,
   account = 'off',
-  provider = '',
   onAccountRetry,
 }: {
   account?: AccountView;
-  provider?: string;
   onAccountRetry?: () => void | Promise<void>;
   onAsk: (projectId: string) => void;
   onStartMeeting: (projectId: string, projectName: string) => void;
@@ -439,7 +432,6 @@ export function Home({
       onStartMeeting={onStartMeeting}
       onOpenSettings={onOpenSettings}
       account={account}
-      provider={provider}
       onAccountRetry={onAccountRetry}
       ended={ended}
       endedAlert={endedAlert}

@@ -22,7 +22,7 @@ describe('one estimate on every screen', () => {
     const home = renderToStaticMarkup(
       React.createElement(EmptyHome, { onConnect: () => undefined, connecting: false }),
     );
-    expect(home).toContain(`${minutes}utes for a project of ${rangeText(filesMin, filesMax)} files of code`);
+    expect(home).toContain(`${minutes}utes for ${rangeText(filesMin, filesMax)} files`);
 
     const sheet = disclosure({
       providerId: 'anthropic',
