@@ -1,10 +1,34 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkPackage, parseArgs, readArchOption } from '../../scripts/check-package.mjs';
+import { checkFuses, checkPackage, parseArgs, readArchOption } from '../../scripts/check-package.mjs';
+import { macAccountConfig } from '../../scripts/store-package.mjs';
+import pkg from '../../package.json';
 import { fromRoot } from '../helpers/paths';
 import { tempDir } from '../helpers/temp';
+
+// The fuse wire as Electron stores it: a sentinel, the wire version, its length, then one character a fuse
+// ('0' off, '1' on, 'r' removed). The order is FuseV1Options in @electron/fuses.
+const SENTINEL = 'dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX';
+const GOOD_FUSES = '00101101';
+
+function fuseWire(states = GOOD_FUSES, version = 1, length = states.length): Buffer {
+  return Buffer.concat([Buffer.from(SENTINEL), Buffer.from([version, length]), Buffer.from(states)]);
+}
+
+function programOf(dir: string, platform: 'win32' | 'linux' | 'darwin'): string {
+  if (platform === 'win32') return join(dir, `${pkg.build.productName}.exe`);
+  if (platform === 'linux') return join(dir, pkg.name);
+  return join(dir, 'Frameworks', 'Electron Framework.framework', 'Electron Framework');
+}
+
+function writeProgram(dir: string, platform: 'win32' | 'linux' | 'darwin', ...parts: Buffer[]): void {
+  const file = programOf(dir, platform);
+  mkdirSync(dirname(file), { recursive: true });
+  const wires = parts.length > 0 ? parts : [fuseWire()];
+  writeFileSync(file, Buffer.concat([Buffer.from('MZ program bytes'), ...wires, Buffer.from('more bytes')]));
+}
 
 /** An unpacked app with everything in it that should be. */
 function goodApp(): string {
@@ -25,6 +49,7 @@ function goodApp(): string {
   mkdirSync(join(dir, 'resources', 'models', 'model'), { recursive: true });
   writeFileSync(join(dir, 'resources', 'models', 'model', 'model.onnx'), 'x');
   writeFileSync(join(dir, 'resources', 'LICENSE.txt'), 'MIT');
+  writeProgram(dir, 'win32');
   return dir;
 }
 const runtimeOf = (dir: string): string =>
@@ -52,6 +77,7 @@ function unpackedApp(arch: 'x64' | 'arm64', runtimeFiles = ['onnxruntime.dll', '
   mkdirSync(join(dir, 'resources', 'models', 'model'), { recursive: true });
   writeFileSync(join(dir, 'resources', 'models', 'model', 'model.onnx'), 'x');
   writeFileSync(join(dir, 'resources', 'LICENSE.txt'), 'MIT');
+  writeProgram(dir, 'win32');
   return dir;
 }
 
@@ -74,6 +100,7 @@ function customApp(arch: 'x64' | 'arm64'): string {
   mkdirSync(join(dir, 'resources', 'models', 'model'), { recursive: true });
   writeFileSync(join(dir, 'resources', 'models', 'model', 'model.onnx'), 'x');
   writeFileSync(join(dir, 'resources', 'LICENSE.txt'), 'MIT');
+  writeProgram(dir, 'win32');
   return dir;
 }
 
@@ -331,6 +358,116 @@ describe('check-package command line', () => {
   });
 });
 
+describe('checkFuses', () => {
+  const SWITCHES = [
+    'RunAsNode',
+    'EnableNodeCliInspectArguments',
+    'EnableEmbeddedAsarIntegrityValidation',
+    'OnlyLoadAppFromAsar',
+  ] as const;
+
+  it.each(['win32', 'linux', 'darwin'] as const)('accepts a %s program with the switches as they should be', (os) => {
+    const dir = tempDir('check-fuses-');
+    writeProgram(dir, os);
+    expect(checkFuses(dir, os)).toEqual([]);
+  });
+
+  it.each([
+    ['RunAsNode', '10101101'],
+    ['EnableNodeCliInspectArguments', '00111101'],
+    ['EnableEmbeddedAsarIntegrityValidation', '00100101'],
+    ['OnlyLoadAppFromAsar', '00101001'],
+    ['RunAsNode', 'r0101101'],
+  ])('names %s when it is not as it should be (%s)', (name, states) => {
+    const dir = tempDir('check-fuses-');
+    writeProgram(dir, 'win32', fuseWire(states));
+    const problems = checkFuses(dir, 'win32');
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(name);
+  });
+
+  it('names every switch of a program that none was set on', () => {
+    const dir = tempDir('check-fuses-');
+    writeProgram(dir, 'win32', fuseWire('10110001'));
+    const problems = checkFuses(dir, 'win32');
+    expect(problems).toHaveLength(SWITCHES.length);
+    for (const name of SWITCHES) expect(problems.join('\n')).toContain(name);
+  });
+
+  it.each([
+    ['second', [fuseWire(), fuseWire('10101101')]],
+    ['first', [fuseWire('10101101'), fuseWire()]],
+  ])('checks every wire of a universal binary: the %s one is wrong', (_which, [one, two]) => {
+    const dir = tempDir('check-fuses-');
+    writeProgram(dir, 'darwin', one!, Buffer.alloc(64), two!);
+    expect(checkFuses(dir, 'darwin').join('\n')).toContain('RunAsNode');
+  });
+
+  it('refuses a missing program', () => {
+    const problems = checkFuses(tempDir('check-fuses-'), 'win32');
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(`${pkg.build.productName}.exe`);
+  });
+
+  it.each([
+    ['no fuse wire', Buffer.from('nothing here')],
+    ['a wire cut short', fuseWire('001', 1, 8)],
+    ['a wire too short for the switches', fuseWire('0010')],
+    ['a wire of an unknown version', fuseWire(GOOD_FUSES, 2)],
+    ['a sentinel at the very end', Buffer.from(SENTINEL)],
+  ])('refuses %s', (_what, bytes) => {
+    const dir = tempDir('check-fuses-');
+    writeFileSync(programOf(dir, 'win32'), bytes);
+    expect(checkFuses(dir, 'win32').length).toBeGreaterThan(0);
+  });
+
+  it('requires the NODE_OPTIONS switch off in the paid app only', () => {
+    const dir = tempDir('check-fuses-');
+    writeProgram(dir, 'darwin', fuseWire(GOOD_FUSES));
+    expect(checkFuses(dir, 'darwin')).toEqual([]);
+    const problems = checkFuses(dir, 'darwin', { paid: true });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('EnableNodeOptionsEnvironmentVariable');
+    writeProgram(dir, 'darwin', fuseWire('00001101'));
+    expect(checkFuses(dir, 'darwin', { paid: true })).toEqual([]);
+  });
+
+  it('refuses the test copy of the paid app, whose inspector fuse is on', () => {
+    const { electronFuses } = macAccountConfig(pkg.build, pkg, { testCopy: true });
+    const wire = [
+      'runAsNode',
+      'enableCookieEncryption',
+      'enableNodeOptionsEnvironmentVariable',
+      'enableNodeCliInspectArguments',
+      'enableEmbeddedAsarIntegrityValidation',
+      'onlyLoadAppFromAsar',
+    ].map((name) => (electronFuses[name] ? '1' : '0'));
+    const dir = tempDir('check-fuses-');
+    writeProgram(dir, 'darwin', fuseWire(wire.join('')));
+    const problems = checkFuses(dir, 'darwin', { paid: true });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('EnableNodeCliInspectArguments');
+  });
+
+  it('reads --paid from the command line', () => {
+    expect(parseArgs(['--paid', 'app'])).toEqual({ folder: 'app', arch: undefined, paid: true });
+    expect(parseArgs(['app'])).not.toHaveProperty('paid');
+  });
+
+  it('makes the command line exit 1 and name the switch', () => {
+    const dir = unpackedApp('x64');
+    writeProgram(dir, 'win32', fuseWire('10101101'));
+    let failed: { status?: number; stderr?: string } = {};
+    try {
+      execFileSync(process.execPath, [fromRoot('scripts/check-package.mjs'), dir], { encoding: 'utf8', stdio: 'pipe' });
+    } catch (error) {
+      failed = error as typeof failed;
+    }
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain('RunAsNode');
+  });
+});
+
 /** An unpacked app whose runtime folder is `platform`/`arch`, named the way electron-builder names that tree. */
 function platformApp(platform: 'linux' | 'darwin', arch: 'x64' | 'arm64', runtimeFiles: string[]): string {
   const folder = platform === 'linux' ? (arch === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked') : `mac-${arch}`;
@@ -352,6 +489,7 @@ function platformApp(platform: 'linux' | 'darwin', arch: 'x64' | 'arm64', runtim
   mkdirSync(join(dir, rootName, 'models', 'model'), { recursive: true });
   writeFileSync(join(dir, rootName, 'models', 'model', 'model.onnx'), 'x');
   writeFileSync(join(dir, rootName, 'LICENSE.txt'), 'MIT');
+  writeProgram(dir, platform);
   return dir;
 }
 
@@ -463,6 +601,7 @@ describe('check-package on linux and darwin', () => {
     mkdirSync(join(dir, 'Resources', 'models', 'model'), { recursive: true });
     writeFileSync(join(dir, 'Resources', 'models', 'model', 'model.onnx'), 'x');
     writeFileSync(join(dir, 'Resources', 'LICENSE.txt'), 'MIT');
+    writeProgram(dir, 'darwin');
     const result = run(['--platform=darwin', '--arch=arm64', dir]);
     expect(result.status).toBe(0);
   });

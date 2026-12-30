@@ -59,6 +59,7 @@ After you change the code, **Catch up on changes** rewrites the paragraphs of th
 - If automatic answers cannot be given because of the key, credit, a spending limit, the model or your account, the bar says so once.
 - Collapse the bar with its collapse button or `Ctrl+Shift+\` (`Cmd+Shift+\` on a Mac). Select the tile to expand it. **Settings → Shortcuts** lists both shortcuts.
 - While a meeting runs, Settings shows only **Meeting bar**: the bar's look and auto-answer. Other settings and keys wait until the meeting ends.
+- While the meeting listens the main window is hidden, with no taskbar button. On a Mac the app leaves the Dock too, but an icon you keep there, or one among the Dock's recent apps, stays.
 - Press **End** to stop listening and return to the main window.
 
 The bar stays above other windows. On a Wayland session on Linux, the installed app restarts itself under XWayland to do this.
@@ -98,7 +99,7 @@ On Windows, **Hide the meeting bar from screen shares** asks Windows to leave th
 | The card says the disk is full | Free some space, then choose what the card says: **Prepare project** or **Continue preparing**. |
 | The bar says **Reconnecting** | The connection to Deepgram was lost. Howdunnit tries again for up to a minute, and what is said meanwhile is not heard. If it does not come back, the meeting ends (or, for the microphone alone, goes on without it): check your connection and start the meeting again. |
 | Ollama cannot be reached | Start Ollama and check the endpoint in **Settings → Answers**. |
-| The audio check hears nothing | Play sound on the computer. If the microphone is missing, allow desktop apps to use it in Windows' microphone privacy settings. On a Mac, if you refused the permission macOS asked for, turn it back on in **System Settings → Privacy & Security**, where Microphone is a list of apps. On Linux, PC audio follows the default output in the sound settings. |
+| The audio check hears nothing | Play sound on the computer. If the microphone is missing, allow desktop apps to use it in Windows' microphone privacy settings. On a Mac, if you refused a permission macOS asked for, turn Howdunnit back on in **System Settings → Privacy & Security**, under **Microphone** or, for Mac audio, **Screen & System Audio Recording**, then quit and reopen Howdunnit. On Linux, PC audio follows the default output in the sound settings. |
 | After an update on a Mac, a prompt asks about "howdunnit Safe Storage" in your keychain | Enter your login keychain password and choose **Always Allow**. Your saved keys stay, and the prompt does not return until the next update. The app opens its window after you answer. A fresh install does not show it. |
 | On Linux, "Secure key storage is unavailable on this system, so the key was not saved." | Keys are saved only in a desktop keyring (GNOME Keyring or KWallet). Install and unlock one, then enter the key again. |
 

@@ -5,6 +5,7 @@ import { resolve } from 'path';
 import { PROD_CSP, devCsp } from './src/shared/csp';
 import { copyGrammarsPlugin } from './scripts/copy-grammars.mjs';
 import { serverOriginFor } from './src/shared/server-origin';
+import { updatesUrlFor } from './src/shared/updates-url';
 
 // Dev server only: relax the page policy just enough for Vite (inline refresh
 // preamble, HMR websocket). Built pages keep the strict policy untouched.
@@ -21,11 +22,17 @@ const devServerCsp = (): Plugin => ({
 const flavour = process.env.HOWDUNNIT_FLAVOUR === 'store' ? 'store' : 'github';
 const define = { __HOWDUNNIT_FLAVOUR__: JSON.stringify(flavour) };
 
+// A test copy of the paid app (see src/shared/test-copy.ts), which only scripts/store-package.mjs asks for.
+const testCopy = flavour === 'store' && process.env.HOWDUNNIT_TEST_COPY === '1';
+
 // The account server's address, fixed at build time: the Store build's default, or the one a staging build names in HOWDUNNIT_SERVER_URL.
 // The GitHub build has none. Only the main process uses it.
 const mainDefine = {
   ...define,
+  __HOWDUNNIT_TEST_COPY__: JSON.stringify(testCopy),
   __HOWDUNNIT_SERVER_ORIGIN__: JSON.stringify(serverOriginFor(flavour, process.env.HOWDUNNIT_SERVER_URL) ?? ''),
+  // The paid Mac app's update address (T40).
+  __HOWDUNNIT_UPDATES_URL__: JSON.stringify(updatesUrlFor(flavour, process.env.HOWDUNNIT_UPDATES_URL) ?? ''),
 };
 
 // Where the build is written. Always out/ (the folder the installer packs) except for the Store build the end-to-end tests launch,

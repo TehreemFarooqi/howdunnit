@@ -40,7 +40,7 @@ In a meeting, the meeting bar (the small always-on-top window) captures the PC's
 
 ## Principles
 
-- Local first, bring your own key: the app talks only to the AI provider the user chose and, in a meeting, to Deepgram; in account mode the meeting's speech goes to Deepgram with a pass from the Howdunnit account server. No telemetry. The GitHub build has no account and no backend; only a Store build can sign in to a Howdunnit account (see Provider capabilities).
+- Local first, bring your own key: the app talks only to the AI provider the user chose and, in a meeting, to Deepgram; in account mode the meeting's speech goes to Deepgram with a pass from the Howdunnit account server; the paid Mac app also asks its update address (T40). No telemetry. The GitHub build has no account and no backend; only a Store build can sign in to a Howdunnit account (see Provider capabilities).
 - Models read before the question; at question time there is a local lookup and one answer call, and an answer, once given, is final.
 - At question time no file of the project is read: the lookup works on the redacted index, so the code an answer gets is as of the last reading.
 - Read-only towards the project: nothing is written to the repository or to `.git`, and git is never asked to fetch or pull.
@@ -73,7 +73,7 @@ In a meeting, the meeting bar (the small always-on-top window) captures the PC's
 
 Every page is treated as compromisable, because pages show text from repositories, history and models. A page reaches main only through the preload bridge, and main decides by which window sent the call.
 
-**The main window** connects folders, prepares projects, asks typed questions, changes settings and records the agreement to a meeting. It may call the key, provider, project and notes channels (a Store build offers no key slot and no provider but the account, so those channels refuse every own-key id and provider there) and, in a Store build, the account channels. One account state, read through `account:status` and refreshed on `account:changed`, drives its home page, Ask view and meeting screen; main refreshes it when a request through the account is refused as signed out, stopped or paused. It is never given capture: it may list microphone names for the audio check, and every request to open a microphone or the screen is refused. It hides while a meeting listens.
+**The main window** connects folders, prepares projects, asks typed questions, changes settings and records the agreement to a meeting. It may call the key, provider, project and notes channels (a Store build offers no key slot and no provider but the account, so those channels refuse every own-key id and provider there) and, in a Store build, the account and update channels. One account state, read through `account:status` and refreshed on `account:changed`, drives its home page, Ask view and meeting screen; main refreshes it when a request through the account is refused as signed out, stopped or paused. It is never given capture: it may list microphone names for the audio check, and every request to open a microphone or the screen is refused. It hides while a meeting listens.
 
 **The meeting bar** exists only while a meeting does: main creates it when it accepts the agreement and closes it whenever the meeting ends. It may capture only while its meeting listens, sees only a narrow view of the settings (`barSettingsView`) and may write three: opacity, text size and automatic answers. It cannot be hidden, minimised or closed without ending the meeting, and its collapsed tile is the same window. Whether it is left out of screen capture is fixed by the agreement before its first frame.
 
@@ -134,6 +134,8 @@ Code that needs Electron or holds main-process state. Rule: a service does not i
 **`lookup/`** keeps the active project's lookup and a running meeting's in memory, loaded ahead of the first question and again when the index changes, and only while the project's agreement is on.
 
 **`ask/`** runs an answer, tracks which window's answer is current (`AskTracker`) and reveals a referenced file only inside the project root (`reference.ts`). **`meeting/`** is the meeting: service, run, audio sources, question detection, the early answer held while a turn may continue (`early-answer.ts`), the prompt-cache request at the start (`cache-warm.ts`), the local topic search over what is said (`conversation-search.ts`) and the agreement's words and fingerprint (`meeting-agreement.ts`). Rule: the `meeting*.ts` files and `question-call.ts` import no file system module and never call `fetch`.
+
+**`updates/`** (Store builds only) keeps the paid Mac app current with Electron's updater: `mac-updates.ts` checks, downloads and restarts into a newer version, and is the one file that uses the updater (T40).
 
 **`project/`** lists and connects projects, runs the indexer and writes the prepare sheet's words and fingerprint (`consent-text.ts`). **`config/`** holds settings, the encrypted key store (`secrets.ts`) and the per-call provider context. **`account/`** (Store builds only) is the Howdunnit account: the sign-in, the `howdunnit://` hand-back, the session token and sign-out. **`stt/`** is the Deepgram Flux client, in main so the bar never holds the key. With the account, `account-listening.ts` asks `account/listen-client.ts` for a pass on each open and reports a minute per open stream.
 
@@ -213,6 +215,7 @@ Providers come in three kinds: `hosted` (a cloud service at a host fixed in its 
 | PC audio, and the microphone when on | Deepgram | Only while a meeting listens |
 | A pass request when a stream opens, a minute report per open stream | Howdunnit's server (account only) | Only while a meeting listens |
 | Redacted code and Claude Code and Cursor history while notes are built or caught up, and notes, questions and meeting text as above, in account mode (Store builds only) | Howdunnit's server, then Anthropic | The same moments as the rows above, when the Howdunnit account is the provider |
+| A request for a newer version: the app's name and version, the macOS version and language; no account or project data | The update address, then the download address it names | Paid Mac app only: a minute after start and every six hours, never starting during a meeting |
 | Each provider key | Only the provider it belongs to | With every request to it, including a connection test and the model list (`verify-http.ts`) |
 | Text for the local embedding model | Nowhere | It runs in the app with no network code |
 | The index, settings, keys | Nowhere | Stored on this PC; transcripts stay in memory and are dropped when the meeting ends |

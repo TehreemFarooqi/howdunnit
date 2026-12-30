@@ -293,7 +293,10 @@ export function outsidePath(p: string, cwd: string, roots: string[], o: ScopeOpt
   if (PROGRAMS.test(`${key}\\`)) return false;
   const t = CLAUDE_TEMP.exec(key);
   if (!t || !(PROFILE_TEMP.test(t[1]) || t[1] === pathKey(tmpdir()))) return true;
-  const names = [...roots, ...(o.sessionDirs ?? [])].map((r) => encodeProjectPath(r).toLowerCase());
+  // Claude Code makes such a folder for a project on Windows only, and sharedNames looks for twins of those only.
+  const names = [...roots, ...(o.sessionDirs ?? [])]
+    .filter((r) => !usePosix(r, r))
+    .map((r) => encodeProjectPath(r).toLowerCase());
   if (!names.includes(t[2])) return true;
   // Windows only: this compare is case-insensitive because the temp-path key is already lower case. A POSIX
   // temp-folder rule must compare these names with their case kept.
@@ -329,7 +332,8 @@ function outsidePosix(p: string, cwd: string, roots: string[], o: ScopeOptions):
 /**
  * Encoded names (Claude Code's folder names) of roots that another existing folder would get too, such as
  * C:\work\example_app beside C:\work\example-app. Under those names, other sessions' temp folders can't be told apart.
- * On a case-sensitive system, Example_App is a different folder from example_app and is not a twin.
+ * Only Windows projects are looked at: outsidePath judges no other by such a name, and on macOS listing the folder beside a
+ * project would make the system ask for the whole Desktop or Documents folder.
  */
 export async function sharedNames(
   roots: string[],
@@ -337,8 +341,7 @@ export async function sharedNames(
 ): Promise<string[]> {
   const out = new Set<string>();
   for (const root of roots) {
-    if (usePosix(root, root)) await sharedPosix(root, list, out);
-    else await sharedWin32(root, list, out);
+    if (!usePosix(root, root)) await sharedWin32(root, list, out);
   }
   return [...out];
 }
@@ -369,32 +372,5 @@ async function sharedWin32(root: string, list: (dir: string) => Promise<string[]
       break;
     }
     below = below ? win32.join(leaf, below) : leaf;
-  }
-}
-
-async function sharedPosix(root: string, list: (dir: string) => Promise<string[]>, out: Set<string>): Promise<void> {
-  let dir = posix.resolve(root);
-  let below = '';
-  for (let parent = posix.dirname(dir); parent !== dir; dir = parent, parent = posix.dirname(dir)) {
-    const leaf = posix.basename(dir);
-    const enc = encodeProjectPath(leaf);
-    let siblings: string[] = [];
-    if (/[^A-Za-z0-9]/.test(leaf)) {
-      try {
-        siblings = await list(parent);
-      } catch {
-        // an unreadable folder gives no evidence either way
-      }
-    }
-    const twin = siblings.some((n) => {
-      if (n === leaf || encodeProjectPath(n) !== enc) return false;
-      // A name the listing returned is an existing entry. A child under it still has to be there.
-      return below === '' || existsSync(posix.join(parent, n, below));
-    });
-    if (twin) {
-      out.add(encodeProjectPath(posix.resolve(root)));
-      break;
-    }
-    below = below ? posix.join(leaf, below) : leaf;
   }
 }

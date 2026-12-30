@@ -1,10 +1,12 @@
-// Checks an unpacked app from electron-builder: what must be in the package and what must not.
+// Checks an unpacked app from electron-builder: what must be in the package, what must not, and how the
+// program's fuses (Electron's build-time switches) are set.
 // Windows: release/win-unpacked (x64) and release/win-arm64-unpacked.
 // Linux: release/linux-unpacked (x64) and release/linux-arm64-unpacked.
 // macOS: release/mac/howdunnit.app/Contents (arm64, mac.defaultArch). Point it at the folder that contains Resources/.
 // Usage: node scripts/check-package.mjs [<unpacked app folder>] [--platform=win32|darwin|linux] [--arch=x64|arm64]
+//        [--paid]   the paid app, which also ignores NODE_OPTIONS
 import { Buffer } from 'node:buffer';
-import { closeSync, existsSync, openSync, readSync, readdirSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { asarLeakProblems, listAsarEntries } from './mac-package.mjs';
@@ -27,7 +29,7 @@ const FORBIDDEN_FILES = ['DirectML.dll', 'dxcompiler.dll', 'dxil.dll'];
 const PLATFORMS = ['win32', 'darwin', 'linux'];
 const ARCHS = ['x64', 'arm64'];
 const USAGE =
-  'Usage: node scripts/check-package.mjs [<unpacked app folder>] [--platform=win32|darwin|linux] [--arch=x64|arm64]';
+  'Usage: node scripts/check-package.mjs [<unpacked app folder>] [--platform=win32|darwin|linux] [--arch=x64|arm64] [--paid]';
 
 /** The `--arch=` value on the command line, or undefined when the flag was omitted. */
 export function readArchOption(argv) {
@@ -55,11 +57,11 @@ export function readPlatformOption(argv) {
   return platform;
 }
 
-/** The folder, `--arch=` and `--platform=` on the command line. Any other `--` flag is refused.
- *  `platform` is omitted from the result when the flag was omitted, so older callers see the same object. */
+/** The folder, `--arch=`, `--platform=` and `--paid` on the command line. Any other `--` flag is refused.
+ *  `platform` and `paid` are omitted from the result when the flag was omitted. */
 export function parseArgs(argv) {
   for (const arg of argv) {
-    if (arg.startsWith('--') && !arg.startsWith('--arch=') && !arg.startsWith('--platform='))
+    if (arg.startsWith('--') && arg !== '--paid' && !arg.startsWith('--arch=') && !arg.startsWith('--platform='))
       throw new Error(`Unknown flag ${arg}.\n${USAGE}`);
   }
   const arch = readArchOption(argv);
@@ -68,6 +70,7 @@ export function parseArgs(argv) {
   if (positional.length > 1) throw new Error('check-package takes one unpacked folder.');
   const parsed = { folder: positional[0], arch };
   if (platform !== undefined) parsed.platform = platform;
+  if (argv.includes('--paid')) parsed.paid = true;
   return parsed;
 }
 
@@ -205,6 +208,57 @@ export function checkPackage(dir, arch, platform) {
   return problems;
 }
 
+// Electron's fuse wire: this sentinel, a version byte, a length byte, then one byte a fuse ('0' off, '1' on,
+// 'r' removed). The order is FuseV1Options in @electron/fuses. A universal Mac binary holds one wire a slice.
+const FUSE_SENTINEL = 'dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX';
+const FUSE_WIRE_VERSION = 1;
+const FUSES = [
+  { index: 0, name: 'RunAsNode', on: false },
+  { index: 3, name: 'EnableNodeCliInspectArguments', on: false },
+  { index: 4, name: 'EnableEmbeddedAsarIntegrityValidation', on: true },
+  { index: 5, name: 'OnlyLoadAppFromAsar', on: true },
+];
+// The paid app must also ignore NODE_OPTIONS; the free app leaves it as Electron ships it.
+const PAID_FUSES = [...FUSES, { index: 2, name: 'EnableNodeOptionsEnvironmentVariable', on: false }];
+
+/** The file that holds the fuses, relative to the unpacked app, named as electron-builder names it. */
+function programPath(platform) {
+  if (platform === 'darwin') return join('Frameworks', 'Electron Framework.framework', 'Electron Framework');
+  const pkg = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8'));
+  return platform === 'linux' ? pkg.name.toLowerCase() : `${pkg.build.productName}.exe`;
+}
+
+/** What is wrong with the wire that starts at `at`, just after the sentinel. */
+function wireProblems(program, at, rel, fuses) {
+  const version = program[at];
+  const length = program[at + 1];
+  if (version !== FUSE_WIRE_VERSION || length === undefined || at + 2 + length > program.length)
+    return [`${rel} holds fuse data that cannot be read`];
+  return fuses.flatMap(({ index, name, on }) => {
+    const expected = on ? 'on' : 'off';
+    if (index >= length) return [`${rel} has no fuse ${name}; it must be ${expected}`];
+    if (program[at + 2 + index] === (on ? '1' : '0').charCodeAt(0)) return [];
+    return [`${rel}: the fuse ${name} must be ${expected}`];
+  });
+}
+
+/** What is wrong with the fuses of the packed program in `dir`: an empty list when they are as they should be.
+ *  `platform` is `win32`, `darwin` or `linux`; omit it to check a Windows package. `paid` is the paid app. */
+export function checkFuses(dir, platform, { paid = false } = {}) {
+  const rel = posix(programPath(platform ?? 'win32'));
+  const file = join(dir, rel);
+  if (!existsSync(file)) return [`${rel} is missing: the fuses of the packed program cannot be read`];
+  const program = readFileSync(file);
+  const problems = [];
+  let found = program.indexOf(FUSE_SENTINEL);
+  if (found === -1) return [`${rel} holds no fuse data`];
+  while (found !== -1) {
+    problems.push(...wireProblems(program, found + FUSE_SENTINEL.length, rel, paid ? PAID_FUSES : FUSES));
+    found = program.indexOf(FUSE_SENTINEL, found + FUSE_SENTINEL.length);
+  }
+  return [...new Set(problems)];
+}
+
 const LEAK_ROOTS = ['src', 'tests', 'scripts', 'resources'];
 
 /** Paths inside an asar header. A directory and each file under it are included. */
@@ -285,7 +339,8 @@ function main() {
     );
     process.exit(1);
   }
-  const problems = checkPackage(dir, parsed.arch, platform);
+  const fuses = checkFuses(dir, platform, { paid: parsed.paid });
+  const problems = [...checkPackage(dir, parsed.arch, platform), ...fuses];
   for (const p of problems) console.error(p);
   if (problems.length) process.exit(1);
   console.log(`The package at ${dir} holds what it should.`);

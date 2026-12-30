@@ -62,6 +62,25 @@ export function applyFocusable(win: ChromeWindow, platform: string, focusable: b
   safely(() => win.setFocusable?.(focusable));
 }
 
+/** The Dock calls the main window makes. */
+export interface DockChrome {
+  hide(): void;
+  show(): Promise<void>;
+}
+
+/** Takes the app's icon out of the Dock, which is macOS only. True when it was asked to. */
+export function hideDockIcon(dock: DockChrome | undefined, platform: string): boolean {
+  if (hostPlatformOf(platform) !== 'darwin' || !dock) return false;
+  safely(() => dock.hide());
+  return true;
+}
+
+/** Puts the icon back. macOS answers later; a refusal must not keep the window from being shown. */
+export async function showDockIcon(dock: DockChrome | undefined, platform: string): Promise<void> {
+  if (hostPlatformOf(platform) !== 'darwin') return;
+  await dock?.show().catch(() => undefined);
+}
+
 /** `setAppUserModelId` is Windows only. A throw must not stop startup. */
 export function applyAppUserModelId(platform: string, setId: (id: string) => void, id: string): void {
   if (hostPlatformOf(platform) !== 'win32') return;

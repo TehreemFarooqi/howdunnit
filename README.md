@@ -47,7 +47,7 @@ Type a question about how a feature works or why a decision was made. Get an ans
 
 ## Install
 
-**0.5.0** installs from source. You’ll need [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/dist/latest-v24.x/), version 24.22.1 or later. Node 25 and newer are refused, because Electron 45 runs on Node 24.
+**0.6.0** installs from source. You’ll need [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/dist/latest-v24.x/), version 24.22.1 or later. Node 25 and newer are refused, because Electron 45 runs on Node 24.
 
 `npm run setup` builds an unsigned package on your computer and installs it for your user. The one exception is Debian and Ubuntu, where it installs a system package. It does not sign the Windows installer, notarize the macOS app, or sign the Linux AppImage. It does not publish to Homebrew, apt, or any other package manager, and it does not auto-update. Running it again replaces the previous install.
 
@@ -58,7 +58,7 @@ Windows 10 or 11, x64 or arm64. In PowerShell, run these one at a time, and stop
 ```powershell
 git clone https://github.com/TehreemFarooqi/howdunnit
 cd howdunnit
-git checkout v0.5.0
+git checkout v0.6.0
 npm ci
 npm run setup
 ```
@@ -74,7 +74,7 @@ x64 or arm64. In a terminal:
 ```bash
 git clone https://github.com/TehreemFarooqi/howdunnit
 cd howdunnit
-git checkout v0.5.0
+git checkout v0.6.0
 npm ci
 npm run setup
 ```
@@ -92,7 +92,7 @@ Apple Silicon (arm64) only, on macOS 14.2 or later. Intel Macs are not supported
 ```bash
 git clone https://github.com/TehreemFarooqi/howdunnit
 cd howdunnit
-git checkout v0.5.0
+git checkout v0.6.0
 npm ci
 npm run setup
 ```

@@ -78,6 +78,11 @@ describe('secureWebPreferences', () => {
       nodeIntegrationInSubFrames: false,
     });
   });
+
+  // The Mac packages carry no Bluetooth usage text, and macOS stops an app that opens Bluetooth without one.
+  it('gives no page the Web Bluetooth API', () => {
+    expect(mod.secureWebPreferences('/p/preload.js').disableBlinkFeatures?.split(',')).toContain('WebBluetooth');
+  });
 });
 
 describe('createSecureWindow', () => {

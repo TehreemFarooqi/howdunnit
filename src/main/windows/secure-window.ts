@@ -21,6 +21,8 @@ export function secureWebPreferences(preloadPath: string): Electron.WebPreferenc
     nodeIntegrationInWorker: false,
     nodeIntegrationInSubFrames: false,
     spellcheck: false,
+    // No page uses Web Bluetooth, which the permission handlers do not cover; the Mac packages carry no text for it.
+    disableBlinkFeatures: 'WebBluetooth',
   };
 }
 

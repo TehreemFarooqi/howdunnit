@@ -19,7 +19,7 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 ## Trust boundaries
 
 1. **Page to main** (IPC). Pages display untrusted text, so every page is treated as compromisable.
-2. **App to network**: the chosen AI provider and Deepgram, and in a Store build signed in to a Howdunnit account, the Howdunnit server; data crossing it leaves the user's control.
+2. **App to network**: the chosen AI provider and Deepgram, and in a Store build signed in to a Howdunnit account, the Howdunnit server; the paid Mac app also asks the update address (T40); data crossing it leaves the user's control.
 3. **Repository and history into the app**: file contents, session logs, git metadata.
 4. **Model output into the interface, storage and later prompts** (project notes, decision records).
 5. **Meeting bar to screen capture** by meeting and recording apps.
@@ -28,7 +28,7 @@ Check this page whenever a data flow, window, IPC channel, network destination o
 
 ## Threats and controls
 
-The ids T1 to T39 are stable: code comments and tests cite them. Each entry gives the threat, its controls and where they are enforced.
+The ids T1 to T40 are stable: code comments and tests cite them. Each entry gives the threat, its controls and where they are enforced.
 
 ### T1. A key reaches a page, a log or plain text on disk
 
@@ -42,13 +42,13 @@ Enforced in `src/main/services/config/secrets.ts`, `src/main/services/config/pro
 
 Every handler goes through `handle()` or `handleSend()`: the sender must be the top frame of one of the app's pages, the channel's audience in `CHANNEL_AUDIENCE` must match the calling window among those existing at call time, and the arguments must parse against a zod schema with length caps. A channel with no audience does not compile. A refused send is dropped and counted.
 
-The table gives keys, providers, projects, notes, the audio check, the meeting's agreement and, in a Store build, the account to the main window alone; the meeting's capture and window channels to the bar alone; and settings, answers, references and meeting stop and status to either. From the bar, `settings:set` takes only three settings, and any other key refuses the whole patch. `project:remove` is refused while a meeting runs or a bar exists. No channel re-asks or changes an answer.
+The table gives keys, providers, projects, notes, the audio check, the meeting's agreement and, in a Store build, the account and updates to the main window alone; the meeting's capture and window channels to the bar alone; and settings, answers, references and meeting stop and status to either. From the bar, `settings:set` takes only three settings, and any other key refuses the whole patch. `project:remove` is refused while a meeting runs or a bar exists. No channel re-asks or changes an answer.
 
 Enforced in `src/main/ipc/handle.ts`, `src/shared/ipc-contract.ts` and `src/main/ipc/settings.ts`; an ESLint rule allows `ipcMain` only in `handle.ts`.
 
 ### T3. A page redirects a key-bearing request to another host
 
-Settings are validated by schema. Hosts of keyed cloud providers are fixed in the provider specs; only Ollama and OpenAI-compatible addresses are user-set, and changing the OpenAI-compatible address deletes its stored key first. The Howdunnit account host, `https://api.howdunnit.com`, is fixed too and exists only in Store builds: the GitHub build has no account provider and never contacts it. A Store build offers no provider but the account: main replaces any other provider named by a saved file or a settings update with the account, so a page cannot send a Store build's data to an own-key provider. Only an unpackaged build may name another host, through `HOWDUNNIT_SERVER_URL`; a packaged app ignores the variable. Every client is an explicit provider instance with its fixed host, never a bare model id routed through a default gateway; environment base URLs are ignored.
+Settings are validated by schema. Hosts of keyed cloud providers are fixed in the provider specs; only Ollama and OpenAI-compatible addresses are user-set, and changing the OpenAI-compatible address deletes its stored key first. The Howdunnit account host, `https://api.howdunnit.com`, is fixed too and exists only in Store builds: the GitHub build has no account provider and never contacts it. A Store build offers no provider but the account: main replaces any other provider named by a saved file or a settings update with the account, so a page cannot send a Store build's data to an own-key provider. Only an unpackaged build may name another host, through `HOWDUNNIT_SERVER_URL`; a packaged app ignores the variable. The one other address the app fixes for itself is the paid Mac app's update address (T40), which takes no key, token or project data. Every client is an explicit provider instance with its fixed host, never a bare model id routed through a default gateway; environment base URLs are ignored.
 
 Enforced in `src/shared/provider-specs/`, `src/main/services/config/settings-patch.ts`, `src/main/services/llm/hosts.ts`, `src/main/services/llm/ai-sdk.ts`, the native provider modules beside it and `src/main/services/stt/hosts.ts` (the fixed Deepgram host).
 
@@ -66,7 +66,7 @@ Enforced in `src/main/windows/secure-window.ts` and `src/shared/csp.ts`; `tests/
 
 ### T6. A device permission is granted to the wrong page
 
-Permissions are denied by default. Display capture (for loopback audio) and audio-only microphone media go only to the top frame of one of the app's pages: the bar while its meeting listens, or the hidden audio test window while it exists, never during a meeting (T28). Camera, audio with video, other windows and subframes are refused. Chromium is started so that it lists no cameras, although a page that asks for the microphones asks for every device. The main window gets only the check that shows microphone names (T30). The macOS usage string `NSAudioCaptureUsageDescription` does not grant capture by itself; the same handler still decides who may ask.
+Permissions are denied by default. Display capture (for loopback audio) and audio-only microphone media go only to the top frame of one of the app's pages: the bar while its meeting listens, or the hidden audio test window while it exists, never during a meeting (T28). Camera, audio with video, other windows and subframes are refused. The Web Bluetooth API is switched off in every window, and the Mac packages declare no camera or Bluetooth use. Chromium is started so that it lists no cameras, although a page that asks for the microphones asks for every device. The main window gets only the check that shows microphone names (T30). The macOS usage string `NSAudioCaptureUsageDescription` does not grant capture by itself; the same handler still decides who may ask.
 
 Chromium's fake device and prompt switches come only with the end-to-end fakes in `tests/e2e/app/`. `loadTestBuild` loads them only when the app is unpackaged and `HOWDUNNIT_E2E=1`, `build.files` in `package.json` leaves their build out of the installer, and an ESLint rule forbids anything under `src/` importing from `tests/`.
 
@@ -122,7 +122,7 @@ On macOS the switch is offered and main still sets content protection before the
 
 On Linux the switch is not offered and content protection is not set. A stored choice of hidden is turned into shown before the bar is made, and the screen says hiding is not available. No Linux capture-exclusion call is made.
 
-The value that is applied is part of the agreement. Main never changes it while the bar exists, and the setting cannot change during a meeting. The bar's page can neither read nor write it, and the tile, being the same window, keeps whatever was set. The main window is not excluded; it hides while a meeting listens.
+The value that is applied is part of the agreement. Main never changes it while the bar exists, and the setting cannot change during a meeting. The bar's page can neither read nor write it, and the tile, being the same window, keeps whatever was set. The main window is not excluded; it hides while a meeting listens, and on macOS the app's Dock icon goes with it.
 
 Enforced in `src/shared/platform.ts`, `src/main/platform/window-chrome.ts`, `src/main/windows/overlay.ts`, `src/renderer/app/settings/screen-share-switch.tsx`, `src/shared/bar-settings.ts` and `src/shared/settings-schema.ts`.
 
@@ -158,9 +158,19 @@ Enforced in `.github/workflows/ci.yml`, `.github/dependabot.yml` and `scripts/li
 
 ### T17. A tampered installer
 
-No installer is downloaded. `npm run setup` builds the installer on the user's own PC from the source they cloned, after `npm ci` installs the dependencies the lockfile pins, and runs it from there. The release workflow packs a Windows x64 installer, a Windows arm64 installer, a Linux AppImage and deb, and an Apple silicon disk image and zip, only to prove they still pack, and attaches none to the release.
+The free app downloads no installer; the paid Mac app downloads its own updates (T40). `npm run setup` builds the installer on the user's own PC from the source they cloned, after `npm ci` installs the dependencies the lockfile pins, and runs it from there. The release workflow packs a Windows x64 installer, a Windows arm64 installer, a Linux AppImage and deb, and an Apple silicon disk image and zip, only to prove they still pack, and attaches none to the release.
 
-Enforced in `scripts/setup.mjs` and `.github/workflows/release.yml`.
+The packed app refuses another program's request to run it as plain Node (`ELECTRON_RUN_AS_NODE`) or with a Node debugger (`--inspect`). It looks for the app's own code only in its archive (`app.asar`), and on Windows and macOS checks that archive against the hash built into the program. In the paid build (the Store package and the paid Mac package) it also ignores `NODE_OPTIONS` and `NODE_EXTRA_CA_CERTS`, so neither can add a certificate the account traffic would trust. These are Electron fuses, set in `package.json` and `scripts/store-package.mjs` when the app is packed; `scripts/check-package.mjs` reads the ones both builds share back from the packed program, and with `--paid` the `NODE_OPTIONS` one too; CI passes it for the paid Mac package.
+
+A packed app also exits at once, with one line on stderr and no window, when its command line names a Chromium switch that would let the program that started it drive its windows (`--remote-debugging-port`, `--remote-debugging-pipe`) or run a program in place of, or around, one of its processes (`--renderer-cmd-prefix`, `--utility-cmd-prefix`, `--gpu-launcher`, `--browser-subprocess-path`, `--zygote-cmd-prefix`). On a Mac this keeps such a program from using the permission the user gave Howdunnit to record. An unpackaged run takes them, and so does the test copy of the paid Mac app that CI drives: `HOWDUNNIT_TEST_COPY=1` switches the refusal off when it is built and leaves the inspector fuse on. `scripts/store-package.mjs` refuses that variable beside a release's certificate file or anything that notarizes, and `scripts/check-package.mjs` refuses a package with the fuse on.
+
+The signed and notarized paid Mac app is made by one workflow, `.github/workflows/release-mac-account.yml`. It is started by hand, stops on any ref but `main`, and first runs every CI job on that commit. The code-signing certificate and Apple's notary key are secrets of the GitHub environment `mac-release`, never files in the repository. The workflow relies on that environment having a required reviewer and taking only the branch `main`, so that a run reaches the secrets only after an approval; the environment is set up that way before a secret is put in it. No pull request starts the workflow, and the CI jobs it calls are given no secrets.
+
+The app is built in a job of its own, which has no environment and no secrets, and its output is handed to the signing job through an artifact of the same run. Neither job runs the dependencies' install scripts or restores a cache. The signing job runs no build script and no build plugin: it packs that output with `scripts/store-package.mjs --pack-only`. The secrets are in the environment of one step of it, the one that packs. That step first checks that the certificate belongs to the expected team, and removes the notary key file and the temporary keychain when it ends.
+
+Before anything is kept, the signing job checks the packed app (its contents, fuses and update address, and that it refuses a driving switch), then the app inside the disk image and inside the zip, and the disk image itself: an intact Developer ID Application signature of the expected team with a secure timestamp, the hardened runtime and the two release entitlements and no others on the app, a stapled notarization ticket, and Gatekeeper's acceptance as notarized. Every helper app, framework and Mach-O file inside the app is checked for the same authority, team, timestamp and hardened runtime; a helper app has exactly the two entitlements, and any other item none but those. It keeps the disk image, the zip, their SHA-256 sums and a report of these checks as a workflow artifact for one day.
+
+Enforced in `scripts/setup.mjs`, `.github/workflows/release.yml`, `package.json` (`build.electronFuses`), `scripts/store-package.mjs`, `scripts/check-package.mjs`, `scripts/check-refused-switches.mjs` (CI starts packed apps with a refused switch), `.github/workflows/release-mac-account.yml`, `scripts/check-mac-signature.mjs` (CI runs it on the test-signed package and expects it to fail), `src/main/switch-guard.ts`, `src/shared/test-copy.ts` and `electron.vite.config.ts`.
 
 ### T18. Screen video is captured alongside loopback audio
 
@@ -286,7 +296,7 @@ Enforced on the server, whose code is not part of this repository; the app side 
 
 ### T34. A hostile page or program plants an account through the sign-in hand-back
 
-Signing in opens the system browser on the account host (the first page's Create account adds `mode=sign-up` to the address, which only changes how the server's page reads; the challenge, `state` and hand-back below are the same), and the server hands the result back with a `howdunnit://signed-in` link. Any page or program can open such a link, to plant someone else's account in the app or to replay a code.
+Signing in opens the system browser on the account host (the first page's Create account adds `mode=sign-up` to the address, which only changes how the server's page reads; the challenge, `state` and hand-back below are the same), and the server hands the result back with a `howdunnit://signed-in` link. Any page or program can open such a link, to plant someone else's account in the app or to replay a code. On Windows the link reaches the app as an argument of a launch. On macOS the system hands it to the running app as the `open-url` event: a Store flavour build listens for it from start-up, holds at most the newest link until the account service exists, ignores anything that does not start with `howdunnit://`, and then treats it as the link of a second launch, so the same controls apply and the window comes forward the same way (`src/main/services/account/protocol.ts`, `src/main/index.ts`).
 
 Controls: the app starts a sign-in with a one-time PKCE verifier (S256 challenge) and a `state` it keeps in memory for five minutes. It accepts a link only when the scheme and path are exactly `howdunnit://signed-in`, the `state` matches a sign-in this app started, that sign-in is under five minutes old and has not been used. Anything else is dropped without a message, and the page learns nothing of it. When the link does belong to the sign-in and redeeming its code fails, that sign-in is over, and the page is told why by one of three fixed reasons (the code was refused, the server could not be reached or failed, a meeting runs), never by text from the link or the server. The code is redeemed once, and only together with the pending sign-in's verifier; a pasted code carries no `state`, so it is bound by the verifier alone: it is redeemed only for the pending sign-in that is under five minutes old and unused, and only with that sign-in's verifier. The app waits up to 15 seconds for the server to redeem a code; after that the sign-in has failed, nothing is stored and a new one is needed. Sign-in, pasting a code and sign-out are refused while a meeting runs (T26).
 
@@ -325,6 +335,18 @@ Each answer request carries redacted lines of the project's code and settings. T
 The pieces are chosen by a program on this PC; no model and no server takes part in the choice, and what was not chosen is not sent. The amount is bounded (T15). The words of the question are counted over the whole project on this PC, and the counts, paths and line numbers of the places go out, with the lines themselves where a word stands on few of them. The question, the pieces and the paths are never logged (T10). Removing the project or its index, or taking the agreement away, also drops the copy the lookup holds in memory.
 
 Enforced in `src/main/brain/answer/given.ts`, `src/main/brain/answer/pipeline.ts`, `src/main/services/lookup/lookups.ts` and `src/main/services/notes/notes-usable.ts`.
+
+### T40. A false or old update is installed
+
+Only the paid Mac app, packaged, updates itself. The free app on every system, the Windows package and an unpackaged run set no update address and contact nothing for updates.
+
+The app asks one fixed address, `https://downloads.howdunnit.com/mac/releases.json`, which is put into it when it is built. `HOWDUNNIT_UPDATES_URL` can name another at build time only, for a test build: https, or http for 127.0.0.1. `scripts/store-package.mjs` prints the address of a Mac package as it packs, and refuses another one beside a certificate file or notarization credentials, which are what a release is packed with. No setting, page or running variable changes it. The first request comes a minute after start, then one every six hours; none starts during a meeting. It is an ordinary request: macOS puts the app's name and version and its own version in the user agent, and adds the user's preferred language. Nothing about the account or a project is sent. The file it returns names the newest version and where its download is, and the download is an ordinary request too.
+
+Controls: macOS installs a download only when it satisfies the code signature requirement of the running app, so a package signed by anyone else is refused, whoever served it. A download that does not match the SHA-256 and size the file gives for it is discarded. A version that is not higher than the running one is not downloaded, and `ElectronSquirrelPreventDowngrades` in the package refuses a lower version inside a download. An accepted update is installed when the app quits, or when the user presses Restart. From outside the Applications folder the app checks nothing and offers, in a native dialog, to move itself there. It offers that only when nothing of its bundle's name is in the Applications folder (the free app counts, on a disk that ignores letter case); otherwise it says that another copy is there and that this one does not update itself, and the person can replace that copy in Finder. It never tells Electron to go on over a copy.
+
+The channels `update:status` and `update:restart` take no arguments, are for the main window only and are registered only in a Store build. The first answers with the state, the ready version (plain version numbers only) and the time of the last check that worked. The second restarts into an update that is already downloaded and accepted, and is refused during a meeting and while a project is being prepared or indexed. The event `update:changed` carries nothing. A page can name no address, version or file.
+
+Enforced in `src/main/services/updates/mac-updates.ts`, `src/main/ipc/updates.ts`, `src/shared/updates-url.ts`, `src/shared/ipc-contract.ts` and `scripts/store-package.mjs`; an ESLint rule keeps Electron's `autoUpdater` in the one module, and `scripts/ci-mac-update.mjs` and `tests/e2e/mac-update.spec.ts` update a packed app on a Mac.
 
 ## Out of scope
 

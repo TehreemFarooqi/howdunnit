@@ -1,5 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
-import { parseOptions, REPORT_GAP_MS, runAudioTestPage, type PageDeps } from '../../../src/renderer/audio-test/page';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  CHIME_WAIT_MS,
+  parseOptions,
+  realDeps,
+  REPORT_GAP_MS,
+  runAudioTestPage,
+  type PageDeps,
+} from '../../../src/renderer/audio-test/page';
 import type { AudioTestReport } from '../../../src/shared/types';
 
 class Track {
@@ -30,12 +37,14 @@ class Stream {
   }
 }
 
-function setup(over: { mic?: (arg: unknown) => Promise<unknown>; display?: () => Promise<unknown> } = {}) {
+function setup(
+  over: { mic?: (arg: unknown) => Promise<unknown>; display?: () => Promise<unknown>; holdChime?: boolean } = {},
+) {
   const reports: AudioTestReport[] = [];
   const streams: Stream[] = [];
   const meters: { onPeak: (peak: number) => void; stopped: boolean }[] = [];
   const clock = { now: 0 };
-  const chimes = { count: 0 };
+  const chimes = { count: 0, end: (): void => undefined };
   const media = {
     getUserMedia: vi.fn(
       over.mic ??
@@ -68,10 +77,18 @@ function setup(over: { mic?: (arg: unknown) => Promise<unknown>; display?: () =>
     },
     report: (r) => void reports.push(r),
     now: () => clock.now,
-    playChime: () => void chimes.count++,
+    // Unless a test holds it, the chime is over as soon as it is asked for.
+    playChime: (done) => {
+      chimes.count++;
+      chimes.end = done;
+      if (!over.holdChime) done();
+    },
   };
   return { deps, media, reports, streams, meters, clock, chimes };
 }
+
+/** Lets everything that can run without a timer run. */
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('the options in the page address', () => {
   it('reads the microphone flag and a device id', () => {
@@ -104,6 +121,39 @@ describe('the audio test page', () => {
     const failed = setup({ display: async () => Promise.reject(new Error('no')) });
     await runAudioTestPage({ microphone: true, micDeviceId: null }, failed.deps);
     expect(failed.chimes.count).toBe(0);
+  });
+
+  it('does not count its own chime as something the microphone heard, and reads the microphone again after it', async () => {
+    const s = setup({ holdChime: true });
+    await runAudioTestPage({ microphone: true, micDeviceId: null }, s.deps);
+    const mic = s.meters[1];
+    s.clock.now = 1000;
+    mic.onPeak(9000);
+    expect(s.reports.at(-1)).toMatchObject({ mic: 0, micError: false });
+    s.chimes.end();
+    s.clock.now = 2000;
+    mic.onPeak(9000);
+    expect(s.reports.at(-1)).toMatchObject({ mic: 3 });
+  });
+
+  it('reads the microphone while the PC audio is still opening', async () => {
+    const s = setup({ display: () => new Promise(() => undefined) });
+    void runAudioTestPage({ microphone: true, micDeviceId: null }, s.deps);
+    await settle();
+    s.clock.now = 1000;
+    s.meters[0].onPeak(9000);
+    expect(s.reports.at(-1)).toMatchObject({ mic: 3 });
+  });
+
+  it('reads the microphone when no chime could be played', async () => {
+    const s = setup();
+    s.deps.playChime = () => {
+      throw new Error('no output device');
+    };
+    await runAudioTestPage({ microphone: true, micDeviceId: null }, s.deps);
+    s.clock.now = 1000;
+    s.meters[1].onPeak(9000);
+    expect(s.reports.at(-1)).toMatchObject({ mic: 3 });
   });
 
   it('with no microphone it opens the PC audio only, never touches the microphone, and reports the microphone as not open', async () => {
@@ -216,5 +266,88 @@ describe('the audio test page', () => {
     s.clock.now = 5000;
     s.meters[0].onPeak(9000);
     expect(s.reports).toEqual([]);
+  });
+});
+
+describe('the chime of the real page', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  /** A Web Audio context whose resume the test settles. */
+  function context(resume: () => Promise<void>) {
+    const made: { closed: boolean; oscillators: { onended: (() => void) | null }[] }[] = [];
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        closed = false;
+        oscillators: { onended: (() => void) | null }[] = [];
+        currentTime = 0;
+        destination = {};
+        constructor() {
+          made.push(this);
+        }
+        resume = resume;
+        close = async (): Promise<void> => void (this.closed = true);
+        createGain() {
+          const gain = {
+            setValueAtTime: () => undefined,
+            linearRampToValueAtTime: () => undefined,
+            exponentialRampToValueAtTime: () => undefined,
+          };
+          return { connect: () => undefined, gain };
+        }
+        createOscillator() {
+          const osc = {
+            type: 'sine',
+            frequency: { value: 0 },
+            connect: () => undefined,
+            start: () => undefined,
+            stop: () => undefined,
+            onended: null as (() => void) | null,
+          };
+          this.oscillators.push(osc);
+          return osc;
+        }
+      },
+    );
+    return made;
+  }
+
+  it('has ended when its last note has', async () => {
+    vi.useFakeTimers();
+    const made = context(async () => undefined);
+    const done = vi.fn();
+    realDeps().playChime(done);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).not.toHaveBeenCalled();
+    made[0].oscillators.at(-1)?.onended?.();
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(made[0].closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(CHIME_WAIT_MS);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts as ended when the context cannot start', async () => {
+    context(async () => Promise.reject(new Error('not allowed')));
+    const done = vi.fn();
+    realDeps().playChime(done);
+    await settle();
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts as ended after a bound when the context never answers, and can no longer play', async () => {
+    vi.useFakeTimers();
+    let answer = (): void => undefined;
+    const made = context(() => new Promise<void>((resolve) => (answer = resolve)));
+    const done = vi.fn();
+    realDeps().playChime(done);
+    await vi.advanceTimersByTimeAsync(CHIME_WAIT_MS);
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(made[0].closed).toBe(true);
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(made[0].oscillators).toHaveLength(0);
   });
 });

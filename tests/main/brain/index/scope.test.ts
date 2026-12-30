@@ -169,7 +169,7 @@ describe('outsidePath', () => {
     for (const d of ['example-app', 'example_app', 'solo']) mkdirSync(join(base, d));
     const folder = join(base, 'example-app');
     const encoded = encodeProjectPath(folder);
-    expect(await sharedNames([folder])).toEqual([process.platform === 'win32' ? encoded.toLowerCase() : encoded]);
+    expect(await sharedNames([folder])).toEqual(process.platform === 'win32' ? [encoded.toLowerCase()] : []);
     expect(await sharedNames([join(base, 'solo')])).toEqual([]);
   });
 
@@ -305,16 +305,21 @@ describe('POSIX absolute paths', () => {
     for (const path of paths) expect(outsidePath(path, POSIX_ROOT, [POSIX_ROOT])).toBe(true);
   });
 
-  it('returns the encoded name when a sibling encodes the same, and not for a different case', async () => {
-    const same = async (dir: string): Promise<string[]> => (dir === '/a' ? ['example-app'] : []);
-    expect(await sharedNames(['/a/example_app'], same)).toEqual([encodeProjectPath('/a/example_app')]);
-    const otherCase = async (dir: string): Promise<string[]> => (dir === '/a' ? ['Example_App'] : []);
-    expect(await sharedNames(['/a/example_app'], otherCase)).toEqual([]);
+  it('counts a Windows temp folder named like a macOS or Linux project as outside: Claude Code makes none for it', () => {
+    const own = `C:\\Users\\x\\AppData\\Local\\Temp\\claude\\${encodeProjectPath(POSIX_ROOT)}\\own-sid\\scratchpad\\a.txt`;
+    const o = { sessionIds: ['own-sid'], sessionDirs: [POSIX_ROOT] };
+    expect(outsidePath(own, POSIX_ROOT, [POSIX_ROOT], o)).toBe(true);
   });
 
-  it('keeps the case of a POSIX encoded name', async () => {
-    const list = async (dir: string): Promise<string[]> => (dir === '/a' ? ['Example-App'] : []);
-    expect(await sharedNames(['/a/Example_App'], list)).toEqual([encodeProjectPath('/a/Example_App')]);
+  // Only a Windows temp path is judged by these names, and on macOS the listing makes the system ask for the whole Desktop.
+  it('lists no folder beside a macOS or Linux project', async () => {
+    const reads: string[] = [];
+    const list = async (dir: string): Promise<string[]> => {
+      reads.push(dir);
+      return ['example-app'];
+    };
+    expect(await sharedNames(['/Users/me/Desktop/example_app'], list)).toEqual([]);
+    expect(reads).toEqual([]);
   });
 
   it('counts a nested twin only when that child folder exists', async () => {
@@ -325,7 +330,7 @@ describe('POSIX absolute paths', () => {
     expect(await sharedNames([root])).toEqual([]);
     mkdirSync(join(work, 'example-app', 'sub'));
     const encoded = encodeProjectPath(root);
-    expect(await sharedNames([root])).toEqual([process.platform === 'win32' ? encoded.toLowerCase() : encoded]);
+    expect(await sharedNames([root])).toEqual(process.platform === 'win32' ? [encoded.toLowerCase()] : []);
   });
 
   it('keeps program folders under /usr/local and /opt/homebrew, and leaves their data folders outside', () => {

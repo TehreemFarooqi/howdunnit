@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  afterPack,
   archProblems,
   appBundles,
   artifactProblems,
@@ -19,6 +20,7 @@ import {
   parseMacArgs,
   runtimeFoldersKept,
   usageProblems,
+  withoutUnusedUsageKeys,
 } from '../../scripts/mac-package.mjs';
 import pkg from '../../package.json';
 import { fromRoot } from '../helpers/paths';
@@ -39,13 +41,22 @@ const winOnnx = [`${ONNX}darwin\${/*}`, `${ONNX}linux\${/*}`];
 const usage = {
   NSAudioCaptureUsageDescription: 'Listens to audio playing on this Mac during a meeting you start.',
   NSMicrophoneUsageDescription: 'Uses the microphone during a meeting you start, when you turn it on.',
+  NSDesktopFolderUsageDescription: 'Reads the project you connect.',
+  NSDocumentsFolderUsageDescription: 'Reads the project you connect.',
+  NSDownloadsFolderUsageDescription: 'Reads the project you connect.',
+  NSRemovableVolumesUsageDescription: 'Reads the project you connect.',
+  NSNetworkVolumesUsageDescription: 'Reads the project you connect.',
 };
+/** The sentences for the folders and drives a project can sit on, as plist keys. */
+const folderKeys = Object.keys(usage).filter((key) => /Folder|Volumes/.test(key));
+const folderSentences = folderKeys.map((key) => `<key>${key}</key><string>Reads the project.</string>`).join('');
 
 /** A build config that ships an unsigned arm64 dmg and zip and leaves the other systems' runtimes where they are. */
 function goodBuild() {
   return {
     artifactName: 'howdunnit-Setup-${version}-${arch}.${ext}',
     beforePack: './scripts/mac-package.mjs',
+    afterPack: './scripts/mac-package.mjs',
     files: [...globalOnnx],
     extraResources: [{ to: 'models' }, { to: 'LICENSE.txt' }, { to: 'THIRD_PARTY_NOTICES.txt' }],
     win: { target: ['nsis'], files: [...winOnnx] },
@@ -222,12 +233,15 @@ describe('assertMacPack', () => {
 describe('usage and arch checks', () => {
   const plist = (body: string): string => `<?xml version="1.0" encoding="UTF-8"?>\n<plist><dict>${body}</dict></plist>`;
   const pair = (audio: string, mic: string): string =>
-    `<key>NSAudioCaptureUsageDescription</key><string>${audio}</string><key>NSMicrophoneUsageDescription</key><string>${mic}</string>`;
+    `<key>NSAudioCaptureUsageDescription</key><string>${audio}</string><key>NSMicrophoneUsageDescription</key><string>${mic}</string>${folderSentences}`;
 
-  it('reads both usage strings from a plist and from plutil output', () => {
+  it('reads the usage strings from a plist and from plutil output', () => {
     expect(usageProblems(plist(pair('hears the call', 'hears the room')))).toEqual([]);
-    const printed =
-      '"NSAudioCaptureUsageDescription" => "hears the call"\n"NSMicrophoneUsageDescription" => "hears the room"';
+    const printed = [
+      '"NSAudioCaptureUsageDescription" => "hears the call"',
+      '"NSMicrophoneUsageDescription" => "hears the room"',
+      ...folderKeys.map((key) => `"${key}" => "reads the project"`),
+    ].join('\n');
     expect(usageProblems(printed)).toEqual([]);
   });
 
@@ -239,6 +253,17 @@ describe('usage and arch checks', () => {
       /NSMicrophoneUsageDescription is empty/,
     );
     expect(usageProblems('').join('\n')).toMatch(/NSAudioCaptureUsageDescription is missing/);
+  });
+
+  it.each([
+    'NSDesktopFolderUsageDescription',
+    'NSDocumentsFolderUsageDescription',
+    'NSDownloadsFolderUsageDescription',
+    'NSRemovableVolumesUsageDescription',
+    'NSNetworkVolumesUsageDescription',
+  ])('names %s when the question for a project’s folder would give no reason', (key) => {
+    const without = pair('hears the call', 'hears the room').replace(`<key>${key}</key>`, '<key>Other</key>');
+    expect(usageProblems(plist(without))).toEqual([`${key} is missing`]);
   });
 
   it('accepts arm64 and rejects intel or a universal binary', () => {
@@ -310,7 +335,7 @@ function appFixture(options?: { skip?: string; extra?: string }): string {
   const body =
     options?.skip === 'mic-key'
       ? '<key>NSAudioCaptureUsageDescription</key><string>Hears the call.</string>'
-      : `<key>NSAudioCaptureUsageDescription</key><string>${audio}</string><key>NSMicrophoneUsageDescription</key><string>${mic}</string>`;
+      : `<key>NSAudioCaptureUsageDescription</key><string>${audio}</string><key>NSMicrophoneUsageDescription</key><string>${mic}</string>${folderSentences}`;
   writeFileSync(join(dir, 'Contents', 'Info.plist'), `<?xml version="1.0"?><plist><dict>${body}</dict></plist>`);
   if (options?.extra) mkdirSync(join(arm, '..', '..', options.extra), { recursive: true });
   return dir;
@@ -536,5 +561,205 @@ describe('mac-package command line', () => {
     const result = run(['--nope']);
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/--nope/);
+  });
+});
+
+const PAID = { paid: true };
+
+const paidPlist = (parts: { id?: string; scheme?: string; downgrades?: string; usage?: boolean } = {}): string => {
+  const { id = 'com.howdunnit.app', scheme = 'howdunnit', downgrades = '<true/>', usage: sentences = true } = parts;
+  const lines = [`<key>CFBundleIdentifier</key><string>${id}</string>`];
+  if (scheme)
+    lines.push(
+      `<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>${scheme}</string></array></dict></array>`,
+    );
+  if (downgrades) lines.push(`<key>ElectronSquirrelPreventDowngrades</key>${downgrades}`);
+  if (sentences)
+    for (const [key, value] of Object.entries(usage)) lines.push(`<key>${key}</key><string>${value}</string>`);
+  return `<?xml version="1.0"?><plist><dict>${lines.join('')}</dict></plist>`;
+};
+
+/** An asar that holds only the header, which is all the checks read. */
+function writeAsar(file: string, paths: string[]): void {
+  type Node = { files?: Record<string, Node>; size?: number; offset?: string };
+  const header: Node = { files: {} };
+  for (const path of paths) {
+    let at = header;
+    const parts = path.split('/');
+    for (const [i, part] of parts.entries()) {
+      at.files ??= {};
+      at = at.files[part] ??= i === parts.length - 1 ? { size: 1, offset: '0' } : { files: {} };
+    }
+  }
+  const bytes = Buffer.from(JSON.stringify(header), 'utf8');
+  const aligned = bytes.length + 4 + ((4 - ((bytes.length + 4) % 4)) % 4);
+  const headerPickle = Buffer.alloc(4 + aligned);
+  headerPickle.writeUInt32LE(aligned, 0);
+  headerPickle.writeInt32LE(bytes.length, 4);
+  bytes.copy(headerPickle, 8);
+  const sizePickle = Buffer.alloc(8);
+  sizePickle.writeUInt32LE(4, 0);
+  sizePickle.writeUInt32LE(headerPickle.length, 4);
+  writeFileSync(file, Buffer.concat([sizePickle, headerPickle]));
+}
+
+function paidApp(options: { plist?: string; asar?: string[]; name?: string } = {}): string {
+  const free = appFixture();
+  const dir = join(free, '..', options.name ?? 'Howdunnit.app');
+  renameSync(free, dir);
+  writeFileSync(join(dir, 'Contents', 'Info.plist'), options.plist ?? paidPlist());
+  writeAsar(
+    join(dir, 'Contents', 'Resources', 'app.asar'),
+    options.asar ?? ['out-store/main/index.js', 'package.json'],
+  );
+  return dir;
+}
+
+describe('the paid Mac package', () => {
+  it('accepts Howdunnit.app with its own id, link scheme and downgrade refusal', () => {
+    expect(macAppProblems(paidApp(), PAID)).toEqual([]);
+  });
+
+  it.each([
+    ["the free app's id", { id: pkg.build.appId }, /CFBundleIdentifier/],
+    ['no link scheme', { scheme: '' }, /howdunnit:\/\//],
+    ['another link scheme', { scheme: 'howdunnit-dev' }, /howdunnit:\/\//],
+    ['downgrades allowed', { downgrades: '<false/>' }, /ElectronSquirrelPreventDowngrades/],
+    ['no downgrade setting', { downgrades: '' }, /ElectronSquirrelPreventDowngrades/],
+    ['no usage sentences', { usage: false }, /NSMicrophoneUsageDescription/],
+  ])('refuses %s', (_what, parts, message) => {
+    expect(macAppProblems(paidApp({ plist: paidPlist(parts) }), PAID).join('\n')).toMatch(message);
+  });
+
+  it.each([
+    ['an out/ folder', ['out-store/main/index.js', 'out/main/index.js'], /app\.asar contains out\//],
+    ['no out-store/ build', ['package.json'], /out-store/],
+    ['the test build', ['out-store/main/index.js', 'out-store/main/testing/install.js'], /out-store\/main\/testing/],
+    ['the repository', ['out-store/main/index.js', 'src/main/index.ts'], /src\//],
+  ])('refuses an archive with %s', (_what, asar, message) => {
+    expect(macAppProblems(paidApp({ asar }), PAID).join('\n')).toMatch(message);
+  });
+
+  it("refuses the free app's bundle name", () => {
+    expect(macAppProblems(paidApp({ name: 'howdunnit.app' }), PAID).join('\n')).toMatch(/Howdunnit\.app/);
+  });
+
+  it("expects the paid artifacts by name and refuses the free app's", () => {
+    expect(artifactProblems(['Howdunnit-0.5.0-arm64.dmg', 'Howdunnit-0.5.0-arm64.zip', 'mac'], PAID)).toEqual([]);
+    const free = ['howdunnit-Setup-0.5.0-arm64.dmg', 'howdunnit-Setup-0.5.0-arm64.zip'];
+    expect(artifactProblems(free, PAID)).toHaveLength(2);
+    const intel = ['Howdunnit-0.5.0-arm64.dmg', 'Howdunnit-0.5.0-arm64.zip', 'Howdunnit-0.5.0-x64.dmg'];
+    expect(artifactProblems(intel, PAID).join('\n')).toMatch(/x64\.dmg/);
+    expect(artifactProblems(['Howdunnit-0.5.0-arm64.dmg', 'Howdunnit-0.5.0-arm64.zip'])).toHaveLength(2);
+  });
+
+  it('reads --paid from the command line', () => {
+    expect(parseMacArgs(['--paid', 'release/store-mac'])).toEqual({ release: 'release/store-mac', paid: true });
+    expect(parseMacArgs(['--app', 'Howdunnit.app', '--paid'])).toEqual({ app: 'Howdunnit.app', paid: true });
+    expect(parseMacArgs(['release'])).not.toHaveProperty('paid');
+  });
+});
+
+const UNUSED = [
+  'NSCameraUsageDescription',
+  'NSBluetoothAlwaysUsageDescription',
+  'NSBluetoothPeripheralUsageDescription',
+];
+
+/** An Info.plist as Electron's own is written: one key and its value a line each, among others that stay. */
+const electronPlist = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<plist version="1.0">',
+  '  <dict>',
+  '    <key>CFBundleName</key>',
+  '    <string>Howdunnit</string>',
+  '    <key>NSBluetoothAlwaysUsageDescription</key>',
+  '    <string>This app needs access to Bluetooth</string>',
+  '    <key>NSBluetoothPeripheralUsageDescription</key>',
+  '    <string>This app needs access to Bluetooth</string>',
+  '    <key>NSCameraUsageDescription</key>',
+  '    <string>This app needs access to the camera</string>',
+  '    <key>NSMicrophoneUsageDescription</key>',
+  '    <string>Hears the room.</string>',
+  '  </dict>',
+  '</plist>',
+  '',
+].join('\n');
+
+const stripped = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<plist version="1.0">',
+  '  <dict>',
+  '    <key>CFBundleName</key>',
+  '    <string>Howdunnit</string>',
+  '    <key>NSMicrophoneUsageDescription</key>',
+  '    <string>Hears the room.</string>',
+  '  </dict>',
+  '</plist>',
+  '',
+].join('\n');
+
+/** The main plist and two helpers' of a packed app, all as Electron writes them. */
+function packedPlists(appOutDir: string): string[] {
+  const app = join(appOutDir, 'Howdunnit.app', 'Contents');
+  const dirs = [
+    app,
+    join(app, 'Frameworks', 'Howdunnit Helper.app', 'Contents'),
+    join(app, 'Frameworks', 'Howdunnit Helper (Renderer).app', 'Contents'),
+  ];
+  return dirs.map((dir) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'Info.plist'), electronPlist);
+    return join(dir, 'Info.plist');
+  });
+}
+
+describe('usage texts for what the app never opens', () => {
+  it('takes the camera and Bluetooth keys out of a plist and leaves every other line', () => {
+    expect(withoutUnusedUsageKeys(electronPlist)).toBe(stripped);
+    expect(withoutUnusedUsageKeys(stripped)).toBe(stripped);
+  });
+
+  it('the packager hook takes them out of the Mac app and each helper', async () => {
+    const appOutDir = tempDir('mac-pack-');
+    const plists = packedPlists(appOutDir);
+    const packager = { appInfo: { productFilename: 'Howdunnit' } };
+    await afterPack({ electronPlatformName: 'darwin', appOutDir, packager });
+    for (const plist of plists) expect(readFileSync(plist, 'utf8'), plist).toBe(stripped);
+  });
+
+  it('the packager hook does nothing for another platform', async () => {
+    const appOutDir = tempDir('mac-pack-other-');
+    const plists = packedPlists(appOutDir);
+    await afterPack({
+      electronPlatformName: 'win32',
+      appOutDir,
+      packager: { appInfo: { productFilename: 'Howdunnit' } },
+    });
+    expect(readFileSync(plists[0]!, 'utf8')).toBe(electronPlist);
+  });
+
+  it.each(UNUSED)('the packed-app check fails when a helper still has %s', (key) => {
+    const app = appFixture();
+    const helper = join(app, 'Contents', 'Frameworks', 'howdunnit Helper.app', 'Contents');
+    mkdirSync(helper, { recursive: true });
+    writeFileSync(join(helper, 'Info.plist'), `<plist><dict><key>${key}</key><string>x</string></dict></plist>`);
+    expect(macAppProblems(app)).toEqual([expect.stringMatching(new RegExp(`Helper\\.app.*${key}`))]);
+  });
+
+  it('the packed-app check fails when the main plist still has one', () => {
+    const app = appFixture();
+    const plist = join(app, 'Contents', 'Info.plist');
+    const before = readFileSync(plist, 'utf8');
+    writeFileSync(plist, before.replace('<dict>', '<dict><key>NSCameraUsageDescription</key><string>x</string>'));
+    expect(macAppProblems(app)).toEqual([expect.stringMatching(/Contents\/Info\.plist.*NSCameraUsageDescription/)]);
+  });
+
+  it('the config check fails when the removal hook is not wired', () => {
+    const dir = tempDir('mac-config-after-');
+    writeFileSync(join(dir, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const build = goodBuild() as { afterPack?: string };
+    delete build.afterPack;
+    expect(macConfigProblems(build, dir).join('\n')).toMatch(/afterPack/);
   });
 });

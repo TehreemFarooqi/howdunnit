@@ -490,6 +490,7 @@ export function AccountPanel({
   const signIn = (intent?: 'sign-up' | 'sign-in'): Promise<void> =>
     act(async () => {
       setCodeError(null);
+      step('started'); // the call returns only once the browser has opened, which takes seconds when it was not running
       try {
         const started = intent ? await window.howdunnit.accountSignIn(intent) : await window.howdunnit.accountSignIn();
         expiry.current?.();

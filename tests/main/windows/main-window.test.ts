@@ -9,6 +9,10 @@ const h = vi.hoisted(() => {
     created: [] as { page: string; options: Record<string, unknown>; theme: unknown }[],
     visibleReports: [] as boolean[],
     win: null as null | ReturnType<typeof makeWin>,
+    platform: 'win32',
+    /** Each press on the Dock, and the resolver of the latest `dock.show()`, which macOS answers later. */
+    dock: [] as string[],
+    dockShown: [] as (() => void)[],
   };
   function makeWin() {
     const handlers = new Map<string, Handler>();
@@ -46,7 +50,17 @@ const h = vi.hoisted(() => {
   return { state, makeWin };
 });
 
+vi.mock('../../../src/main/platform/host', () => ({ hostPlatform: () => h.state.platform }));
 vi.mock('electron', () => ({
+  app: {
+    dock: {
+      hide: () => void h.state.dock.push('hide'),
+      show: () => {
+        h.state.dock.push('show');
+        return new Promise<void>((done) => h.state.dockShown.push(done));
+      },
+    },
+  },
   nativeTheme: {
     get shouldUseDarkColors() {
       return h.state.systemDark;
@@ -99,6 +113,9 @@ beforeEach(async () => {
   h.state.created.length = 0;
   h.state.visibleReports.length = 0;
   h.state.win = null;
+  h.state.platform = 'win32';
+  h.state.dock.length = 0;
+  h.state.dockShown.length = 0;
   m = await import('../../../src/main/windows/main-window');
 });
 
@@ -461,5 +478,114 @@ describe('the audio test ends with the main window', () => {
     win().fire('closed');
     expect(up()).toBe(false);
     expect(at.audioTest().windowId()).toBeNull();
+  });
+});
+
+describe('the macOS Dock icon', () => {
+  /** macOS answers every `dock.show()` asked so far. */
+  const answerDock = async (): Promise<void> => {
+    for (const done of h.state.dockShown.splice(0)) done();
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  const listening = (): void => {
+    m.openMainWindow();
+    win().visible = true;
+    m.hideMainWindow();
+    win().show.mockClear();
+    win().focus.mockClear();
+    h.state.dock.length = 0;
+  };
+  beforeEach(() => {
+    h.state.platform = 'darwin';
+  });
+
+  it('goes when the meeting hides the window', () => {
+    m.openMainWindow();
+    win().visible = true;
+    m.hideMainWindow();
+    expect(h.state.dock).toEqual(['hide']);
+  });
+
+  it('goes when a close during a meeting only hides the window', () => {
+    m.openMainWindow();
+    win().visible = true;
+    h.state.overlay = { isDestroyed: () => false, isVisible: () => true, isMinimized: () => false };
+    win().fire('close', { preventDefault: () => undefined });
+    expect(h.state.dock).toEqual(['hide']);
+  });
+
+  it('stays when the window really closes', () => {
+    m.openMainWindow();
+    win().visible = true;
+    win().fire('close', { preventDefault: () => undefined });
+    expect(h.state.dock).toEqual([]);
+  });
+
+  it('comes back before the window is shown and focused', async () => {
+    listening();
+    m.showMainWindow();
+    expect(h.state.dock).toEqual(['show']);
+    expect(win().show).not.toHaveBeenCalled();
+    await answerDock();
+    expect(win().show).toHaveBeenCalledTimes(1);
+    expect(win().focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('a second show while the first still waits leaves the window shown', async () => {
+    listening();
+    m.showMainWindow();
+    m.showMainWindow();
+    await answerDock();
+    expect(win().visible).toBe(true);
+  });
+
+  it('a show that a new meeting overtook neither shows the window nor leaves the icon', async () => {
+    listening();
+    m.showMainWindow();
+    m.hideMainWindow();
+    // Electron ignores a hide in the second after macOS showed the icon.
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      for (const done of h.state.dockShown.splice(0)) done();
+      await vi.advanceTimersByTimeAsync(0);
+      h.state.dock.length = 0;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.state.dock).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.state.dock).toEqual(['hide']);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(win().show).not.toHaveBeenCalled();
+    expect(win().focus).not.toHaveBeenCalled();
+  });
+
+  it('comes back for a window made while it is gone', async () => {
+    listening();
+    win().destroyed = true;
+    win().fire('closed');
+    m.showMainWindow();
+    expect(h.state.dock).toEqual(['show']);
+    win().fire('ready-to-show');
+    expect(win().show).not.toHaveBeenCalled();
+    await answerDock();
+    expect(win().visible).toBe(true);
+  });
+
+  it('keeps the view asked for, whenever the window appears', () => {
+    listening();
+    win().loading = false;
+    m.showMainWindow({ view: 'ask' });
+    expect(win().webContents.send).toHaveBeenCalledWith(expect.any(String), { view: 'ask' });
+  });
+
+  it.each(['win32', 'linux'])('is never touched on %s', (platform) => {
+    h.state.platform = platform;
+    m.openMainWindow();
+    win().visible = true;
+    m.hideMainWindow();
+    m.showMainWindow();
+    expect(win().show).toHaveBeenCalledTimes(1);
+    expect(h.state.dock).toEqual([]);
   });
 });

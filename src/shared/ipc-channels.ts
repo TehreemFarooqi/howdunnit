@@ -48,6 +48,9 @@ export const IPC = {
   accountOpenWeb: 'account:open-web',
   // A thumb on a finished answer (Store build only): see src/main/ipc/feedback.ts.
   answerFeedback: 'answer:feedback',
+  // Updates of the paid Mac app (T40): see src/main/ipc/updates.ts.
+  updateStatus: 'update:status',
+  updateRestart: 'update:restart',
 
   // send (renderer → main, no reply)
   sendMeetingAudio: 'meeting:audio',
@@ -70,6 +73,7 @@ export const IPC = {
   evAudioTestStatus: 'meeting:audio-test-status',
   evAnswerQuestion: 'answer:question',
   evAccountChanged: 'account:changed',
+  evUpdateChanged: 'update:changed',
 } as const;
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC];

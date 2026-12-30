@@ -14,6 +14,7 @@ import {
   readSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -21,8 +22,31 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ONNX = 'node_modules/onnxruntime-node/bin/napi-v6/';
-const USAGE_KEYS = ['NSAudioCaptureUsageDescription', 'NSMicrophoneUsageDescription'];
+const USAGE_KEYS = [
+  'NSAudioCaptureUsageDescription',
+  'NSMicrophoneUsageDescription',
+  // A project's folder: macOS gives these as the reason when it asks about one of them.
+  'NSDesktopFolderUsageDescription',
+  'NSDocumentsFolderUsageDescription',
+  'NSDownloadsFolderUsageDescription',
+  'NSRemovableVolumesUsageDescription',
+  'NSNetworkVolumesUsageDescription',
+];
+// Electron's own Info.plist asks for these. The app opens neither a camera nor Bluetooth, so no Mac package carries
+// them; macOS stops an app that opens one without its key.
+const UNUSED_USAGE_KEYS = [
+  'NSCameraUsageDescription',
+  'NSBluetoothAlwaysUsageDescription',
+  'NSBluetoothPeripheralUsageDescription',
+];
 const ARCH_BY_NUMBER = ['ia32', 'x64', 'armv7l', 'arm64', 'universal'];
+// The names each Mac package goes by: the free app's, and the paid app's (scripts/store-package.mjs).
+const ARTIFACT = {
+  free: { prefix: 'howdunnit', app: 'howdunnit.app' },
+  paid: { prefix: 'Howdunnit', app: 'Howdunnit.app' },
+};
+const PAID_APP_ID = 'com.howdunnit.app';
+const PAID_SCHEME = 'howdunnit';
 const RUNTIME_FOLDERS = ['darwin/arm64', 'darwin/x64', 'linux/x64', 'linux/arm64', 'win32/x64', 'win32/arm64'];
 const BRACE = '{,/**/*}';
 
@@ -143,6 +167,8 @@ export function macConfigProblems(build, dir = root) {
     if (typeof info[key] !== 'string' || info[key].trim() === '') problems.push(`${key} is missing`);
   }
   if (build?.beforePack !== './scripts/mac-package.mjs') problems.push('beforePack is not the mac pack check');
+  if (build?.afterPack !== './scripts/mac-package.mjs')
+    problems.push('afterPack does not take the unused usage keys out');
   problems.push(...iconProblems(mac?.icon, dir));
   for (const problem of [
     keptProblem(build, 'mac', 'mac', 'arm64', ['darwin/arm64']),
@@ -194,6 +220,47 @@ export async function beforePack(context) {
   assertMacPack(context?.electronPlatformName, context?.arch);
 }
 
+/** The Info.plist of the app and of everything bundled in it, as paths from the app. */
+function infoPlists(appDir) {
+  return walk(appDir)
+    .map((rel) => rel.replaceAll('\\', '/'))
+    .filter((rel) => /(^|\/)Contents\/Info\.plist$/.test(rel));
+}
+
+/** XML plist text without the usage keys the app has no use for, each with its sentence. */
+export function withoutUnusedUsageKeys(plistText) {
+  const entry = new RegExp(
+    `[ \\t]*<key>(?:${UNUSED_USAGE_KEYS.join('|')})</key>\\s*(?:<string>[^<]*</string>|<string\\s*/>)(?:\\r?\\n)?`,
+    'g',
+  );
+  return plistText.replace(entry, '');
+}
+
+/**
+ * electron-builder hook, run after the app and its helpers are laid out and before they are signed. It deletes the
+ * keys: `mac.extendInfo` can only set one.
+ */
+export async function afterPack(context) {
+  if (context?.electronPlatformName !== 'darwin') return;
+  const app = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+  for (const rel of infoPlists(app)) {
+    const file = join(app, rel);
+    const text = readFileSync(file, 'utf8');
+    const kept = withoutUnusedUsageKeys(text);
+    if (kept !== text) writeFileSync(file, kept);
+  }
+}
+
+/** The unused usage keys any Info.plist in the app still has. */
+function unusedUsageProblems(appDir) {
+  return infoPlists(appDir).flatMap((rel) => {
+    const xml = plistXml(join(appDir, rel));
+    return UNUSED_USAGE_KEYS.filter((key) => xml.includes(`<key>${key}</key>`)).map(
+      (key) => `${rel} has ${key}, for something the app never opens`,
+    );
+  });
+}
+
 function usageValue(text, key) {
   const plutil = new RegExp(`"${key}"\\s*=>\\s*"((?:\\\\.|[^"\\\\])*)"`).exec(text);
   if (plutil) return plutil[1].replaceAll('\\"', '"').replaceAll('\\\\', '\\');
@@ -222,16 +289,22 @@ export function archProblems(toolOutput) {
   return [];
 }
 
-/** Release-folder names: one howdunnit arm64 dmg, one arm64 zip, and no other-arch product. */
-export function artifactProblems(names) {
+function artifactPattern(paid, ext) {
+  const { prefix } = paid ? ARTIFACT.paid : ARTIFACT.free;
+  return new RegExp(`^${prefix}-.+-arm64\\.(${ext})$`);
+}
+
+/** Release-folder names: one arm64 dmg and one arm64 zip of the free app, or with `paid` of the paid app, and
+ *  no other-arch product. */
+export function artifactProblems(names, { paid = false } = {}) {
   const problems = [];
   const bases = names.map((name) => basename(name));
   for (const name of bases) {
     if (/(x64|x86_64|universal|ia32)/i.test(name) && /\.(dmg|zip)$/i.test(name))
       problems.push(`${name} is not an arm64-only macOS artifact`);
   }
-  const dmgs = bases.filter((name) => /^howdunnit-.+-arm64\.dmg$/.test(name));
-  const zips = bases.filter((name) => /^howdunnit-.+-arm64\.zip$/.test(name));
+  const dmgs = bases.filter((name) => artifactPattern(paid, 'dmg').test(name));
+  const zips = bases.filter((name) => artifactPattern(paid, 'zip').test(name));
   if (dmgs.length !== 1) problems.push(`expected one arm64 dmg, found ${dmgs.length}`);
   if (zips.length !== 1) problems.push(`expected one arm64 zip, found ${zips.length}`);
   return problems;
@@ -322,9 +395,53 @@ export function onnxFiles(napiDir) {
   return walk(napiDir).filter((rel) => statSync(join(napiDir, rel)).isFile());
 }
 
-/** What is wrong with an unpacked `howdunnit.app`: resources, and darwin/arm64 only. */
-export function macAppProblems(appDir) {
+/** What is wrong with the paid app's Info.plist, as XML: its id, its link and its refusal of downgrades. */
+function paidPlistProblems(xml) {
   const problems = [];
+  const id = /<key>CFBundleIdentifier<\/key>\s*<string>([^<]*)<\/string>/.exec(xml)?.[1];
+  if (id !== PAID_APP_ID) problems.push(`CFBundleIdentifier is ${id ?? 'missing'}, not ${PAID_APP_ID}`);
+  const schemes = [...xml.matchAll(/<key>CFBundleURLSchemes<\/key>\s*<array>([\s\S]*?)<\/array>/g)];
+  if (!schemes.some((match) => match[1].includes(`<string>${PAID_SCHEME}</string>`)))
+    problems.push(`the ${PAID_SCHEME}:// link is not declared`);
+  if (!/<key>ElectronSquirrelPreventDowngrades<\/key>\s*<true\s*\/>/.test(xml))
+    problems.push('ElectronSquirrelPreventDowngrades is not true');
+  return problems;
+}
+
+/** Why the paid app's archive is not the paid build alone: it holds out-store/ and nothing of out/. */
+function paidAsarProblems(entries) {
+  const paths = entries.map((entry) => entry.replaceAll('\\', '/'));
+  const problems = [];
+  if (paths.some((entry) => entry.startsWith('out/'))) problems.push('app.asar contains out/');
+  if (!paths.includes('out-store/main/index.js')) problems.push('app.asar does not hold out-store/main/index.js');
+  if (paths.some((entry) => entry.startsWith('out-store/main/testing/')))
+    problems.push('app.asar contains out-store/main/testing/');
+  return problems;
+}
+
+/** An Info.plist as XML text, whichever form it is stored in. Off macOS only an XML plist can be read. */
+function plistXml(plistPath) {
+  if (process.platform !== 'darwin') return readFileSync(plistPath, 'utf8');
+  return execFileSync('plutil', ['-convert', 'xml1', '-o', '-', plistPath], { encoding: 'utf8' });
+}
+
+/** What is wrong with an unpacked `howdunnit.app`: resources, and darwin/arm64 only. With `paid`, an unpacked
+ *  `Howdunnit.app`, and also its identity and which build it holds. */
+export function macAppProblems(appDir, { paid = false } = {}) {
+  const problems = [];
+  if (paid) {
+    if (basename(appDir) !== ARTIFACT.paid.app)
+      problems.push(`the app is ${basename(appDir)}, not ${ARTIFACT.paid.app}`);
+    const plist = join(appDir, 'Contents', 'Info.plist');
+    if (!existsSync(plist)) problems.push('Contents/Info.plist is missing');
+    else {
+      const xml = plistXml(plist);
+      problems.push(...paidPlistProblems(xml), ...usageProblems(xml));
+    }
+    const archive = join(appDir, 'Contents', 'Resources', 'app.asar');
+    if (!existsSync(archive)) problems.push('Resources/app.asar is missing');
+    else problems.push(...paidAsarProblems(listAsarEntries(archive)));
+  }
   const resources = join(appDir, 'Contents', 'Resources');
   const models = join(resources, 'models');
   if (!existsSync(models) || readdirSync(models).length === 0) problems.push('Resources/models is missing or empty');
@@ -337,6 +454,7 @@ export function macAppProblems(appDir) {
   if (existsSync(asar)) problems.push(...asarLeakProblems(listAsarEntries(asar)));
   const napi = join(resources, 'app.asar.unpacked', 'node_modules', 'onnxruntime-node', 'bin', 'napi-v6');
   problems.push(...darwinOnnxProblems(napi));
+  problems.push(...unusedUsageProblems(appDir));
   return problems;
 }
 
@@ -405,14 +523,14 @@ function binaryArchProblems(appDir) {
 }
 
 /** The release directory's dmg, zip and the app inside the arm64 zip. */
-export function releaseProblems(dir) {
+export function releaseProblems(dir, { paid = false } = {}) {
   const names = readdirSync(dir);
-  const problems = [...artifactProblems(names), ...foreignOutputProblems(dir)];
+  const problems = [...artifactProblems(names, { paid }), ...foreignOutputProblems(dir)];
   const bundles = appBundles(dir);
   for (const bundle of bundles) {
     if (/(x64|x86_64|universal|ia32)/i.test(bundle)) problems.push(`${bundle} is not an arm64-only macOS artifact`);
   }
-  const zip = names.find((name) => /^howdunnit-.+-arm64\.zip$/.test(name));
+  const zip = names.find((name) => artifactPattern(paid, 'zip').test(name));
   if (!zip) return problems;
   const unpacked = mkdtempSync(join(tmpdir(), 'mac-package-'));
   try {
@@ -422,14 +540,15 @@ export function releaseProblems(dir) {
     if (apps.length !== 1) problems.push(`the arm64 zip holds ${apps.length} apps`);
     else {
       logOnnx(apps[0]);
-      problems.push(...macAppProblems(apps[0]));
-      problems.push(...plistProblems(join(apps[0], 'Contents', 'Info.plist')));
+      problems.push(...macAppProblems(apps[0], { paid }));
+      // The paid app's checks read its usage sentences themselves.
+      if (!paid) problems.push(...plistProblems(join(apps[0], 'Contents', 'Info.plist')));
       problems.push(...binaryArchProblems(apps[0]));
     }
   } finally {
     rmSync(unpacked, { recursive: true, force: true });
   }
-  for (const name of names.filter((entry) => /^howdunnit-.+-arm64\.(dmg|zip)$/.test(entry))) {
+  for (const name of names.filter((entry) => artifactPattern(paid, 'dmg|zip').test(entry))) {
     console.log(`${name} ${statSync(join(dir, name)).size} bytes`);
   }
   return problems;
@@ -437,6 +556,7 @@ export function releaseProblems(dir) {
 
 export function parseMacArgs(argv) {
   let app;
+  let paid = false;
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -447,13 +567,19 @@ export function parseMacArgs(argv) {
       app = value;
       continue;
     }
+    if (arg === '--paid') {
+      paid = true;
+      continue;
+    }
     if (arg.startsWith('--'))
-      throw new Error(`Unknown flag ${arg}.\nUsage: node scripts/mac-package.mjs [--app <app>] [<release dir>]`);
+      throw new Error(
+        `Unknown flag ${arg}.\nUsage: node scripts/mac-package.mjs [--paid] [--app <app>] [<release dir>]`,
+      );
     positional.push(arg);
   }
   if (positional.length > 1) throw new Error('mac-package takes one release directory.');
   if (app && positional.length > 0) throw new Error('pass --app or a release directory, not both.');
-  return { app, release: positional[0] };
+  return { app, release: positional[0], ...(paid ? { paid } : {}) };
 }
 
 function main() {
@@ -467,8 +593,8 @@ function main() {
   const problems = [];
   if (parsed.app) {
     logOnnx(parsed.app);
-    problems.push(...macAppProblems(parsed.app));
-    problems.push(...plistProblems(join(parsed.app, 'Contents', 'Info.plist')));
+    problems.push(...macAppProblems(parsed.app, { paid: parsed.paid }));
+    if (!parsed.paid) problems.push(...plistProblems(join(parsed.app, 'Contents', 'Info.plist')));
     problems.push(...binaryArchProblems(parsed.app));
   } else {
     const dir = parsed.release ?? join(root, 'release');
@@ -476,7 +602,7 @@ function main() {
       console.error(`No release directory at ${dir}.`);
       process.exit(1);
     }
-    problems.push(...releaseProblems(dir));
+    problems.push(...releaseProblems(dir, { paid: parsed.paid }));
   }
   for (const problem of problems) console.error(problem);
   if (problems.length) process.exit(1);

@@ -43,6 +43,7 @@ const h = vi.hoisted(() => {
 
 const WORK = { x: 0, y: 0, width: 1024, height: 720 };
 vi.mock('electron', () => ({
+  app: {}, // no Dock here
   nativeTheme: { shouldUseDarkColors: true },
   screen: {
     getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1024, height: 720 } }),

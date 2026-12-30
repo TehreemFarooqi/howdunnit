@@ -3,8 +3,11 @@ import { _electron as electron, expect, type ElectronApplication, type Page } fr
 import type { BrowserWindow } from 'electron';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
+import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { createFixtureProject } from '../helpers/fixture-project';
+import type { FakeAccountServer } from './app/fake-account-server';
 
 export const appRoot = process.cwd();
 export const DUMMY_KEY = ['sk', 'ant', 'e2e', 'DUMMY', '0123456789abcdef'].join('-'); // pieces: no key-shaped literal in source
@@ -572,4 +575,52 @@ export async function pressEnd(bar: Page): Promise<void> {
   } catch (e) {
     if (!(e instanceof Error) || !/Target page, context or browser has been closed/.test(e.message)) throw e;
   }
+}
+
+// The packed paid Mac app (mac-link.spec.ts, mac-update.spec.ts). It has no test doubles: it is packed with
+// HOWDUNNIT_SERVER_URL naming a port on this machine, where the fake account server listens.
+
+/** The port the app was packed with, which the fake account server has to listen on. */
+export function packedServerPort(): number {
+  const port = Number(new URL(process.env.HOWDUNNIT_SERVER_URL ?? 'http://127.0.0.1').port);
+  expect(port, 'HOWDUNNIT_SERVER_URL must name the port the app was packed with').toBeGreaterThan(0);
+  return port;
+}
+
+/** Starts the packed app at `packed` with a data folder of its own. */
+export function launchPackedMac(packed: string, userData: string): Promise<ElectronApplication> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined && k !== 'ELECTRON_RUN_AS_NODE') env[k] = v;
+  }
+  return electron.launch({
+    executablePath: join(packed, 'Contents', 'MacOS', 'Howdunnit'),
+    args: [`--user-data-dir=${userData}`],
+    env,
+  });
+}
+
+/** Presses Sign in, waits for the system browser to ask for the sign-in page, and returns what the link back needs. */
+export async function beginSignIn(main: Page, server: FakeAccountServer): Promise<{ code: string; state: string }> {
+  // The fake records paths only; the page's challenge and state are read off the request as it reaches the server.
+  let signInPage: URL | null = null;
+  const onRequest = (message: unknown): void => {
+    const url = new URL((message as { request: IncomingMessage }).request.url ?? '/', 'http://127.0.0.1');
+    if (url.pathname === '/app/sign-in') signInPage = url;
+  };
+  subscribe('http.server.request.start', onRequest);
+  try {
+    await main.getByRole('button', { name: 'Sign in' }).click();
+    await expect(main.getByText('Finish signing in in your browser.')).toBeVisible();
+    await expect.poll(() => signInPage, { timeout: 120_000 }).not.toBeNull();
+  } finally {
+    unsubscribe('http.server.request.start', onRequest);
+  }
+  const code = server.mintCode(signInPage!.searchParams.get('challenge')!);
+  return { code, state: signInPage!.searchParams.get('state')! };
+}
+
+/** Has macOS open the sign-in link, as the browser does. */
+export function openSignInLink(code: string, state: string): void {
+  execFileSync('/usr/bin/open', [`howdunnit://signed-in?code=${code}&state=${state}`]);
 }

@@ -58,12 +58,14 @@ export function install({
   if (maxRetries !== undefined) overrides.maxRetries = maxRetries;
   if (env.HOWDUNNIT_E2E_NOTES === 'scripted') overrides.notes = scriptedNotes();
   // The account sign-in opens a page in the system browser; a test reads the address from the main process
-  // (app.evaluate(() => globalThis.__howdunnitOpenedUrls)) and opens nothing.
+  // (app.evaluate(() => globalThis.__howdunnitOpenedUrls)) and opens nothing. A test that sets __howdunnitBrowserOpening to a promise
+  // holds the opening until it settles, as a browser that starts slowly does; a rejection is a browser that did not open.
   if (env.HOWDUNNIT_E2E_OPEN_EXTERNAL === 'capture') {
     const opened: string[] = [];
     (globalThis as { __howdunnitOpenedUrls?: string[] }).__howdunnitOpenedUrls = opened;
     overrides.openExternal = async (url) => {
       opened.push(url);
+      await (globalThis as { __howdunnitBrowserOpening?: Promise<void> }).__howdunnitBrowserOpening;
     };
   }
   // With the gate on, a test reaches it from the main process: app.evaluate(() => globalThis.__howdunnitE2E.releaseAnswer()).

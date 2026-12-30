@@ -60,8 +60,9 @@ function withNotices(
   const mainNotices = change.mainNotices ?? s.mainNotices;
   const failed = change.failed ?? s.failed;
   const notices = noticeCodesShown(mainNotices, failed);
-  const words = (codes: readonly MeetingNoticeCode[]): string => codes.map(noticeSentence).join(' ');
-  const changed = words(notices) !== words(s.notices);
+  const words = (codes: readonly MeetingNoticeCode[], cannotOpen: CaptureFailed): string =>
+    codes.map((code) => noticeSentence(code, cannotOpen)).join(' ');
+  const changed = words(notices, failed) !== words(s.notices, s.failed);
   return { ...change, notices, noticeSeq: changed && notices.length > 0 ? s.noticeSeq + 1 : s.noticeSeq };
 }
 

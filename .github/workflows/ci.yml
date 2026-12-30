@@ -56,6 +56,8 @@ jobs:
       - run: node scripts/check-package.mjs --arch=arm64 release/win-arm64-unpacked
       - name: Smoke packed native modules
         run: npx electron scripts/smoke-native-modules.mjs --unpacked=release/win-arm64-unpacked
+      - name: The packed app refuses a page debugger
+        run: node scripts/check-refused-switches.mjs release/win-arm64-unpacked/howdunnit.exe
       # The runner has a key store, so a test that needs it must run, not be skipped.
       - run: npm run test:e2e
         env:
@@ -143,6 +145,8 @@ jobs:
       - run: node scripts/check-package.mjs --platform=linux release/linux-unpacked
       - name: Smoke packed native modules
         run: scripts/ci-linux-smoke.sh release/linux-unpacked
+      - name: The packed app refuses a page debugger
+        run: node scripts/check-refused-switches.mjs release/linux-unpacked/howdunnit
       - name: The installed deb keeps the sandbox on
         run: scripts/ci-linux-installed-sandbox.sh
 
@@ -419,6 +423,183 @@ jobs:
           HOWDUNNIT_SETUP_NO_OPEN: '1'
       - name: The installed app opens with the sandbox on
         run: scripts/ci-mac-installed.sh
+
+      # The paid app: the same source built with the account, signed with a certificate made here. It is checked
+      # and thrown away; nothing uploads it.
+      - name: Make a throwaway signing certificate
+        run: scripts/ci-mac-test-certificate.sh 'Howdunnit CI test'
+      - name: Pack the paid app, leaving out/ and release/mac as they are
+        run: |
+          free() { find out release/mac -type f -exec shasum {} + | sort -k 2; }
+          free > "$RUNNER_TEMP/free-before"
+          npm run dist:store-mac
+          free > "$RUNNER_TEMP/free-after"
+          diff "$RUNNER_TEMP/free-before" "$RUNNER_TEMP/free-after"
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'true'
+          CSC_NAME: Howdunnit CI test
+          HOWDUNNIT_MAC_TEST_SIGNING: '1'
+      - name: Check the paid package
+        run: |
+          set -- release/store-mac/mac*/Howdunnit.app
+          test "$#" -eq 1
+          test -d "$1"
+          node scripts/check-package.mjs --platform=darwin --paid "$1/Contents"
+          node scripts/mac-package.mjs --paid release/store-mac
+      # A release has the first and the last of these; loading Electron's libraries is for a certificate with no team.
+      - name: The paid app is signed, with these entitlements and no others
+        run: |
+          set -- release/store-mac/mac*/Howdunnit.app
+          codesign --verify --deep --strict "$1"
+          codesign --display --verbose=2 "$1" 2>&1 | tee "$RUNNER_TEMP/signature"
+          grep -F '(runtime)' "$RUNNER_TEMP/signature"
+          codesign --display --entitlements - --xml "$1" > "$RUNNER_TEMP/entitlements.plist"
+          plutil -convert json -o "$RUNNER_TEMP/entitlements.json" "$RUNNER_TEMP/entitlements.plist"
+          jq -e -S -c . "$RUNNER_TEMP/entitlements.json"
+          jq -e '. == {
+            "com.apple.security.cs.allow-jit": true,
+            "com.apple.security.cs.disable-library-validation": true,
+            "com.apple.security.device.audio-input": true
+          }' "$RUNNER_TEMP/entitlements.json"
+      # The check a release must pass (.github/workflows/release-mac-account.yml), shown to work before anything is
+      # released: it fails this package, signed for testing, and names why.
+      - name: The release signature check refuses the test-signed package
+        run: |
+          out=$RUNNER_TEMP/signature-check
+          if node scripts/check-mac-signature.mjs --team=ABCDE12345 \
+            release/store-mac/Howdunnit-*-arm64.dmg release/store-mac/Howdunnit-*-arm64.zip 2> "$out"; then
+            exit 1
+          fi
+          cat "$out"
+          for item in 'disk image' 'app in the disk image' 'app in the zip'; do
+            grep -F "$item: no Developer ID Application authority" "$out"
+            grep -F "$item: the team identifier is" "$out"
+            grep -F "$item: stapler validate failed" "$out"
+            grep -F "$item: spctl does not accept it as notarized" "$out"
+          done
+          helper='Contents/Frameworks/Howdunnit Helper.app'
+          for item in 'app in the disk image' 'app in the zip'; do
+            grep -F "$item: the entitlement com.apple.security.cs.disable-library-validation is not one" "$out"
+            grep -F "$item: $helper: the team identifier is" "$out"
+            grep -F "$item: $helper: the entitlement com.apple.security.cs.disable-library-validation is not one" "$out"
+          done
+          # The app and all code in it is intact, hardened and entitled as a release is, but for the one entitlement a
+          # test signature needs. So none of these may be said of any of it.
+          if grep '^app in the ' "$out" | grep -v 'disable-library-validation is not one$' |
+            grep -E 'codesign --verify failed|the hardened runtime flag is missing|the entitlement .* is (missing|not one)$'; then
+            exit 1
+          fi
+      - name: The paid app opens with the sandbox on, and keeps its own data folder
+        run: |
+          set -- "$PWD"/release/store-mac/mac*/Howdunnit.app
+          support="$HOME/Library/Application Support"
+          # The tests may have left one; what counts is that this launch makes it.
+          rm -rf "$support/howdunnit-store"
+          # The free app, opened above, has stopped writing by now.
+          sleep 5
+          touch "$RUNNER_TEMP/before-paid"
+          scripts/ci-mac-installed.sh "$1"
+          # Outside Applications it shows the offer to move there; no copy may be left holding the app's single-instance lock.
+          sleep 3
+          pkill -9 -f "$1/Contents/" || true
+          test -d "$support/howdunnit-store"
+          test -d "$support/howdunnit"
+          changed=$(find "$support/howdunnit" -newer "$RUNNER_TEMP/before-paid")
+          if [ -n "$changed" ]; then
+            echo "the paid app touched the free app's data folder:"
+            echo "$changed"
+            exit 1
+          fi
+
+      - name: The packed apps refuse a page debugger
+        run: |
+          for app in release/mac/howdunnit.app release/store-mac/mac*/Howdunnit.app; do
+            node scripts/check-refused-switches.mjs "$app/Contents/MacOS/$(basename "$app" .app)"
+          done
+
+      # The sign-in link, delivered by macOS itself. The shipped package refuses a debugger, so a second copy is packed
+      # that takes one, built to talk to a fake account server on this machine. Neither copy leaves the runner.
+      - name: Pack a test copy of the paid app
+        run: npm run dist:store-mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'true'
+          CSC_NAME: Howdunnit CI test
+          HOWDUNNIT_MAC_TEST_SIGNING: '1'
+          HOWDUNNIT_TEST_COPY: '1'
+          HOWDUNNIT_SERVER_URL: http://127.0.0.1:47823
+          # An address on this machine, so the copy asks no other for updates while it is driven.
+          HOWDUNNIT_UPDATES_URL: http://127.0.0.1:47824/releases.json
+      - name: The package check refuses the test copy
+        run: |
+          set -- release/store-mac-test/mac*/Howdunnit.app
+          test -d "$1"
+          if node scripts/check-package.mjs --platform=darwin --paid "$1/Contents" 2> "$RUNNER_TEMP/refused"; then
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/refused"
+          grep -F 'EnableNodeCliInspectArguments must be off' "$RUNNER_TEMP/refused"
+      # The update tests need the test copy as it was packed (version A) and a version B built as it was. B is packed
+      # here, before Playwright's set-up builds out-store/ again with the production update address.
+      - name: Keep the test copy, and pack the version it will update to
+        run: |
+          set -- release/store-mac-test/mac*/Howdunnit.app
+          test -d "$1"
+          ditto -c -k --keepParent "$1" "$RUNNER_TEMP/paid-a.zip"
+          node scripts/ci-mac-update.mjs pack
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'true'
+          CSC_NAME: Howdunnit CI test
+          HOWDUNNIT_MAC_TEST_SIGNING: '1'
+          HOWDUNNIT_UPDATES_URL: http://127.0.0.1:47824/releases.json
+      - name: macOS opens the sign-in link in the packed app
+        id: link
+        run: |
+          set -- "$PWD"/release/store-mac-test/mac*/Howdunnit.app
+          test -d "$1"
+          lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+          # Both copies have one app ID and name the link; only the test copy may be left to receive it.
+          "$lsregister" -u "$PWD"/release/store-mac/mac*/Howdunnit.app || true
+          rm -rf release/store-mac
+          # From an Applications folder, as a user has it: elsewhere the app first offers to move itself there.
+          copy="$HOME/Applications/paid-test/Howdunnit.app"
+          "$lsregister" -u "$1" || true
+          mkdir -p "$(dirname "$copy")"
+          mv "$1" "$copy"
+          set -- "$copy"
+          "$lsregister" -f "$1"
+          # The key the paid app made when it was opened above belongs to that copy; macOS would ask before this one used it.
+          security delete-generic-password -s 'howdunnit-store Safe Storage' >/dev/null 2>&1 || true
+          HOWDUNNIT_PACKED_APP="$1" npx playwright test tests/e2e/mac-link.spec.ts
+        env:
+          HOWDUNNIT_SERVER_URL: http://127.0.0.1:47823
+      - name: What was on the screen when the link test failed
+        if: failure() && steps.link.outcome == 'failure'
+        run: screencapture -x "$RUNNER_TEMP/screen.png" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && steps.link.outcome == 'failure'
+        with:
+          name: macos-screen
+          path: ${{ runner.temp }}/screen.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # The paid app updates itself for real (T40): version A, built to ask a server on this machine, becomes version B,
+      # once when it quits and once when Restart is pressed. Each case starts from a fresh copy of A.
+      - name: The paid app updates itself
+        run: |
+          lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+          "$lsregister" -u "$HOME/Applications/paid-test/Howdunnit.app" || true
+          rm -rf "$HOME/Applications/paid-test"
+          node scripts/ci-mac-update.mjs quit "$RUNNER_TEMP/paid-a.zip"
+          copy="$HOME/Applications/update-test/Howdunnit.app"
+          rm -rf "$copy"
+          ditto -x -k "$RUNNER_TEMP/paid-a.zip" "$(dirname "$copy")"
+          "$lsregister" -f "$copy"
+          HOWDUNNIT_PACKED_APP="$copy" npx playwright test tests/e2e/mac-update.spec.ts
+        # Longer than the waits inside it, so a failure can still print what macOS wrote.
+        timeout-minutes: 32
+        env:
+          HOWDUNNIT_SERVER_URL: http://127.0.0.1:47823
 
   # Setup on a Linux that is not Debian or Ubuntu: Fedora, in a container. Setup packs the AppImage and installs it for
   # the user; the installed AppImage opens from its desktop entry through FUSE, with no libfuse2, and the sandbox on.

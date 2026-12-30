@@ -1,6 +1,8 @@
-import { nativeTheme, type BrowserWindow } from 'electron';
+import { app, nativeTheme, type BrowserWindow } from 'electron';
 import { IPC } from '../../shared/ipc-channels';
 import type { ShowViewRequest, ThemeSetting } from '../../shared/types';
+import { hostPlatform } from '../platform/host';
+import { hideDockIcon, showDockIcon } from '../platform/window-chrome';
 import { settings } from '../services/config/settings';
 import { audioTest } from './audio-test';
 import { getOverlay, overlayPresence, setMainWindowVisible } from './overlay';
@@ -13,6 +15,40 @@ let quitting = false;
 let pending: ShowViewRequest | null = null;
 
 const TITLE_BAR_HEIGHT = 40;
+
+// On macOS the Dock icon goes while the window is hidden for a meeting. Putting it back takes macOS a moment, in which
+// a meeting can hide the window again.
+/** Whether the latest ask was to show the window rather than hide it. */
+let wanted = true;
+/** Counts the hides, so a show still waiting for the Dock knows it was overtaken. */
+let hides = 0;
+let iconGone = false;
+const DOCK_SETTLE_MS = 1_100;
+
+function hideWindow(w: BrowserWindow): void {
+  w.hide();
+  wanted = false;
+  hides++;
+  if (hideDockIcon(app.dock, hostPlatform())) iconGone = true;
+}
+
+/** Runs `show` once the Dock icon is back: at once unless it was taken away. */
+function withDockIcon(show: () => void): void {
+  wanted = true;
+  if (!iconGone) return show();
+  const asked = hides;
+  void showDockIcon(app.dock, hostPlatform()).then(() => {
+    if (asked === hides) {
+      iconGone = false;
+      show();
+    } else if (!wanted) {
+      // The icon came back after the meeting took it. Electron ignores a hide in the second after a show.
+      setTimeout(() => {
+        if (!wanted) hideDockIcon(app.dock, hostPlatform());
+      }, DOCK_SETTLE_MS);
+    }
+  });
+}
 
 /** The main window, or null when it is not open. */
 export function getMainWindow(): BrowserWindow | null {
@@ -65,8 +101,9 @@ function createMainWindow(onFirstLoad?: () => void): BrowserWindow {
     theme,
   );
   win = w;
+  wanted = true;
   w.once('ready-to-show', () => {
-    if (!w.isDestroyed()) w.show();
+    if (wanted) withDockIcon(() => void (w.isDestroyed() || w.show()));
   });
   // The page is loaded: deliver the view that was asked for meanwhile (one, the latest).
   w.webContents.on('did-finish-load', () => {
@@ -92,7 +129,7 @@ function createMainWindow(onFirstLoad?: () => void): BrowserWindow {
     if (plan.endTest) audioTest().end('closed');
     if (plan.decision === 'hide') {
       event.preventDefault();
-      w.hide();
+      hideWindow(w);
       return;
     }
     // Closing: a hidden overlay is still an open window, so Electron would never report that all windows are closed. End it
@@ -125,11 +162,12 @@ export function openMainWindow(onFirstLoad?: () => void): void {
 }
 
 /**
- * Hides the main window while a meeting listens (hidden, it has no taskbar button either). It does nothing when there is no main
+ * Hides the main window while a meeting listens (hidden, it has no taskbar button either, and on macOS no Dock icon). It does nothing when there is no main
  * window, and never creates one. It comes back through `showMainWindow`, which the bar's closing and its menu both reach.
  */
 export function hideMainWindow(): void {
-  getMainWindow()?.hide();
+  const w = getMainWindow();
+  if (w) hideWindow(w);
 }
 
 /**
@@ -139,9 +177,12 @@ export function hideMainWindow(): void {
  */
 export function showMainWindow(req?: ShowViewRequest): void {
   const w = getMainWindow() ?? createMainWindow();
-  if (w.isMinimized()) w.restore();
-  if (!w.isVisible()) w.show();
-  w.focus();
+  withDockIcon(() => {
+    if (w.isDestroyed()) return;
+    if (w.isMinimized()) w.restore();
+    if (!w.isVisible()) w.show();
+    w.focus();
+  });
   if (!req) return;
   if (w.webContents.isLoading()) pending = req;
   else w.webContents.send(IPC.evShowView, req);

@@ -220,8 +220,9 @@ export function createOverlay(
     'overlay',
     {
       ...intended,
-      // On macOS a regular NSWindow leaves the screen when another app enters native full screen unless the app drops
-      // its Dock icon. A non-activating panel stays over full-screen spaces while keeping the Dock icon.
+      // On macOS a regular NSWindow leaves the screen when another app enters native full screen while the app has its
+      // Dock icon. A non-activating panel stays over full-screen spaces with the icon, which is there until the meeting
+      // hides the main window, and without it.
       ...(hostPlatform() === 'darwin' ? { type: 'panel' as const } : {}),
       frame: false,
       transparent: true,

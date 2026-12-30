@@ -31,6 +31,8 @@ import type {
   ProjectInfo,
   ProviderInfo,
   SttProviderInfo,
+  UpdateRestartResult,
+  UpdateStatus,
   Reference,
   Settings,
   VerifyResult,
@@ -135,6 +137,13 @@ const api = {
   accountOpenWeb: (page: WebPage): Promise<void> => ipcRenderer.invoke(IPC.accountOpenWeb, page),
   /** The account state changed (signed in or out, or a token the server no longer knows was cleared). Carries no payload: ask again. */
   onAccountChanged: (cb: () => void) => listen<void>(IPC.evAccountChanged, () => cb()),
+
+  /** Updates of the paid Mac app (Store build only; the GitHub build registers neither). Main window only. */
+  updateStatus: (): Promise<UpdateStatus> => ipcRenderer.invoke(IPC.updateStatus),
+  /** Restart into the downloaded version; refused with a reason during a meeting or a preparation. */
+  updateRestart: (): Promise<UpdateRestartResult> => ipcRenderer.invoke(IPC.updateRestart),
+  /** The update state changed. Carries no payload: ask again. */
+  onUpdateChanged: (cb: () => void) => listen<void>(IPC.evUpdateChanged, () => cb()),
 
   onAnswerDelta: (cb: (e: AnswerEvent<{ text: string }>) => void) => listen(IPC.evAnswerDelta, cb),
   onAnswerReference: (cb: (e: AnswerEvent<{ reference: Reference }>) => void) => listen(IPC.evAnswerReference, cb),

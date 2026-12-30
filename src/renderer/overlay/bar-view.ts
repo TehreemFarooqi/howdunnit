@@ -161,7 +161,7 @@ export function barView(i: BarInput): BarView {
     askEnabled: hasProject && listening,
     shown: i.expanded ? [...i.turns] : latest ? [latest] : [],
     expandLabel: i.expanded ? 'Show one line' : 'Show the last lines',
-    notices: [...stateNotices(i.meeting), ...i.notices.map(noticeSentence)],
+    notices: [...stateNotices(i.meeting), ...i.notices.map((code) => noticeSentence(code, i.failed))],
     alpha: alphas((i.settings ?? BAR_DEFAULTS).overlay.opacity),
   };
 }

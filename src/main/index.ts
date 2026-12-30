@@ -2,15 +2,21 @@ import { spawn } from 'node:child_process';
 import { app, dialog, nativeTheme, session, shell } from 'electron';
 import { isE2eRun } from './test-loader';
 import { enforceSandbox } from './sandbox-guard';
+import { enforceSwitches } from './switch-guard';
+import { TEST_COPY } from '../shared/test-copy';
 import { linuxPasswordStore } from './linux-launch';
 import { runX11Relaunch, x11RelaunchPlan } from './x11-relaunch';
 import { registerIpc, meetingActive } from './ipc';
+import { notifyUpdateChanged } from './ipc/updates';
+import { applicationsCopy, MacUpdates, updateBlock } from './services/updates/mac-updates';
+import { BUILT_UPDATES_URL } from '../shared/updates-url';
 import { notifyAccountChanged } from './ipc/account';
 import { defaultSenderPolicy } from './ipc/handle';
 import {
   barWatch,
   configureServices,
   getMeeting,
+  getNotes,
   overlayGone,
   provideAccount,
   serviceOverrides,
@@ -31,6 +37,7 @@ import { configureWindows } from './windows/open-overlay';
 import { audioTest, captureGate } from './windows/audio-test';
 import { installPermissionPolicy } from './windows/permissions';
 import {
+  getMainWindow,
   isQuitting,
   mainWindowId,
   markQuitting,
@@ -41,17 +48,27 @@ import {
 import { getOverlay, setBarQuitting, setDarwinHideApp } from './windows/overlay';
 import { claimSingleInstance } from './windows/single-instance';
 import { wireAccount } from './services/account/wire';
+import { listenForOpenUrl } from './services/account/protocol';
 import type { AccountService } from './services/account/account-service';
 import { accountAvailable } from '../shared/flavour';
 import { applyAppIdentity } from './windows/app-identity';
 import { initSecrets, loadDevEnvFile } from './services/config/secrets';
 import { onStartupFailure } from './startup-failure';
-import { terminateAllIndexing } from './services/project/indexer';
+import { isIndexing, terminateAllIndexing } from './services/project/indexer';
 import { settings } from './services/config/settings';
 import { warmSemantic } from './services/notes/semantic';
 import { lookups } from './services/lookup/lookups';
 import { indexPathFor } from './services/project/projects';
 import { preloadPreparation } from './services/notes/preparation-preload';
+
+// Before anything here starts work: a packaged app started with a debugger or a wrapper program on its command line stops.
+const switchRefused = enforceSwitches({
+  packaged: app.isPackaged,
+  testCopy: TEST_COPY,
+  hasSwitch: (name) => app.commandLine.hasSwitch(name),
+  log: (line) => process.stderr.write(`${line}\n`),
+  exit: (code) => app.exit(code),
+});
 
 // A packaged Linux app outside KDE uses the gnome keyring. An unpackaged launch does so only when
 // HOWDUNNIT_PASSWORD_STORE names it, which is how the end-to-end job overrides Playwright's basic store.
@@ -88,7 +105,7 @@ const x11 = x11RelaunchPlan({
   execPath: process.execPath,
   realpath: realpathSync,
 });
-if (!sandboxOff && x11.relaunch) {
+if (!switchRefused && !sandboxOff && x11.relaunch) {
   runX11Relaunch(x11, {
     env: process.env,
     spawn,
@@ -108,14 +125,49 @@ setDarwinHideApp({
 });
 let account: AccountService | null = null;
 const primary =
+  !switchRefused &&
   !sandboxOff &&
   !x11.relaunch &&
   claimSingleInstance(app, { showMain: () => showMainWindow(), overlay: getOverlay }, (link) => {
     void account?.acceptLink(link);
   });
 
+// macOS delivers a link as an event, possibly before the app is ready: listen from here, and give it a receiver once the window is up.
+const onOpenUrl = primary ? listenForOpenUrl(app, { flavourOn: accountAvailable(), platform: process.platform }) : null;
+
 // The one place the account state reaches a page: the main window is told it changed and asks for the state again.
 const onAccountChange = (): void => notifyAccountChanged();
+
+/** What ends the meeting and the indexing and lets the main window close. It may run twice. */
+const prepareToQuit = (): void => {
+  markQuitting();
+  getMeeting().stop();
+  terminateAllIndexing();
+};
+
+// The paid Mac app updates itself (T40); in every other build this does nothing.
+const updates = new MacUpdates({
+  packaged: app.isPackaged,
+  paid: accountAvailable(),
+  platform: process.platform,
+  url: BUILT_UPDATES_URL,
+  inApplications: () => app.isInApplicationsFolder(),
+  busy: () =>
+    updateBlock({
+      meetingActive,
+      projectIds: () =>
+        settings()
+          .get()
+          .projects.map((p) => p.id),
+      indexing: isIndexing,
+      building: (id) => getNotes().status(id).running,
+    }),
+  now: Date.now,
+  timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as NodeJS.Timeout) },
+  quitForUpdate: prepareToQuit,
+  changed: notifyUpdateChanged,
+  log: (line) => console.log(line),
+});
 
 // The taskbar groups the windows under the product's icon only when the app has its own id; set it before any window is made.
 if (primary) applyAppIdentity();
@@ -170,7 +222,9 @@ app
     });
     installDisplayMediaHandler(session.defaultSession, electronDisplayMedia(gate.allowed, pages));
 
-    registerIpc(account);
+    registerIpc(account, updates);
+    // Before the window: its first question about updates must find the answer.
+    updates.start();
     // A meeting ends whenever the overlay goes away or reloads: closed, crashed, or navigated. The overlay is created on demand.
     configureWindows({
       onOverlayGone: overlayGone,
@@ -180,13 +234,25 @@ app
     // The app opens on the main window; the page itself decides between first-run setup and the home screen.
     // Preparation's libraries (the AI SDK, which is ESM-only, and the secret scan) load once the window's page has loaded, in the background, so the first
     // Prepare press does not wait for them. One line says whether they loaded in this build, packaged or not. No project data.
-    openMainWindow(
-      () =>
-        void preloadPreparation().then((ok) =>
-          console.log(`[startup] preparation libraries ${ok ? 'loaded' : 'not loaded'}`),
-        ),
-    );
+    openMainWindow(() => {
+      void preloadPreparation().then((ok) =>
+        console.log(`[startup] preparation libraries ${ok ? 'loaded' : 'not loaded'}`),
+      );
+      // A first start outside the Applications folder offers the move, as a sheet on the window.
+      void updates
+        .offerMove({
+          show: (options) => {
+            const parent = getMainWindow();
+            return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
+          },
+          copyThere: () => existsSync(applicationsCopy(app.getPath('exe'))),
+          move: (conflictHandler) => app.moveToApplicationsFolder({ conflictHandler }),
+        })
+        .catch(() => console.log('[updates] the offer to move did not work'));
+    });
     registerShortcuts();
+    // Handed on as a second launch with the link in its arguments, so it gets the same checks and brings the windows forward alike.
+    onOpenUrl?.((link) => void app.emit('second-instance', {}, [link]));
 
     // Matching by meaning is an extra: warm the local model and the vectors of the active project's notes shortly after start (so start-up is not
     // slowed) and whenever the active project changes.
@@ -205,11 +271,7 @@ app
   })
   .catch((err: unknown) => onStartupFailure(err, () => app.quit()));
 
-app.on('before-quit', () => {
-  markQuitting();
-  getMeeting().stop();
-  terminateAllIndexing();
-});
+app.on('before-quit', prepareToQuit);
 
 app.on('will-quit', () => {
   getMeeting().stop();

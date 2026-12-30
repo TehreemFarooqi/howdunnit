@@ -7,6 +7,10 @@ import { buildDeps } from '../../../../helpers/staged-agent';
 
 afterEach(() => vi.restoreAllMocks());
 
+// The calls come after a real index is read, which takes up to half a second alone and longer beside the other test files.
+// waitFor gives up after one second unless told otherwise.
+const SOON = { timeout: 10_000 };
+
 const guideCall = (c: GuideCall): boolean => c.kind === 'parts' || c.kind === 'chapters';
 
 /** A preparation whose first call after the opening is held until the test lets it go. */
@@ -32,7 +36,7 @@ describe('the calls of the guide while the cache is cold', () => {
   it('start all at once after an opening written in the same run', async () => {
     const store = codeStore();
     const r = await held(store);
-    await vi.waitFor(() => expect(r.began).toHaveLength(3));
+    await vi.waitFor(() => expect(r.began).toHaveLength(3), SOON);
     r.release();
     expect((await r.out).reason).toBe('finished');
     store.close();
@@ -48,11 +52,11 @@ describe('the calls of the guide while the cache is cold', () => {
     });
     await buildNotes(buildDeps(store, { run: stopped.run }));
     const r = await held(store);
-    await vi.waitFor(() => expect(r.began).toHaveLength(1));
+    await vi.waitFor(() => expect(r.began).toHaveLength(1), SOON);
     await r.settled();
     expect(r.began).toHaveLength(1);
     r.began[0].opts.onReply!();
-    await vi.waitFor(() => expect(r.began).toHaveLength(3));
+    await vi.waitFor(() => expect(r.began).toHaveLength(3), SOON);
     r.release();
     expect((await r.out).reason).toBe('finished');
     store.close();
@@ -64,11 +68,11 @@ describe('the calls of the guide while the cache is cold', () => {
     const tooLong = (): Error => Object.assign(new Error('prompt is too long'), { statusCode: 400 });
     // The first round goes at once, after the opening; each of its calls is refused for size.
     const r = await held(store, (_c, n) => (n <= 3 ? tooLong() : undefined));
-    await vi.waitFor(() => expect(r.began).toHaveLength(4));
+    await vi.waitFor(() => expect(r.began).toHaveLength(4), SOON);
     await r.settled();
     expect(r.began).toHaveLength(4);
     r.began[3].opts.onReply!();
-    await vi.waitFor(() => expect(r.began).toHaveLength(6));
+    await vi.waitFor(() => expect(r.began).toHaveLength(6), SOON);
     r.release();
     expect((await r.out).reason).toBe('finished');
     store.close();
