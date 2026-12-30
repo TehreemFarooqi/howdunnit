@@ -136,7 +136,7 @@ function apiName(providerName: string): string {
  * 444 files, 2.46 dollars), which is not known on the sheet.
  */
 function costItem(i: DisclosureInfo): string {
-  if (billedByOf(i.providerId)) return `Cost: included in your ${ACCOUNT_BILLER} account.`;
+  if (billedByOf(i.providerId)) return `Cost: included in your ${ACCOUNT_BILLER} account`;
   const other = otherMachine(i);
   if (other)
     return `Cost: none tracked, the model runs at ${other}, which is not this ${computerWord(i.platform ?? 'win32')}`;

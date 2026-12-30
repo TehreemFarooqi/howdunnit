@@ -15,6 +15,10 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 - **Signing in no longer waits for minutes on a server that does not answer.** With the Howdunnit account (Store builds only), **Use code** gives up after 15 seconds, says Howdunnit could not be reached and lets you sign in again.
 - **A sign-in that fails on the way back from the browser says so.** With the Howdunnit account (Store builds only), the app went on saying "Finish signing in in your browser." for up to five minutes. It now says what went wrong at once and lets you sign in again.
 - **Setup on a Mac says Mac.** The transcription step said a meeting sends everything your PC plays.
+- **The audio check no longer hears its own chime as your voice.** What the microphone picks up while the chime plays does not count, so **Microphone heard** is not shown for the chime alone.
+- **A Mac asks less for your folders.** Preparing a project on the Desktop, or in Documents or Downloads, no longer lists the folders beside it. If macOS asks for such a folder, it now says why.
+- **A refused permission on a Mac says how to turn it on.** The audio check and the meeting bar name the list in System Settings.
+- **The Settings button sits at the right edge on a Mac.**
 
 ## [0.5.0] - 2026-12-26 · Answers from the code
 
