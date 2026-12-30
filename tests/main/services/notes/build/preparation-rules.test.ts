@@ -167,6 +167,8 @@ describe('stops, waits and failures of the stages', () => {
   );
 
   it('stops the guide when the files throw, and throws once both have settled', async () => {
+    // Reading the line history from Git would hold the build open too, for as long as Git takes.
+    vi.spyOn(store.fileTable, 'anyFile').mockReturnValue(undefined);
     let thrown!: () => void;
     const filesThrew = new Promise<void>((resolve) => (thrown = resolve));
     vi.spyOn(EntryRepo.prototype, 'put').mockImplementation(() => {
@@ -176,10 +178,14 @@ describe('stops, waits and failures of the stages', () => {
     let returned = false;
     let open!: () => void;
     const gate = new Promise<void>((resolve) => (open = resolve));
+    let asked!: () => void;
+    const openingAsked = new Promise<void>((resolve) => (asked = resolve));
     const agent = guideAgent({
+      // The files are answered only while the opening is out: stopped before that, it is never asked for.
       onCall: async (c) => {
+        if (c.kind === 'files') await openingAsked;
         if (c.kind !== 'opening') return;
-        await filesThrew;
+        asked();
         await gate;
       },
     });
