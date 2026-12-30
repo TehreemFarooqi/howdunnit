@@ -93,8 +93,10 @@ input.hd-field:disabled {
   justify-content: space-between;
   height: max(40px, env(titlebar-area-height, 32px));
   padding-left: calc(env(titlebar-area-x, 0px) + var(--space-4, 16px));
-  /* Leaves the native caption buttons clear: the width left of them comes from the title bar overlay. */
-  padding-right: calc(100vw - env(titlebar-area-width, calc(100vw - 138px)) + var(--space-2, 8px));
+  /* The right inset is what the title bar overlay leaves beyond its free area: the caption buttons on Windows, about nothing on macOS. */
+  padding-right: calc(
+    100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + var(--space-2, 8px)
+  );
   background: var(--ground);
   -webkit-app-region: drag;
 }
