@@ -293,7 +293,10 @@ export function outsidePath(p: string, cwd: string, roots: string[], o: ScopeOpt
   if (PROGRAMS.test(`${key}\\`)) return false;
   const t = CLAUDE_TEMP.exec(key);
   if (!t || !(PROFILE_TEMP.test(t[1]) || t[1] === pathKey(tmpdir()))) return true;
-  const names = [...roots, ...(o.sessionDirs ?? [])].map((r) => encodeProjectPath(r).toLowerCase());
+  // Claude Code makes such a folder for a project on Windows only, and sharedNames looks for twins of those only.
+  const names = [...roots, ...(o.sessionDirs ?? [])]
+    .filter((r) => !usePosix(r, r))
+    .map((r) => encodeProjectPath(r).toLowerCase());
   if (!names.includes(t[2])) return true;
   // Windows only: this compare is case-insensitive because the temp-path key is already lower case. A POSIX
   // temp-folder rule must compare these names with their case kept.
@@ -329,8 +332,8 @@ function outsidePosix(p: string, cwd: string, roots: string[], o: ScopeOptions):
 /**
  * Encoded names (Claude Code's folder names) of roots that another existing folder would get too, such as
  * C:\work\example_app beside C:\work\example-app. Under those names, other sessions' temp folders can't be told apart.
- * Only Windows projects have such names here: Claude Code's temp folder on macOS and Linux is not known (see outsidePosix), so
- * nothing would use them, and on macOS the listing would make the system ask for the whole Desktop or Documents folder.
+ * Only Windows projects are looked at: outsidePath judges no other by such a name, and on macOS listing the folder beside a
+ * project would make the system ask for the whole Desktop or Documents folder.
  */
 export async function sharedNames(
   roots: string[],

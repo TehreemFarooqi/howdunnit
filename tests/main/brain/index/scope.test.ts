@@ -305,6 +305,12 @@ describe('POSIX absolute paths', () => {
     for (const path of paths) expect(outsidePath(path, POSIX_ROOT, [POSIX_ROOT])).toBe(true);
   });
 
+  it('counts a Windows temp folder named like a macOS or Linux project as outside: Claude Code makes none for it', () => {
+    const own = `C:\\Users\\x\\AppData\\Local\\Temp\\claude\\${encodeProjectPath(POSIX_ROOT)}\\own-sid\\scratchpad\\a.txt`;
+    const o = { sessionIds: ['own-sid'], sessionDirs: [POSIX_ROOT] };
+    expect(outsidePath(own, POSIX_ROOT, [POSIX_ROOT], o)).toBe(true);
+  });
+
   // Only a Windows temp path is judged by these names, and on macOS the listing makes the system ask for the whole Desktop.
   it('lists no folder beside a macOS or Linux project', async () => {
     const reads: string[] = [];
