@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { AppInfo, UpdateStatus } from '../../../../shared/types';
 import { updateSentence, useUpdateStatus } from '../../home/UpdateBanner';
+import { PrivacyLink } from '../../../common/PrivacyLink';
 
 /** The one line about updates, in the build that updates itself. */
 export function AboutUpdateLine({ status }: { status: UpdateStatus | null }): React.JSX.Element | null {
@@ -27,6 +28,7 @@ export function AboutSection(): React.JSX.Element {
       <p className="app-setting__help body-s hd-muted">
         Open source under the MIT licence. Other licences are in the third-party notices.
       </p>
+      <PrivacyLink />
     </section>
   );
 }

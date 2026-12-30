@@ -86,6 +86,8 @@ Meeting audio never passes through Howdunnit's server, and the listening request
 
 The home page, the Ask view and the meeting screen read the account state from the main process (the same read as Settings: your email and whether the account is active, stopped, paused or unreachable) so that they can say you are signed out or the account is stopped; nothing more is sent anywhere for it. When a request through the account is refused as signed out, main reads that state once to find out whether the server still accepts the session.
 
+In a Store build, **Privacy** on the prepare sheet, on the **Start a meeting** screen and in **Settings → About** opens the website's privacy page in your browser. It sends no token and works signed out.
+
 Signing in, pasting a sign-in code, and signing out are refused while a meeting runs. Signing out deletes the session on your PC and asks the server to end it; the PC does not wait long for the server's answer.
 
 ## Removing local data

@@ -1,6 +1,7 @@
 import React, { useEffect, useReducer, useRef } from 'react';
 import type { MeetingDisclosure } from '../../../shared/types';
 import { Icon, Mark } from '../../common/design/Icon';
+import { PrivacyLink } from '../../common/PrivacyLink';
 import { SettingSwitch } from '../settings/controls';
 import { AUTO_ANSWER_SWITCH, MICROPHONE_SWITCH } from '../settings/meeting-switch-words';
 import { ScreenShareSwitch } from '../settings/screen-share-switch';
@@ -171,6 +172,7 @@ export function MeetingStartView(p: MeetingStartViewProps): React.JSX.Element {
             <p className="body-s hd-muted meeting-start__note" data-testid="meeting-note">
               {d.note}
             </p>
+            <PrivacyLink />
           </>
         )}
 

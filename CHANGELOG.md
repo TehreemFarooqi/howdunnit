@@ -6,6 +6,7 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 ### Changed
 
+- **A Privacy link.** With the Howdunnit account (Store builds only), the prepare sheet, the meeting screen and **Settings → About** open the privacy page in your browser.
 - **Shorter text throughout the app.** With the Howdunnit account (Store builds only), the prepare sheet and the meeting screen now name who receives your data: Anthropic (Claude), through Howdunnit, and Deepgram. An agreement you already gave still counts.
 - **The Mac apps no longer declare camera or Bluetooth access.** Howdunnit uses neither.
 - **On a Mac, Howdunnit leaves the Dock during a meeting.** It comes back with the main window. An icon you keep in the Dock stays, and so does one the Dock shows among its recent apps.

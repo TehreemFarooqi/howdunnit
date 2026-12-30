@@ -466,6 +466,16 @@ test.describe('Howdunnit account', () => {
         expect(pages[2]!.pathname).toBe('/account');
         expect(server.to('/app/billing')).toHaveLength(0);
       });
+
+      await test.step('Privacy in About opens the privacy page, reached and pressed by keyboard', async () => {
+        await main.getByTestId('settings-nav-about').click();
+        await main.getByRole('button', { name: 'Privacy', exact: true }).focus();
+        await main.keyboard.press('Enter');
+        const pages = await openedPages(running, 4);
+        expect(pages[3]!.origin).toBe(new URL(server.url).origin);
+        expect(pages[3]!.pathname).toBe('/privacy');
+        expect(pages[3]!.search).toBe('');
+      });
     } finally {
       await Promise.allSettled([server.close(), app?.close()]);
       removeTempDir(base);
