@@ -23,6 +23,7 @@ let wanted = true;
 /** Counts the hides, so a show still waiting for the Dock knows it was overtaken. */
 let hides = 0;
 let iconGone = false;
+const DOCK_SETTLE_MS = 1_100;
 
 function hideWindow(w: BrowserWindow): void {
   w.hide();
@@ -40,7 +41,12 @@ function withDockIcon(show: () => void): void {
     if (asked === hides) {
       iconGone = false;
       show();
-    } else if (!wanted) hideDockIcon(app.dock, hostPlatform()); // the icon came back after the meeting took it
+    } else if (!wanted) {
+      // The icon came back after the meeting took it. Electron ignores a hide in the second after a show.
+      setTimeout(() => {
+        if (!wanted) hideDockIcon(app.dock, hostPlatform());
+      }, DOCK_SETTLE_MS);
+    }
   });
 }
 

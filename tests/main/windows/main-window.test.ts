@@ -543,10 +543,21 @@ describe('the macOS Dock icon', () => {
     listening();
     m.showMainWindow();
     m.hideMainWindow();
-    await answerDock();
+    // Electron ignores a hide in the second after macOS showed the icon.
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      for (const done of h.state.dockShown.splice(0)) done();
+      await vi.advanceTimersByTimeAsync(0);
+      h.state.dock.length = 0;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.state.dock).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.state.dock).toEqual(['hide']);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(win().show).not.toHaveBeenCalled();
     expect(win().focus).not.toHaveBeenCalled();
-    expect(h.state.dock.at(-1)).toBe('hide');
   });
 
   it('comes back for a window made while it is gone', async () => {
