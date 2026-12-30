@@ -2,7 +2,7 @@ import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { givenEvidence } from '../../../../src/main/brain/answer/given';
-import type { Embedder } from '../../../../src/main/brain/embed/embedder';
+import { EMBED_DIM, EMBED_MODEL, type Embedder } from '../../../../src/main/brain/embed/embedder';
 import { Store } from '../../../../src/main/brain/index/store';
 import { Lookup } from '../../../../src/main/brain/lookup/lookup';
 import { NoteTree } from '../../../../src/main/brain/understand/tree';
@@ -391,5 +391,46 @@ describe('from the loaded lookup to the documents of a question', () => {
     asked.mockClear();
     expect(await cited()).toEqual(['post.ts', 'hangar.ts']);
     expect(asked).not.toHaveBeenCalled();
+  });
+});
+
+describe('the vector of a heard question', () => {
+  const QUESTION = 'how does the zeppelin work?';
+  const vec = new Float32Array(EMBED_DIM).fill(1);
+  const fake = (): { embedder: Embedder; embed: ReturnType<typeof vi.fn> } => {
+    const embed = vi.fn(async () => vec);
+    return { embedder: { model: EMBED_MODEL, embed, close: async () => {} }, embed };
+  };
+
+  it('is none without the local model, and none once the question was given up', async () => {
+    const lookups = none();
+    expect(await lookups.questionVector(QUESTION, { embedder: null, ms: 50 })).toBeNull();
+    const { embedder } = fake();
+    expect(await lookups.questionVector(QUESTION, { embedder, ms: 50, signal: AbortSignal.abort() })).toBeNull();
+  });
+
+  it('is made once for the repeat check and the answer, and forgotten when the meeting ends', async () => {
+    const lookups = none();
+    const at = index('post', 'the zeppelin carries the post');
+    await lookups.warm(at.path, 'meeting');
+    const { embedder, embed } = fake();
+    expect(await lookups.questionVector(QUESTION, { embedder, ms: 50 })).toEqual(vec);
+    await find(lookups, at, QUESTION, { embedder });
+    expect(embed).toHaveBeenCalledTimes(1);
+
+    lookups.endMeeting();
+    await lookups.warm(at.path, 'active');
+    await find(lookups, at, QUESTION, { embedder });
+    expect(embed).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not kept when the meeting ended while it was being made', async () => {
+    const lookups = none();
+    const { embedder, embed } = fake();
+    const late = lookups.questionVector(QUESTION, { embedder, ms: 50 });
+    lookups.endMeeting();
+    await late;
+    await lookups.questionVector(QUESTION, { embedder, ms: 50 });
+    expect(embed).toHaveBeenCalledTimes(2);
   });
 });

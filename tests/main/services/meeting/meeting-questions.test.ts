@@ -64,6 +64,155 @@ describe('the question call of automatic answers', () => {
     }
   });
 
+  it('silently skips an exact or semantically duplicate auto-question within the dedup window, and answers again after it', async () => {
+    const vecA = new Float32Array(384);
+    vecA[0] = 1;
+    const vecNear = new Float32Array(384);
+    vecNear[0] = 0.96;
+    vecNear[1] = Math.sqrt(1 - 0.96 * 0.96);
+    const vecOther = new Float32Array(384);
+    vecOther[2] = 1;
+
+    let clock = 1_000;
+    let cards = 0;
+    const vectors: Record<string, Float32Array> = {
+      'How does the worker retry a failed job?': vecA,
+      'How does a worker retry failed jobs?': vecNear,
+      'Where is the cache timeout configured?': vecOther,
+    };
+    const tail = new TranscriptTail();
+    let reply = 'How does the worker retry a failed job?';
+    const det = new QuestionDetector(
+      { project: 'p1', tail, listening: () => true, autoHolds: () => true },
+      {
+        questionCall: async () => ({ ok: true, result: { kind: 'question', text: reply } }),
+        questionVector: async (q) => vectors[q] ?? null,
+        autoAnswer: () => true,
+        now: () => clock,
+        windowChars: () => 4000,
+        onAutoQuestion: () => void cards++,
+      },
+    );
+    const askTurn = async (index: number, text: string, q: string) => {
+      reply = q;
+      tail.apply({ kind: 'end', turnIndex: index, text }, 'others', clock);
+      det.finalTurn(index);
+      await new Promise((r) => setTimeout(r, 0));
+      const h = det.takeHeld();
+      if (h) det.noteAsked(h.query);
+      return h;
+    };
+
+    // First ask: fires.
+    expect(
+      await askTurn(0, 'How does the worker retry a failed job?', 'How does the worker retry a failed job?'),
+    ).not.toBeNull();
+    // Near-duplicate 10 seconds later: skipped silently.
+    clock += 10_000;
+    expect(await askTurn(1, 'How does a worker retry failed jobs?', 'How does a worker retry failed jobs?')).toBeNull();
+    // Distinct question 10 seconds later: fires.
+    clock += 10_000;
+    expect(
+      await askTurn(2, 'Where is the cache timeout configured?', 'Where is the cache timeout configured?'),
+    ).not.toBeNull();
+    // Same first question after the 120s window has elapsed: fires again.
+    clock += 130_000;
+    expect(
+      await askTurn(3, 'How does the worker retry a failed job?', 'How does the worker retry a failed job?'),
+    ).not.toBeNull();
+    expect(cards).toBe(3);
+  });
+
+  it('answers a question again when its first answer never came, and still tells the call only of the answered ones', async () => {
+    const QUESTION = 'How does the worker retry a failed job?';
+    const tail = new TranscriptTail();
+    const requests: QuestionCallRequest[] = [];
+    const det = new QuestionDetector(
+      { project: 'p1', tail, listening: () => true, autoHolds: () => true },
+      {
+        questionCall: async (r) => (requests.push(r), { ok: true, result: { kind: 'question', text: QUESTION } }),
+        questionVector: async () => new Float32Array(384).fill(0.05),
+        autoAnswer: () => true,
+        now: () => 0,
+        windowChars: () => 4000,
+      },
+    );
+    const asked = async (index: number) => {
+      tail.apply({ kind: 'end', turnIndex: index, text: QUESTION }, 'others', 0);
+      det.finalTurn(index);
+      await new Promise((r) => setTimeout(r, 0));
+      return det.takeHeld();
+    };
+    expect(await asked(0)).not.toBeNull();
+    const notAnswered = det.noteAsked(QUESTION);
+    expect(await asked(1)).toBeNull(); // its answer is being written: the repeat waits for that one
+    notAnswered();
+    expect(await asked(2)).not.toBeNull();
+    expect(requests.map((r) => r.answered)).toEqual([[], [QUESTION], []]);
+    // Taking back the first does not touch the same question asked again since.
+    det.noteAsked(QUESTION);
+    notAnswered();
+    expect(await asked(3)).toBeNull();
+  });
+
+  it('knows a repeat of the last two minutes however many questions came between', async () => {
+    const tail = new TranscriptTail();
+    let reply = '';
+    const det = new QuestionDetector(
+      { project: 'p1', tail, listening: () => true, autoHolds: () => true },
+      {
+        questionCall: async () => ({ ok: true, result: { kind: 'question', text: reply } }),
+        autoAnswer: () => true,
+        now: () => 0,
+        windowChars: () => 4000,
+      },
+    );
+    const first = 'How does the worker retry a failed job?';
+    for (const q of [first, 'a?', 'b?', 'c?', 'd?', 'e?', 'f?']) det.noteAsked(q);
+    reply = first;
+    tail.apply({ kind: 'end', turnIndex: 0, text: first }, 'others', 0);
+    det.finalTurn(0);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(det.takeHeld()).toBeNull();
+  });
+
+  it('drops a question whose vector is still being made when the speaker resumes or the turn moves on, and publishes nothing', async () => {
+    const tail = new TranscriptTail();
+    tail.apply({ kind: 'eager', turnIndex: 0, text: 'How does the worker retry a failed job?' }, 'others', 0);
+    let resolveVector!: (v: Float32Array | null) => void;
+    let vectorSignal!: AbortSignal;
+    let cards = 0;
+    let answers = 0;
+    const det = new QuestionDetector(
+      { project: 'p1', tail, listening: () => true, autoHolds: () => true },
+      {
+        questionCall: async () => ({
+          ok: true,
+          result: { kind: 'question', text: 'How does the worker retry a failed job?' },
+        }),
+        questionVector: (_q, signal) => {
+          vectorSignal = signal;
+          return new Promise((r) => (resolveVector = r));
+        },
+        autoAnswer: () => true,
+        now: () => 0,
+        windowChars: () => 4000,
+        onAutoQuestion: () => void cards++,
+        startEarlyAnswer: () => (answers++, null),
+      },
+    );
+    det.eager(0);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(vectorSignal.aborted).toBe(false);
+    // Speaker resumes while the vector is still being made.
+    det.resumed(0);
+    expect(vectorSignal.aborted).toBe(true);
+    resolveVector(null);
+    await new Promise((r) => setTimeout(r, 0));
+    expect([cards, answers]).toEqual([0, 0]);
+    expect(det.takeHeld()).toBeNull();
+  });
+
   it('starts nothing when automatic answers may not run now', () => {
     const tail = new TranscriptTail();
     tail.apply({ kind: 'end', turnIndex: 0, text: 'How does the worker retry a failed job' }, 'others', 0);

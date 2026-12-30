@@ -96,6 +96,18 @@ describe('the question rules', () => {
     }
   });
 
+  it('a long statement without a question mark is left to the question call even when it contains a question word or phrase', () => {
+    const monologue =
+      'I am okay with putting in a custom injector and what the operator actually does is stick the downwards API in there for every pod';
+    expect(checkQuestion(monologue)).toBe('unsure');
+    const embeddedReq =
+      "We moved that feature into the spec later so I don't know how that behaves for the older platforms in general";
+    expect(checkQuestion(embeddedReq)).toBe('unsure');
+    // A short question without a question mark still counts as an ask, and a long turn ending with '?' still counts as an ask.
+    expect(checkQuestion('how does the worker retry a failed job')).toBe('ask');
+    expect(checkQuestion(`${monologue}, does the operator support that?`)).toBe('ask');
+  });
+
   it('small talk is still recognised through the word-by-word match', () => {
     expect(checkQuestion('Okay, thanks a lot, see you next week')).toBe('smalltalk');
     expect(checkQuestion('Thanks, thanks everyone, bye')).toBe('smalltalk');

@@ -160,7 +160,9 @@ export async function meetingAsk(
   // The destination was named by the agreement. Check it again now, as late as possible before anything is sent.
   // An answer held since the early signal is never shown once the destination is not the one agreed.
   if (auto && !deps.meeting.autoDestinationHolds()) return superseded(heard.early);
-  deps.meeting.noteAsked(lookup); // heard questions only: the next question call is told which ones were answered
+  // Heard questions only: the next question call is told which ones were answered, and a repeat of one is not answered by itself.
+  const notAnswered = deps.meeting.noteAsked(lookup);
+  let answered = false;
   const topic = deps.meeting.activeTopic();
   const timing = settled
     ? deps.meeting.beginAsk(auto ? 'auto' : 'manual', startedAt)
@@ -224,11 +226,13 @@ export async function meetingAsk(
         },
       },
     );
+    answered = outcome.kind === 'done';
     // The reason stays, so a refusal clears the partial text whichever of this reply and the answer:error event arrives first.
     return mine.ended && outcome.kind === 'error'
       ? { kind: 'error', message: MEETING_ENDED, ...(outcome.reason ? { reason: outcome.reason } : {}) }
       : outcome;
   } finally {
+    if (!answered) notAnswered(); // failed, stopped or replaced: asked again, it is answered
     if (meetingAnswer === mine) meetingAnswer = null;
   }
 }

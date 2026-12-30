@@ -67,6 +67,7 @@ const h = vi.hoisted(() => ({
   warm: vi.fn((..._a: unknown[]) => undefined),
   warmLookup: vi.fn((..._a: unknown[]) => Promise.resolve()),
   endLookup: vi.fn(),
+  questionVector: vi.fn(async (_question: string) => new Float32Array([1])),
   /** The answer cache's warm-up at meeting start (warmAnswerCache). */
   warmCache: vi.fn((..._a: unknown[]) => undefined),
   /** Every way Electron can put a dialog in front of the user: a meeting start opens none. */
@@ -152,7 +153,11 @@ vi.mock('../../../../src/main/services/project/projects', () => ({
   indexPathFor: (id: string) => `/indexes/${id}.db`,
 }));
 vi.mock('../../../../src/main/services/lookup/lookups', () => ({
-  lookups: { warm: (...a: unknown[]) => h.warmLookup(...a), endMeeting: () => h.endLookup() },
+  lookups: {
+    warm: (...a: unknown[]) => h.warmLookup(...a),
+    endMeeting: () => h.endLookup(),
+    questionVector: (question: string) => h.questionVector(question),
+  },
 }));
 vi.mock('../../../../src/main/services/config/secrets', () => ({ getSecret: () => null }));
 vi.mock('../../../../src/main/services/stt/registry', () => ({
@@ -185,8 +190,12 @@ vi.mock('../../../../src/main/services/meeting/conversation-search', () => ({
 vi.mock('../../../../src/main/services/notes/semantic', () => ({
   warmSemantic: (...a: unknown[]) => h.warm(...a),
   embedderWhenLoaded: () => null,
+  loadedEmbedder: () => null,
 }));
-vi.mock('../../../../src/main/services/ask/ask', () => ({ askQuestion: (...a: unknown[]) => h.ask(...a) }));
+vi.mock('../../../../src/main/services/ask/ask', () => ({
+  askQuestion: (...a: unknown[]) => h.ask(...a),
+  SEMANTIC_ASK_MS: 150,
+}));
 
 const OVERLAY = 7;
 const MAIN = 3;
@@ -255,6 +264,19 @@ describe('the real meeting wiring (getMeeting)', () => {
     vi.unstubAllEnvs();
     vi.stubEnv('HOWDUNNIT_E2E', '');
     h.packaged = false;
+  });
+
+  it('a meeting tells a repeat with the vector the local model makes of the question', async () => {
+    await load();
+    const { realMeetingDeps } = await import('../../../../src/main/services/meeting/meeting-wiring');
+    const { runDeps } = await import('../../../../src/main/services/meeting/meeting-run');
+    const shared = {
+      meeting: () => ({ activeTopic: () => ({ ids: [] as string[], titles: [] as string[] }) }),
+      notes: () => ({ llmGap: () => null }),
+    };
+    const vector = await runDeps(realMeetingDeps(shared)).questionVector?.('q?', new AbortController().signal);
+    expect(vector).toEqual(new Float32Array([1]));
+    expect(h.questionVector).toHaveBeenCalledExactlyOnceWith('q?');
   });
 
   it('realMeetingDeps.autoAnswer follows the live setting across platforms and capture sources', async () => {

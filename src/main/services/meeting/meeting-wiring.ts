@@ -10,7 +10,7 @@ import { closeBar, createBar, type BarWatch } from '../../windows/open-overlay';
 import { getOverlay, setOverlayListening, setOverlayMeetingActive } from '../../windows/overlay';
 import { overlayWebContentsId } from '../../windows/overlay-id';
 import { createListenClient } from '../account/listen-client';
-import { askQuestion } from '../ask/ask';
+import { askQuestion, SEMANTIC_ASK_MS } from '../ask/ask';
 import { askTracker } from '../ask/ask-tracker';
 import { warmAnswerCache } from './cache-warm';
 import { defaultWarmDeps } from './cache-warm-default';
@@ -26,7 +26,7 @@ import type { NotesService } from '../notes/notes';
 import { indexPathFor, readProject, setActiveProject } from '../project/projects';
 import { askQuestionCall, defaultQuestionCallDeps } from './question-call';
 import { getSecret } from '../config/secrets';
-import { warmSemantic } from '../notes/semantic';
+import { loadedEmbedder, warmSemantic } from '../notes/semantic';
 import { lookups } from '../lookup/lookups';
 import { settings } from '../config/settings';
 import { accountListening } from '../stt/account-listening';
@@ -192,6 +192,8 @@ export function realMeetingDeps(
         signal,
       );
     },
+    questionVector: (query, signal) =>
+      lookups.questionVector(query, { embedder: loadedEmbedder(), ms: SEMANTIC_ASK_MS, signal }),
     topicSearch: (text, projectId) => topicSearchForProject(projectId, text),
     // Matching by meaning is an extra: load the local model and build the vectors of the notes in the background.
     warmTopics: (projectId) => {
