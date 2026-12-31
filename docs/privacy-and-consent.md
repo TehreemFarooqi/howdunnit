@@ -59,7 +59,7 @@ While a meeting runs, Settings shows only the bar's look and auto-answer, and Ho
 
 Auto-answer may start before a turn has ended, at a question mark or another early sign of its end, and may start again when the speaker goes on. If the answer provider, its address or its model changes, auto-answer pauses for the rest of the meeting.
 
-Pressing **Answer** sends the last six turns and up to three questions answered in the last two minutes, and asks for a question in every case. If that call fails or is slow, the last turn is used as it was heard. An answer, pressed or automatic, sends the question and the last part of the conversation (4,000 characters by default) to the answer provider. Automatic answers appear without a key press.
+Pressing **Answer** uses the question already written out for the last turn when there is one. Otherwise it sends the last six turns and up to three questions answered in the last two minutes, and asks for a question in every case. If that call fails or is slow, the last turn is used as it was heard. An answer, pressed or automatic, sends the question and the last part of the conversation (4,000 characters by default) to the answer provider. Automatic answers appear without a key press.
 
 Meeting text is sent as it was heard, without redaction, and Howdunnit stores and logs none of it. The one request a caching provider gets when listening starts holds the answer rules and the overview of the project notes, and no meeting speech.
 

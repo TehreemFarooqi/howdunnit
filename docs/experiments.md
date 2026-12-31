@@ -42,7 +42,7 @@ The sample is 846 turns from recordings of 6 public OpenTelemetry community meet
 | Automatic answers that were for a question about the project | 109 of 352 (31 percent) | 107 of 291 (37 percent) |
 | Automatic answers that were for a question of any kind, also social ones | 215 of 352 (61 percent) | 207 of 291 (71 percent) |
 
-The sample is 1,049 turns from recordings of 8 public OpenTelemetry community meetings (5 hours). The small model's replies were stored once and both versions replayed on them, so nothing was heard live, and the replay counts the turns of every speaker. The turns were labelled by an AI assistant that did not see which version answered; a second one labelled 120 of them on its own and agreed on 97 percent about what is a question about the project. The replay does not cover the instruction that lets the small model skip a question already answered. A later run on the same meetings that did cover it gave 87 of 113 (77 percent) for version 0.6.0.
+The sample is 1,049 turns from recordings of 8 public OpenTelemetry community meetings (5 hours). The small model's replies were stored once and both versions replayed on them, so nothing was heard live, and the replay counts the turns of every speaker. The turns were labelled by an AI assistant that did not see which version answered; a second one labelled 120 of them on its own and agreed on 97 percent about what is a question about the project. The replay does not cover the instruction that lets the small model skip a question already answered, so the 107 of 113 leaves those skips out. A later run on the same meetings that did cover it gave 87 of 113 (77 percent) for version 0.6.0, which is the figure to expect in a meeting.
 
 ## Measured with version 0.4.0
 
@@ -56,7 +56,7 @@ The sample is 1,049 turns from recordings of 8 public OpenTelemetry community me
 
 The meeting questions are the hard case. In those meetings only about 8 percent of the questions asked could be answered from the repository at all (an estimate).
 
-The question detector is set to miss few questions, so it also fires on many turns that are not questions. An automatic answer that finds nothing in the project is not shown.
+The question detector is set to miss few questions, so it can also start on turns that ask nothing: 20 of 626 such turns on the main branch. An automatic answer that finds nothing in the project is not shown.
 
 Seven questions in one staged meeting are not a benchmark of the time to answer.
 
