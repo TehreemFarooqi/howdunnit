@@ -302,19 +302,21 @@ export class QuestionDetector {
         : null;
       if (work) this.early = work;
       const joined = [...(taken?.texts ?? []), all[at].text].join(' ');
-      // A long turn is cut at its start, where the piece stands: it then says enough by itself, and the piece stays in the background.
-      const piece = judgedPart(joined) === joined.replace(/\s+/g, ' ').trim() ? taken : null;
+      // What is judged is cut at its start, where the piece stands: when that would cut any of it, the piece stays in the background too.
+      const whole = judgedPart(joined) === joined.replace(/\s+/g, ' ').trim();
       const answered = this.recentlyAsked();
       const before = all
         .slice(0, at)
-        .filter((x) => !(x.speaker === 'others' && piece?.indexes.includes(x.index)))
+        .filter((x) => !(x.speaker === 'others' && whole && taken?.indexes.includes(x.index)))
         .map((x) => ({
           speaker: x.speaker,
           text: x.text,
           answered: answered.some((q) => q.turn?.speaker === x.speaker && q.turn.index === x.index),
         }));
-      const turn = piece ? joined : all[at].text;
-      const call = this.deps.questionCall({ kind: 'turn', projectId: this.host.project, before, turn }, mine.signal);
+      const call = this.deps.questionCall(
+        { kind: 'turn', projectId: this.host.project, before, turn: joined },
+        mine.signal,
+      );
       const done = (out: QuestionCallOutcome): void => {
         // Said even when a newer turn has replaced this call: the next check would fail the same way.
         if (out.ok) this.host.works?.();

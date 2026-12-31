@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MeetingDeps, QuestionCallRequest } from '../../../../src/main/services/meeting/meeting';
+import { buildTurnCall } from '../../../../src/main/brain/meeting/question-call';
 import { askQuestionCall } from '../../../../src/main/services/meeting/question-call';
 import type { LlmProvider } from '../../../../src/main/services/llm/provider';
 import type { SttHandlers, SttSession } from '../../../../src/main/services/stt/provider';
@@ -129,12 +130,21 @@ describe('a turn that breaks off', () => {
     expect(s.requests.map((r) => r.turn)).toEqual(['And what if', 'And what if twice']);
   });
 
-  it('stays in the background of a next turn so long that the joined words would be cut', async () => {
+  it('is in the request when the next turn is so long that the joined words are cut', async () => {
     const s = await setup();
-    const long = `${'word '.repeat(150)}does the worker retry a job?`;
     await s.others(0, 'And what if');
-    await s.others(1, long);
-    expect(s.requests.at(-1)).toMatchObject({ turn: long, before: [{ speaker: 'others', text: 'And what if' }] });
+    await s.others(1, `${'word '.repeat(150)}does the worker retry a job?`);
+    const { user } = buildTurnCall({ projectName: 'Orders', ...s.requests.at(-1)! });
+    expect(user).toContain('And what if');
+    expect(user).toContain('does the worker retry a job?');
+  });
+
+  it('is joined to a short next turn when it was long itself', async () => {
+    const s = await setup();
+    await s.others(0, `${'word '.repeat(150)}and what if`);
+    await s.others(1, 'they cancel on the 20th?');
+    const { user } = buildTurnCall({ projectName: 'Orders', ...s.requests.at(-1)! });
+    expect(user).toContain('and what if they cancel on the 20th?');
   });
 
   it('counts the ten seconds from its own end, not from when the check replied', async () => {
