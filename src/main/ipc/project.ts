@@ -1,6 +1,7 @@
 import { BrowserWindow } from 'electron';
 import { join } from 'node:path';
 import { markCursorNoticeDeliveredAtPath } from '../brain/index/coverage';
+import { errorTag } from '../brain/model/errors';
 import { INVOKE_ARGS, IPC } from '../../shared/ipc-contract';
 import type { PrepareOutcome } from '../../shared/payments';
 import { cancelIndex, startIndex } from '../services/project/indexer';
@@ -14,7 +15,14 @@ import {
   STOP_WORK_FIRST,
 } from '../services/project/projects';
 import { notesModelFor } from '../../shared/models';
-import type { IndexProgress, PrepareDisclosure, ProjectInfo, Settings } from '../../shared/types';
+import type {
+  IndexProgress,
+  ListedProject,
+  NotesStatus,
+  PrepareDisclosure,
+  ProjectInfo,
+  Settings,
+} from '../../shared/types';
 import { pricingOf, type Pricing } from '../services/llm/prices';
 import { getLlmProvider } from '../services/llm/registry';
 import {
@@ -63,6 +71,7 @@ export const projectInfo = (id: string) => {
 export interface ProjectListDeps {
   listProjects(): ProjectInfo[];
   indexPathFor(id: string): string;
+  notesStatus(id: string): NotesStatus;
   /** True when the notice of this index is settled (no longer pending); false or a throw leaves it to be tried again. */
   markNoticeDelivered(dbPath: string): boolean;
 }
@@ -70,15 +79,30 @@ export interface ProjectListDeps {
 const realProjectList = (): ProjectListDeps => ({
   listProjects,
   indexPathFor,
+  notesStatus: (id) => getNotes().status(id),
   markNoticeDelivered: markCursorNoticeDeliveredAtPath,
 });
 
-/** Lists projects for the main window and marks any delivered Cursor notices outside the read path. */
+/** Null when the status of one project cannot be read: the list and the other statuses still reach the window. */
+function statusOrNull(deps: ProjectListDeps, id: string): NotesStatus | null {
+  try {
+    return deps.notesStatus(id);
+  } catch (err) {
+    console.error(`[projects] a notes status could not be read: ${errorTag(err)}`);
+    return null;
+  }
+}
+
+/**
+ * Lists the projects with their notes statuses for the main window. Both are read in one go, with nothing awaited between them: a project
+ * goes from being read to being built in one step, and a list from before it with a status from after it describes a state that never was.
+ * Marks any delivered Cursor notices outside the read path.
+ */
 export function registerProjectListIpc(deps: ProjectListDeps = realProjectList()): void {
   // A notice never turns pending again for the same index file, so a settled one is not looked at again.
   const settled = new Set<string>();
-  handle(IPC.projectList, INVOKE_ARGS[IPC.projectList], () => {
-    const projects = deps.listProjects();
+  handle(IPC.projectList, INVOKE_ARGS[IPC.projectList], (): ListedProject[] => {
+    const projects = deps.listProjects().map((p) => ({ ...p, notes: statusOrNull(deps, p.id) }));
     for (const p of projects) {
       if (!p.summary?.notices?.length) continue;
       try {
