@@ -2,8 +2,10 @@ import { questionModelFor } from '../../../shared/models';
 import type { LlmRequest, Settings } from '../../../shared/types';
 import {
   QUESTION_CALL_MAX_TOKENS,
-  buildQuestionCall,
+  buildAnswerKeyCall,
+  buildTurnCall,
   parseQuestionCall,
+  parseTurnCall,
   type QuestionCallInput,
   type QuestionCallResult,
 } from '../../brain/meeting/question-call';
@@ -14,7 +16,7 @@ import { providerContext } from '../config/provider-context';
 import { settings } from '../config/settings';
 
 // The question call, made in main through the same provider layer and key handling an answer uses. One attempt, to the answers provider:
-// no retry. What it is given (turns of speech, topic titles, earlier questions) and what it returns are held in memory by the
+// no retry. What it is given (turns of speech, earlier questions) and what it returns are held in memory by the
 // caller and are never stored or logged here, errors included: a failure is a reason code and nothing else.
 
 /** The reply was never read: `no-model` (nothing to call), `aborted` (a newer turn, a time limit or the end of the meeting) or `failed` (the provider or its key). */
@@ -62,7 +64,7 @@ export async function askQuestionCall(
     if (!target) return { ok: false, reason: 'no-model' };
     providerId = target.providerId;
     const provider = deps.getProvider(providerId);
-    const { system, user } = buildQuestionCall(input);
+    const { system, user } = input.kind === 'turn' ? buildTurnCall(input) : buildAnswerKeyCall(input);
     const req: LlmRequest = {
       system: [{ text: system }],
       messages: [{ role: 'user', content: user }],
@@ -78,7 +80,7 @@ export async function askQuestionCall(
       if (event.type === 'delta' && reply.length < MAX_REPLY_READ) reply += event.text;
     }
     if (signal.aborted) return { ok: false, reason: 'aborted' };
-    return { ok: true, result: parseQuestionCall(reply) };
+    return { ok: true, result: input.kind === 'turn' ? parseTurnCall(reply) : parseQuestionCall(reply) };
   } catch (err) {
     // Nothing of the error is kept: its text can hold the request. An abort is told apart from a failure by the signal alone.
     if (signal.aborted) return { ok: false, reason: 'aborted' };

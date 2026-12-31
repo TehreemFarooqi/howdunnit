@@ -37,7 +37,7 @@ function meeting(providerId: string, error: () => unknown, over: Partial<Meeting
           getProvider: () => failing(error),
           contextFor: () => ({ apiKey: 'k' }),
         },
-        { projectName: 'Orders', turns: [{ speaker: 'others', text: 'x' }], answered: [] },
+        { kind: 'turn', projectName: 'Orders', before: [], turn: 'x' },
         signal,
       ),
     ...over,
@@ -151,12 +151,12 @@ describe('the line for a cause', () => {
                 : ({
                     capabilities: {},
                     stream: async function* () {
-                      yield { type: 'delta', text: 'SKIP' };
+                      yield { type: 'delta', text: 'NONE' };
                     },
                   } as unknown as LlmProvider),
             contextFor: () => ({ apiKey: 'k' }),
           },
-          { projectName: 'Orders', turns: [{ speaker: 'others', text: 'x' }], answered: [] },
+          { kind: 'turn', projectName: 'Orders', before: [], turn: 'x' },
           signal,
         ),
     });

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { NEW_TURN_OPEN, TRANSCRIPT_OPEN } from '../../../../src/shared/evidence';
 import type { LlmEvent, LlmRequest } from '../../../../src/shared/types';
 import type { LlmProvider, ProviderContext } from '../../../../src/main/services/llm/provider';
 import { QUESTION_CALL_MAX_TOKENS, type QuestionCallInput } from '../../../../src/main/brain/meeting/question-call';
@@ -9,6 +10,13 @@ import {
 } from '../../../../src/main/services/meeting/question-call';
 
 const input: QuestionCallInput = {
+  kind: 'turn',
+  projectName: 'Orders',
+  before: [],
+  turn: 'SECRET-SPEECH For which one?',
+};
+const answerKey: QuestionCallInput = {
+  kind: 'answer-key',
   projectName: 'Orders',
   turns: [{ speaker: 'others', text: 'SECRET-SPEECH For which one?' }],
   answered: [],
@@ -66,7 +74,7 @@ describe('askQuestionCall', () => {
   it('sends one request on the fast model with 60 output tokens, no temperature, one attempt, and marks it as a question call', async () => {
     const seen: Seen = {};
     const out = await askQuestionCall(
-      deps(provider(say('How does billing retry?'), seen)),
+      deps(provider(say('NEW How does billing retry?'), seen)),
       input,
       new AbortController().signal,
     );
@@ -85,7 +93,7 @@ describe('askQuestionCall', () => {
   it('reads the reply the same whichever way the stream ended', async () => {
     for (const end of ['complete', 'length', 'refused'] as const) {
       const ended = async function* (): AsyncIterable<LlmEvent> {
-        yield { type: 'delta', text: 'How does billing retry?' };
+        yield { type: 'delta', text: 'NEW How does billing retry?' };
         yield { type: 'done', end };
       };
       expect(await askQuestionCall(deps(provider(ended)), input, new AbortController().signal)).toEqual({
@@ -95,28 +103,28 @@ describe('askQuestionCall', () => {
     }
   });
 
-  it('joins the pieces of the reply and reads SKIP as a skip', async () => {
-    expect(await askQuestionCall(deps(provider(say('SK', 'IP'))), input, new AbortController().signal)).toEqual({
-      ok: true,
-      result: { kind: 'skip' },
-    });
+  it('joins the pieces of the reply, and reads it as the request asks: a leading word for a turn, a bare line for the Answer key', async () => {
+    const ask = async (which: QuestionCallInput, ...texts: string[]) => {
+      const out = await askQuestionCall(deps(provider(say(...texts))), which, new AbortController().signal);
+      return out.ok ? out.result : out.reason;
+    };
+    const question = { kind: 'question', text: 'How does billing retry?' };
+    expect(await ask(input, 'NE', 'W How does billing retry?')).toEqual(question);
+    expect(await ask(input, 'OP', 'EN')).toEqual({ kind: 'open' });
+    expect(await ask(input, 'How does billing retry?')).toEqual({ kind: 'skip' });
+    expect(await ask(answerKey, 'How does billing retry?')).toEqual(question);
+    expect(await ask(answerKey, 'SK', 'IP')).toEqual({ kind: 'skip' });
+    expect(await ask(answerKey, 'a?\nb?')).toEqual({ kind: 'skip' });
   });
 
-  it('reads a reply of several lines as a skip', async () => {
-    expect(await askQuestionCall(deps(provider(say('a?\nb?'))), input, new AbortController().signal)).toEqual({
-      ok: true,
-      result: { kind: 'skip' },
-    });
-  });
-
-  it('passes mustAnswer to the parser and the request', async () => {
+  it('builds the request by its kind: only the Answer key is told it must not skip', async () => {
     const seen: Seen = {};
-    await askQuestionCall(
-      deps(provider(say('SKIP'), seen)),
-      { ...input, mustAnswer: true },
-      new AbortController().signal,
-    );
+    await askQuestionCall(deps(provider(say('SKIP'), seen)), answerKey, new AbortController().signal);
     expect(seen.req?.system[0].text).toMatch(/must not reply SKIP/);
+    expect(seen.req?.messages[0].content).toContain(TRANSCRIPT_OPEN);
+    await askQuestionCall(deps(provider(say('NONE'), seen)), input, new AbortController().signal);
+    expect(seen.req?.system[0].text).not.toMatch(/SKIP/);
+    expect(seen.req?.messages[0].content).toContain(NEW_TURN_OPEN);
   });
 
   it('is a failure with a reason code when the provider throws, and logs nothing of the turns or the reply', async () => {
@@ -178,7 +186,7 @@ describe('askQuestionCall', () => {
   it('gives no result when it is aborted while the reply streams, even if a question had arrived', async () => {
     const c = new AbortController();
     const slow = async function* (): AsyncIterable<LlmEvent> {
-      yield { type: 'delta', text: 'How does billing retry?' };
+      yield { type: 'delta', text: 'NEW How does billing retry?' };
       c.abort();
       yield { type: 'done', end: 'complete' };
     };

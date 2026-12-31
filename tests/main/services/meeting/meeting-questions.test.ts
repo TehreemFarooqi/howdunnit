@@ -35,7 +35,15 @@ describe('the question call of automatic answers', () => {
     final.det.finalTurn(1);
     expect(early.requests).toHaveLength(1);
     expect(early.requests).toEqual(final.requests);
-    expect(final.requests[0]).toMatchObject({ projectId: 'p1', mode: 'ask', mustAnswer: false, answered: [] });
+    expect(final.requests[0]).toEqual({
+      kind: 'turn',
+      projectId: 'p1',
+      before: [
+        { speaker: 'others', text: 'we talked about the queue', answered: false },
+        { speaker: 'you', text: 'I think it retries', answered: false },
+      ],
+      turn: 'How does the worker retry a failed job',
+    });
   });
 
   it('shows no card for a turn the rules call an ask when the call skips it, at the end of the turn or before', async () => {
@@ -59,7 +67,7 @@ describe('the question call of automatic answers', () => {
       if (kind === 'eager') det.eager(0);
       else det.finalTurn(0);
       await new Promise((r) => setTimeout(r, 0));
-      expect(requests[0]).toMatchObject({ mode: 'ask' });
+      expect(requests[0]).toMatchObject({ kind: 'turn', turn: 'What did you cook for dinner last night' });
       expect([cards, answers]).toEqual([0, 0]);
     }
   });
@@ -148,7 +156,12 @@ describe('the question call of automatic answers', () => {
     expect(await asked(1)).toBeNull(); // its answer is being written: the repeat waits for that one
     notAnswered();
     expect(await asked(2)).not.toBeNull();
-    expect(requests.map((r) => r.answered)).toEqual([[], [QUESTION], []]);
+    // Each call is told which earlier turns were answered: the first one's, until that is taken back.
+    expect(requests.map((r) => r.kind === 'turn' && r.before.map((b) => b.answered))).toEqual([
+      [],
+      [true],
+      [false, false],
+    ]);
     // Taking back the first does not touch the same question asked again since.
     det.noteAsked(QUESTION);
     notAnswered();

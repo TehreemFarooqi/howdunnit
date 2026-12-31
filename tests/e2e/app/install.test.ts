@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { install, type E2EHandle } from './install';
 import { answerGate, fakeProvider } from './fake-llm';
+import {
+  buildAnswerKeyCall,
+  buildTurnCall,
+  parseQuestionCall,
+  parseTurnCall,
+} from '../../../src/main/brain/meeting/question-call';
 
 function run(env: NodeJS.ProcessEnv = {}) {
   const deps = { env, registerLlmProvider: vi.fn(), registerSttProvider: vi.fn(), appendSwitch: vi.fn() };
@@ -89,6 +95,27 @@ describe('install (the end-to-end test build)', () => {
       e2e()!.releaseAnswer();
       expect(await settled(answerGate.wait())).toBe(true);
       expect(await settled(answerGate.wait())).toBe(false);
+    });
+
+    it('answers a call about a new turn with its leading word and the Answer key with the turn alone, both read by the app', async () => {
+      const reply = async (user: string): Promise<string> => {
+        let text = '';
+        for await (const e of fakeProvider.stream(
+          { purpose: 'question-call', messages: [{ role: 'user', content: user }] } as never,
+          {} as never,
+        ))
+          if (e.type === 'delta') text += e.text;
+        return text;
+      };
+      for (const [turn, expected] of [
+        ['Where is the queue?', { kind: 'question', text: 'Where is the queue?' }],
+        ['We use a queue', { kind: 'skip' }],
+      ] as const) {
+        const about = buildTurnCall({ projectName: 'p', before: [], turn });
+        expect(parseTurnCall(await reply(about.user)), turn).toEqual(expected);
+        const key = buildAnswerKeyCall({ projectName: 'p', turns: [{ speaker: 'others', text: turn }], answered: [] });
+        expect(parseQuestionCall(await reply(key.user)), turn).toEqual(expected);
+      }
     });
 
     it('counts the question calls the fake model serves, and no answer call', async () => {

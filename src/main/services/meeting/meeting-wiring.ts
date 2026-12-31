@@ -180,17 +180,13 @@ export function realMeetingDeps(
     autoAnswer: () => settings().get().meeting.autoAnswer,
     // The question call goes out from main, to the answers provider, on its fast model; the service decides when. The project is
     // the meeting's own (the service passes it), never the active project as the settings have it now.
-    questionCall: (call, signal) => {
-      let context = callContext.get(call.projectId);
+    questionCall: ({ projectId, ...request }, signal) => {
+      let context = callContext.get(projectId);
       if (!context) {
-        context = callContextForProject(call.projectId);
-        callContext.set(call.projectId, context);
+        context = callContextForProject(projectId);
+        callContext.set(projectId, context);
       }
-      return askQuestionCall(
-        defaultQuestionCallDeps(),
-        { ...context, turns: call.turns, answered: call.answered, mode: call.mode, mustAnswer: call.mustAnswer },
-        signal,
-      );
+      return askQuestionCall(defaultQuestionCallDeps(), { ...context, ...request }, signal);
     },
     questionVector: (query, signal) =>
       lookups.questionVector(query, { embedder: loadedEmbedder(), ms: SEMANTIC_ASK_MS, signal }),

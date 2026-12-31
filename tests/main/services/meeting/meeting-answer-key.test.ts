@@ -13,7 +13,7 @@ function rig() {
     {
       project: 'p1',
       tail,
-      questions: { writtenFor: () => null, answered: () => ['Earlier?'] },
+      questions: { writtenFor: () => null, answered: () => ['Earlier?'], pressed: () => undefined },
       listening: () => state.listening,
     },
     (request) => new Promise((settle) => void calls.push({ request, settle })),
@@ -30,9 +30,8 @@ describe('the Answer key', () => {
     expect(await first).toBe(ASK_REPLACED);
     expect(await second).toBe('Which retry limit?');
     expect(r.calls[0].request).toMatchObject({
+      kind: 'answer-key',
       projectId: 'p1',
-      mode: 'unsure',
-      mustAnswer: true,
       answered: ['Earlier?'],
     });
   });

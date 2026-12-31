@@ -20,8 +20,13 @@ const question = (text: string): QuestionCallOutcome => ({ ok: true, result: { k
 
 type Call = (c: QuestionCallRequest, signal: AbortSignal) => Promise<QuestionCallOutcome>;
 
+/** The turn the call is to judge (for the Answer key, the last one heard), and what an Answer key call is told was answered. */
+const judged = (c: QuestionCallRequest): string => (c.kind === 'turn' ? c.turn : c.turns.at(-1)!.text);
+const answeredList = (c: QuestionCallRequest): string[] | undefined =>
+  c.kind === 'answer-key' ? c.answered : undefined;
+
 /** The default question call: writes the turn it was asked to judge out as "Written: <turn>". */
-const writesTurnOut: Call = async (c) => question(`Written: ${c.turns.at(-1)!.text}`);
+const writesTurnOut: Call = async (c) => question(`Written: ${judged(c)}`);
 
 async function setup(over: Partial<MeetingDeps> & { call?: Call } = {}) {
   destination.current = 'anthropic';
@@ -58,7 +63,7 @@ function pendingCalls() {
 afterEach(() => vi.restoreAllMocks());
 
 describe('the question call in the meeting service', () => {
-  it('small talk makes no call at all, and a turn the rules call an ask is sent in ask mode', async () => {
+  it('small talk makes no call at all, and a turn the rules call an ask is sent to the call', async () => {
     const s = await setup();
     s.say(0, 'Hey, how are you?');
     s.say(1, 'Thanks everyone, see you next week');
@@ -67,7 +72,7 @@ describe('the question call in the meeting service', () => {
     s.say(2, 'Can you walk me through the retry settings?');
     await flush();
     expect(s.ask).toHaveBeenCalledOnce();
-    expect(s.ask.mock.calls[0][0].mode).toBe('ask');
+    expect(s.ask.mock.calls[0][0]).toMatchObject({ kind: 'turn', turn: 'Can you walk me through the retry settings?' });
   });
 
   it('a finished turn the call writes out is held for an automatic answer, as the written-out question, with the tail as heard', async () => {
@@ -80,14 +85,10 @@ describe('the question call in the meeting service', () => {
     await flush();
     expect(s.ask).toHaveBeenCalledOnce();
     expect(s.ask.mock.calls[0][0]).toEqual({
+      kind: 'turn',
       projectId: 'p1',
-      turns: [
-        { speaker: 'others', text: 'We merged the retry change yesterday' },
-        { speaker: 'others', text: 'How does the worker retry a failed job' },
-      ],
-      answered: [],
-      mode: 'ask',
-      mustAnswer: false,
+      before: [{ speaker: 'others', text: 'We merged the retry change yesterday', answered: false }],
+      turn: 'How does the worker retry a failed job',
     });
     expect(s.onAuto).toHaveBeenCalledOnce();
     expect(s.svc.takeAutoInput()).toEqual({
@@ -125,8 +126,8 @@ describe('the question call in the meeting service', () => {
     s.say(4, '   ');
     await flush();
     expect(s.ask).toHaveBeenCalledTimes(2);
-    expect(s.ask.mock.calls[0][0].turns.at(-1)!.text).toBe('Thanks all for joining');
-    expect(s.ask.mock.calls[1][0].turns.at(-1)!.text).toBe('For which one?');
+    expect(judged(s.ask.mock.calls[0][0])).toBe('Thanks all for joining');
+    expect(judged(s.ask.mock.calls[1][0])).toBe('For which one?');
   });
 
   it('a skip starts nothing', async () => {
@@ -207,10 +208,10 @@ describe('the question call in the meeting service', () => {
     expect(p.calls).toHaveLength(2);
     expect(p.calls[0].signal.aborted).toBe(true);
     expect(p.calls[1].signal.aborted).toBe(false);
-    expect(p.calls[1].request.turns.map((t) => t.text)).toEqual([
-      'How does the worker pick up a job',
-      'For which one?',
-    ]);
+    expect(p.calls[1].request).toMatchObject({
+      before: [{ text: 'How does the worker pick up a job' }],
+      turn: 'For which one?',
+    });
     // The first call settling late with a question changes nothing; the second one fills the slot.
     p.calls[0].settle(question('OLD'));
     await flush();
@@ -302,25 +303,25 @@ describe('the question call in the meeting service', () => {
   });
 });
 
-describe('the questions already answered, told to the question call', () => {
+describe('the questions already answered, told to the question call of the Answer key', () => {
   it('are the last three heard questions an answer was started for, oldest first', async () => {
-    const s = await setup();
+    const s = await setup({ autoAnswer: () => false });
     for (const q of ['q one', 'q two', 'q three', 'q four']) s.svc.noteAsked(q);
     s.say(0, 'How does the worker retry a failed job');
-    await flush();
-    expect(s.ask.mock.calls[0][0].answered).toEqual(['q two', 'q three', 'q four']);
+    await s.svc.writeOutAsk();
+    expect(answeredList(s.ask.mock.calls[0][0])).toEqual(['q two', 'q three', 'q four']);
   });
 
   it('are only those of the last two minutes, so that a question asked again later is answered again', async () => {
     let clock = 0;
-    const s = await setup({ now: () => clock });
+    const s = await setup({ now: () => clock, autoAnswer: () => false });
     s.svc.noteAsked('q one');
     clock += 90_000;
     s.svc.noteAsked('q two');
     clock += 60_000;
     s.say(0, 'How does the worker retry a failed job');
-    await flush();
-    expect(s.ask.mock.calls[0][0].answered).toEqual(['q two']);
+    await s.svc.writeOutAsk();
+    expect(answeredList(s.ask.mock.calls[0][0])).toEqual(['q two']);
   });
 
   it('are cleared when the meeting ends, and the next meeting starts with none', async () => {
@@ -331,28 +332,28 @@ describe('the questions already answered, told to the question call', () => {
       hideFromScreenShare: false,
       destination: 'anthropic',
     }));
-    const s = await setup({ takeAgreement: () => notes.shift() ?? null });
+    const s = await setup({ takeAgreement: () => notes.shift() ?? null, autoAnswer: () => false });
     s.svc.noteAsked('q one');
     s.svc.stop();
     await s.svc.start(OVERLAY);
     s.say(0, 'How does the worker retry a failed job');
-    await flush();
-    expect(s.ask.mock.calls[0][0].answered).toEqual([]);
+    await s.svc.writeOutAsk();
+    expect(answeredList(s.ask.mock.calls[0][0])).toEqual([]);
   });
 
   it('are not kept when no meeting is listening', async () => {
-    const s = await setup();
+    const s = await setup({ autoAnswer: () => false });
     s.svc.stop();
     s.svc.noteAsked('after the end');
-    const t = await setup();
+    const t = await setup({ autoAnswer: () => false });
     t.say(0, 'How does the worker retry a failed job');
-    await flush();
-    expect(t.ask.mock.calls[0][0].answered).toEqual([]);
+    await t.svc.writeOutAsk();
+    expect(answeredList(t.ask.mock.calls[0][0])).toEqual([]);
   });
 });
 
 describe('the Answer key writes the question out', () => {
-  it('asks with mustAnswer over everything heard, and gives the question back', async () => {
+  it('asks over everything heard, and gives the question back', async () => {
     const s = await setup({
       autoAnswer: () => false,
       call: async () => question('Which retry limit does the worker use?'),
@@ -362,14 +363,13 @@ describe('the Answer key writes the question out', () => {
     expect(await s.svc.writeOutAsk()).toBe('Which retry limit does the worker use?');
     expect(s.ask).toHaveBeenCalledOnce();
     expect(s.ask.mock.calls[0][0]).toEqual({
+      kind: 'answer-key',
       projectId: 'p1',
       turns: [
         { speaker: 'others', text: 'We were talking about retries' },
         { speaker: 'others', text: 'For which one?' },
       ],
       answered: [],
-      mode: 'unsure',
-      mustAnswer: true,
     });
   });
 
@@ -709,10 +709,10 @@ describe('microphone echo and the two speakers', () => {
     s.others(0, 'Why does the cache clear on start');
     await flush();
     expect(s.ask).toHaveBeenCalledOnce();
-    expect(s.ask.mock.calls[0][0].turns).toEqual([
-      { speaker: 'you', text: 'How does the worker retry a failed job' },
-      { speaker: 'others', text: 'Why does the cache clear on start' },
-    ]);
+    expect(s.ask.mock.calls[0][0]).toMatchObject({
+      before: [{ speaker: 'you', text: 'How does the worker retry a failed job' }],
+      turn: 'Why does the cache clear on start',
+    });
     expect(s.onAuto).toHaveBeenCalledOnce();
   });
 

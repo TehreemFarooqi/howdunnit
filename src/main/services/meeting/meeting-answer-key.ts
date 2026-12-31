@@ -6,7 +6,7 @@ import type { QuestionDetector } from './meeting-questions';
 export interface AnswerKeyHost {
   readonly project: string;
   readonly tail: TranscriptTail;
-  readonly questions: Pick<QuestionDetector, 'writtenFor' | 'answered'>;
+  readonly questions: Pick<QuestionDetector, 'writtenFor' | 'answered' | 'pressed'>;
   /** This meeting is the current one and listening. */
   listening(): boolean;
   /** The question call got through. */
@@ -24,12 +24,13 @@ export class AnswerKey {
   ) {}
 
   /**
-   * The question call over everything just heard, which may not reply SKIP. The written-out question; null when there is no call, it
+   * The question call over everything just heard, which is told not to reply SKIP. The written-out question; null when there is no call, it
    * fails, says SKIP or takes longer than `ms`: the caller then uses the turn as it was heard. ASK_REPLACED when a later press took
    * this one's place.
    */
   async writeOut(ms: number): Promise<string | null | typeof ASK_REPLACED> {
     const { host, questionCall } = this;
+    host.questions.pressed();
     if (!questionCall) return null;
     const turns = host.tail.turns().map((x) => ({ speaker: x.speaker, text: x.text }));
     if (turns.length === 0) return null;
@@ -52,7 +53,7 @@ export class AnswerKey {
       );
       const out = await Promise.race([
         questionCall(
-          { projectId: host.project, turns, answered: host.questions.answered(), mode: 'unsure', mustAnswer: true },
+          { kind: 'answer-key', projectId: host.project, turns, answered: host.questions.answered() },
           limit.signal,
         ),
         over,
