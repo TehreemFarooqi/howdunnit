@@ -20,6 +20,7 @@ import type {
   CatchUpResult,
   DeepPartial,
   IndexProgress,
+  ListedProject,
   MeetingDisclosure,
   MeetingEnded,
   MeetingStartResult,
@@ -65,7 +66,7 @@ const api = {
   projectDisclosure: (id: string): Promise<PrepareDisclosure> => ipcRenderer.invoke(IPC.projectDisclosure, id),
   projectPrepare: (req: { projectId: string; fingerprint: string }): Promise<PrepareOutcome> =>
     ipcRenderer.invoke(IPC.projectPrepare, req),
-  projectList: (): Promise<ProjectInfo[]> => ipcRenderer.invoke(IPC.projectList),
+  projectList: (): Promise<ListedProject[]> => ipcRenderer.invoke(IPC.projectList),
   projectCatchUp: (id: string): Promise<CatchUpResult> => ipcRenderer.invoke(IPC.projectCatchUp, id),
   projectIndexCancel: (id: string): Promise<boolean> => ipcRenderer.invoke(IPC.projectIndexCancel, id),
   projectSetActive: (id: string): Promise<void> => ipcRenderer.invoke(IPC.projectSetActive, id),

@@ -357,7 +357,7 @@ function cardViewBase(
       menu: NO_MENU,
     };
   }
-  // A running build wins over a reading flag from an older list: the list and the status are read in separate calls.
+  // A running build wins over a reading flag.
   if (p.indexing && n?.running !== true) {
     return {
       ...base,

@@ -12,6 +12,9 @@ import { NOT_FROM_THIS_WINDOW } from '../../../src/main/ipc/handle';
 import { CURSOR_NOTICE_KEY, storedCoverageSummary } from '../../../src/main/brain/index/coverage';
 import { REPO_SCHEMA, Store } from '../../../src/main/brain/index/store';
 import type { Coverage } from '../../../src/main/brain/types';
+import { cardView } from '../../../src/renderer/app/home/project-card';
+import type { ListedProject } from '../../../src/shared/types';
+import { homeProject, notesStatus } from '../../helpers/home-fixtures';
 
 const h = vi.hoisted(() => ({
   handle: new Map<string, (e: unknown, ...a: unknown[]) => Promise<unknown>>(),
@@ -151,6 +154,7 @@ describe('project:list handler and pending notice delivery', () => {
     projectMod.registerProjectListIpc({
       listProjects: svc.listProjects,
       indexPathFor: svc.indexPathFor,
+      notesStatus: () => notesStatus(),
       markNoticeDelivered: (): boolean => {
         throw Object.assign(new Error('SQLITE_BUSY: database is locked'), { code: 'ERR_SQLITE_ERROR' });
       },
@@ -205,6 +209,7 @@ describe('project:list handler and pending notice delivery', () => {
     projectMod.registerProjectListIpc({
       listProjects: svc.listProjects,
       indexPathFor: svc.indexPathFor,
+      notesStatus: () => notesStatus(),
       markNoticeDelivered: mark,
     });
     await invoke(event(MAIN));
@@ -226,6 +231,7 @@ describe('project:list handler and pending notice delivery', () => {
     projectMod.registerProjectListIpc({
       listProjects: svc.listProjects,
       indexPathFor: svc.indexPathFor,
+      notesStatus: () => notesStatus(),
       markNoticeDelivered: mark,
     });
     await invoke(event(MAIN));
@@ -233,5 +239,43 @@ describe('project:list handler and pending notice delivery', () => {
     await invoke(event(MAIN));
     await invoke(event(MAIN));
     expect(mark).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers with the list and the notes statuses of one moment, so the row for reading the code stays when the build takes over', async () => {
+    let building = false;
+    projectMod.registerProjectListIpc({
+      listProjects: () => {
+        // Reading ends and the build starts right after the list was taken.
+        queueMicrotask(() => (building = true));
+        return [homeProject(building ? {} : { indexing: true, summary: null })];
+      },
+      indexPathFor: svc.indexPathFor,
+      notesStatus: () => notesStatus({ running: building, notes: [] }),
+      markNoticeDelivered: () => true,
+    });
+    const indexRow = async (): Promise<string | undefined> => {
+      const [p] = (await invoke(event(MAIN))) as ListedProject[];
+      const progress = { projectId: p.id, phase: 'code' as const, thenBuild: true };
+      return cardView(p, p.notes, progress).progress?.rows.find((r) => r.key === 'index')?.state;
+    };
+    expect(await indexRow()).toBe('running');
+    expect(await indexRow()).toBe('done');
+  });
+
+  it('still lists every project when the notes status of one cannot be read', async () => {
+    projectMod.registerProjectListIpc({
+      listProjects: () => [homeProject({ id: 'a' }), homeProject({ id: 'b' })],
+      indexPathFor: svc.indexPathFor,
+      notesStatus: (project) => {
+        if (project === 'a') throw new Error('locked');
+        return notesStatus();
+      },
+      markNoticeDelivered: () => true,
+    });
+    const listed = (await invoke(event(MAIN))) as ListedProject[];
+    expect(listed.map((p) => [p.id, p.notes?.usable ?? null])).toEqual([
+      ['a', null],
+      ['b', true],
+    ]);
   });
 });
