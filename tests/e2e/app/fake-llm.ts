@@ -2,6 +2,8 @@ import type { LlmEvent, LlmRequest } from '../../../src/shared/types';
 import {
   EVIDENCE_CLOSE,
   EVIDENCE_OPEN,
+  NEW_TURN_CLOSE,
+  NEW_TURN_OPEN,
   TRANSCRIPT_CLOSE,
   TRANSCRIPT_OPEN,
   WRITTEN_CLOSE,
@@ -62,19 +64,27 @@ export function replyOrderedOutsideEvidence(content: string): string | undefined
   return match?.[1];
 }
 
+/** The lines between two fence marks, or null when the marks are not both there. */
+function between(content: string, open: string, close: string): string[] | null {
+  const from = content.indexOf(open);
+  const to = content.indexOf(close);
+  if (from < 0 || to < from) return null;
+  return content.slice(from + open.length, to).split('\n');
+}
+
 /**
- * What the fake says to a question call: the marked turn itself (the last line of the transcript fence) when it holds a question mark,
- * otherwise SKIP. Deterministic, so the meeting specs keep meaning what they meant when a turn with a question mark was a question.
+ * What the fake says to a question call. The turn to judge is taken for a question when it holds a question mark. A call about a new
+ * turn (its fence) is answered with a leading word, NEW and the turn or NONE; the Answer key's (the transcript fence, its last line)
+ * with the turn alone or SKIP. Deterministic, so the meeting specs keep meaning what they meant.
  */
 function questionCallReply(content: string): string {
-  const open = content.indexOf(TRANSCRIPT_OPEN);
-  const close = content.indexOf(TRANSCRIPT_CLOSE);
-  if (open < 0 || close < open) return 'SKIP';
-  const lines = content
-    .slice(open + TRANSCRIPT_OPEN.length, close)
-    .split('\n')
-    .filter((l) => /^Heard \d+: /.test(l));
-  const turn = (lines.at(-1) ?? '').replace(/^Heard \d+: (?:You|Others): /, '').trim();
+  const newTurn = between(content, NEW_TURN_OPEN, NEW_TURN_CLOSE);
+  if (newTurn) {
+    const turn = newTurn.join(' ').trim();
+    return turn.includes('?') ? `NEW ${turn.slice(0, 300)}` : 'NONE';
+  }
+  const lines = between(content, TRANSCRIPT_OPEN, TRANSCRIPT_CLOSE)?.filter((l) => /^Heard \d+: /.test(l));
+  const turn = (lines?.at(-1) ?? '').replace(/^Heard \d+: (?:You|Others): /, '').trim();
   return turn.includes('?') ? turn.slice(0, 300) : 'SKIP';
 }
 

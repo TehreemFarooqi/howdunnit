@@ -219,7 +219,7 @@ describe('a meeting started after a stopped one starts clean', () => {
     r.say(second.others, 1, ASKED); // the turn number and words the first meeting wrote a question for
     const asked = r.svc.writeOutAsk();
     const call = r.calls.at(-1)!;
-    expect(call.request).toMatchObject({ mustAnswer: true, answered: [] });
+    expect(call.request).toMatchObject({ kind: 'answer-key', answered: [] });
     call.settle(question('Which retry limit does the worker use?'));
     expect(await asked).toBe('Which retry limit does the worker use?');
   });
@@ -232,7 +232,7 @@ describe('a meeting started after a stopped one starts clean', () => {
     expect(r.answers).toHaveLength(0);
     expect(r.onAuto).toHaveBeenCalledOnce(); // the first meeting's question only
     r.say(second.others, 2, NEXT); // the turn number and words of the first meeting's early work
-    expect(r.calls.at(-1)!.request).toMatchObject({ mustAnswer: false, turns: [{ speaker: 'others', text: NEXT }] });
+    expect(r.calls.at(-1)!.request).toMatchObject({ kind: 'turn', before: [], turn: NEXT });
   });
 
   it("the hotkey press and the warm-up of the first meeting are not the second's", async () => {

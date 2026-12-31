@@ -317,7 +317,7 @@ describe('the requests the account provider sends', () => {
           },
         ],
         ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
-        ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'SKIP' } }],
+        ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'NONE' } }],
         ['content_block_stop', { type: 'content_block_stop', index: 0 }],
         [
           'message_delta',
@@ -336,7 +336,7 @@ describe('the requests the account provider sends', () => {
         getProvider: () => howdunnitProvider,
         contextFor: () => ({ apiKey: TOKEN, baseURL: HOST }),
       },
-      { projectName: 'demo', turns: [{ speaker: 'others', text: 'where is the queue?' }], answered: [], mode: 'ask' },
+      { kind: 'turn', projectName: 'demo', before: [], turn: 'where is the queue?' },
       new AbortController().signal,
     );
     expect(out.ok).toBe(true);

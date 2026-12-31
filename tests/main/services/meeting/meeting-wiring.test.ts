@@ -522,16 +522,17 @@ describe('the real meeting wiring (getMeeting)', () => {
     expect(h.detect).toHaveBeenCalledTimes(1);
     expect(h.detect.mock.calls[0][1]).toMatchObject({
       projectName: 'p-two',
-      mustAnswer: false,
-      turns: [{ speaker: 'others', text: 'where is the queue' }],
+      kind: 'turn',
+      before: [],
+      turn: 'where is the queue',
     });
     expect(h.search).toHaveBeenCalledExactlyOnceWith('p-two', 'where is the queue');
     await h.handle.get(IPC.meetingAsk)!(event(), 5).catch(() => undefined);
     expect(h.ask).toHaveBeenCalledTimes(1);
     expect(h.ask.mock.calls[0][0]).toMatchObject({ projectId: 'p-two', question: 'where is the queue' });
-    // The Answer key made its own call, which may not skip; the mock skipped, so the turn as heard was the question.
+    // The Answer key made its own call, which is told not to skip; the mock skipped, so the turn as heard was the question.
     expect(h.detect).toHaveBeenCalledTimes(2);
-    expect(h.detect.mock.calls[1][1]).toMatchObject({ projectName: 'p-two', mustAnswer: true });
+    expect(h.detect.mock.calls[1][1]).toMatchObject({ projectName: 'p-two', kind: 'answer-key' });
     expect(h.endLookup).not.toHaveBeenCalled();
     getMeeting().stop();
     expect(getMeeting().projectId()).toBeNull();

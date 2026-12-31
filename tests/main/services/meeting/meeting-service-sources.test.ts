@@ -165,7 +165,7 @@ describe('a meeting keeps its project for its whole life', () => {
   /** A meeting for p1 whose settings move to another project after it started (project:set-active is accepted from either page). */
   function withProbes() {
     const live = { project: 'p1' as string | null };
-    const questionCall = vi.fn(async (_call: { projectId: string; turns: unknown[] }, _signal: AbortSignal) => ({
+    const questionCall = vi.fn(async (_call: { projectId: string }, _signal: AbortSignal) => ({
       ok: true as const,
       result: { kind: 'skip' as const },
     }));
@@ -220,7 +220,7 @@ describe('a meeting keeps its project for its whole life', () => {
     expect(t.questionCall).toHaveBeenCalledOnce();
     expect(t.questionCall.mock.calls[0][0]).toMatchObject({
       projectId: 'p1',
-      turns: [{ speaker: 'others', text: 'How does the worker retry a failed job' }],
+      turn: 'How does the worker retry a failed job',
     });
     expect(t.topicSearch).toHaveBeenCalledExactlyOnceWith('How does the worker retry a failed job', 'p1');
     expect(t.s.svc.projectId()).toBe('p1');

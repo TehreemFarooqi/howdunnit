@@ -60,11 +60,10 @@ describe('the early end of turn', () => {
     await flush();
     expect(s.calls).toHaveLength(1);
     expect(s.calls[0].request).toEqual({
+      kind: 'turn',
       projectId: 'p1',
-      turns: [{ speaker: 'others', text: 'How does the worker retry a failed job' }],
-      answered: [],
-      mode: 'ask',
-      mustAnswer: false,
+      before: [],
+      turn: 'How does the worker retry a failed job',
     });
     expect(s.onAuto).not.toHaveBeenCalled();
     expect(s.svc.takeAutoInput()).toBeNull();
@@ -82,11 +81,14 @@ describe('the early end of turn', () => {
     expect(off.calls).toHaveLength(0);
   });
 
-  it('a turn the rules are unsure of is judged by the call (mode unsure); a plain ask is written out (mode ask)', async () => {
+  it('a turn the rules are unsure of is judged by the call, as a plain ask is', async () => {
     const s = await setup();
     s.say(0, 'I think the retry limit is missing from the docs.', 'eager');
     s.say(1, 'Can you walk me through the retry limit?', 'eager');
-    expect(s.calls.map((c) => c.request.mode)).toEqual(['unsure', 'ask']);
+    expect(s.calls.map((c) => c.request)).toMatchObject([
+      { turn: 'I think the retry limit is missing from the docs.' },
+      { turn: 'Can you walk me through the retry limit?' },
+    ]);
   });
 
   it('when the call returns a question the answer is started at once, with the question and the tail, and still not shown', async () => {
@@ -162,7 +164,7 @@ describe('the early end of turn', () => {
     expect(s.answers[0].cancel).toHaveBeenCalledOnce();
     expect(s.onAuto).not.toHaveBeenCalled();
     expect(s.calls).toHaveLength(2);
-    expect(s.calls[1].request.turns.at(-1)!.text).toBe('How does the worker retry a failed job after a crash');
+    expect(s.calls[1].request).toMatchObject({ turn: 'How does the worker retry a failed job after a crash' });
     s.calls[1].settle(question('How does the worker retry after a crash?'));
     await flush();
     expect(s.onAuto).toHaveBeenCalledOnce();

@@ -1,4 +1,3 @@
-import type { QuestionCallMode } from '../../brain/meeting/question-call';
 import type { TopicHit } from '../../brain/meeting/context';
 import type { Coverage } from '../../brain/retrieve/select';
 import type { CaptureSource, MeetingStatus, MeetingTranscript, Speaker } from '../../../shared/types';
@@ -21,6 +20,8 @@ export const AUTO_DEDUP_MIN_COS = 0.95;
 export const AUTO_DEDUP_WINDOW_MS = 120_000;
 /** When the rules are unsure about a turn of the other side, it is looked at by the question call only when it has at least this many words. */
 export const QUESTION_CALL_MIN_WORDS = 3;
+/** A turn that broke off is joined to the next turn of the other side when that is first heard at most this long after it ended. */
+export const OPEN_PIECE_MS = 10_000;
 /** The Answer key waits this long for the question to be written out, then uses the turn as it was heard. */
 export const ANSWER_KEY_CALL_MS = 1_500;
 /** What a meeting question is refused with when no speech has been heard. */
@@ -79,8 +80,8 @@ export interface MeetingDeps {
   /** The "Auto-answer" setting, read at each finished turn. Absent means off. */
   autoAnswer?(): boolean;
   /**
-   * The question call: one small model call that writes the question out in full when the last turn of `turns` asks something (in mode
-   * 'ask' the rules have found that it does; in mode 'unsure' the call decides). It never judges whether the project could answer it. It sends the turns to the answering provider, so the service calls it only where the agreement says so
+   * The question call: one small model call that says whether the new turn asks something and writes the question out in full ('turn'),
+   * or writes out what was just asked for the Answer key ('answer-key'). It never judges whether the project could answer it. It sends the turns to the answering provider, so the service calls it only where the agreement says so
    * (automatic answers on, the destination held) or the Answer key was pressed. Absent means no such call. It must never reject.
    */
   questionCall?(call: QuestionCallRequest, signal: AbortSignal): Promise<QuestionCallOutcome>;
@@ -114,16 +115,23 @@ export interface MeetingDeps {
   warmTopics?(projectId: string): void;
 }
 
-/** What the service asks the question call to judge: the project, the turns heard (the last one is the one to judge) and the questions already answered. */
-export interface QuestionCallRequest {
-  projectId: string;
-  turns: Array<{ speaker: Speaker; text: string }>;
-  answered: string[];
-  /** What the rules found about the last turn: it asks ('ask'), or they are unsure and the call decides. */
-  mode: QuestionCallMode;
-  /** The Answer key was pressed: SKIP is not accepted. */
-  mustAnswer: boolean;
-}
+/**
+ * What the service asks the question call. For automatic answers: what the new turn does, given the turns before it and which of them
+ * were answered. For the Answer key: the question written out over the turns heard, with the questions already answered.
+ */
+export type QuestionCallRequest =
+  | {
+      kind: 'turn';
+      projectId: string;
+      before: Array<{ speaker: Speaker; text: string; answered: boolean }>;
+      turn: string;
+    }
+  | {
+      kind: 'answer-key';
+      projectId: string;
+      turns: Array<{ speaker: Speaker; text: string }>;
+      answered: string[];
+    };
 
 /** What the service learns about a finished meeting answer. Ids, a verdict and the answer's own text; none of it is stored or logged. */
 export interface AnswerReport {
