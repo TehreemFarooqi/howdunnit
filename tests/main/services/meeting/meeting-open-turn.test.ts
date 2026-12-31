@@ -129,6 +129,24 @@ describe('a turn that breaks off', () => {
     expect(s.requests.map((r) => r.turn)).toEqual(['And what if', 'And what if twice']);
   });
 
+  it('stays in the background of a next turn so long that the joined words would be cut', async () => {
+    const s = await setup();
+    const long = `${'word '.repeat(150)}does the worker retry a job?`;
+    await s.others(0, 'And what if');
+    await s.others(1, long);
+    expect(s.requests.at(-1)).toMatchObject({ turn: long, before: [{ speaker: 'others', text: 'And what if' }] });
+  });
+
+  it('counts the ten seconds from its own end, not from when the check replied', async () => {
+    const s = await setup();
+    s.gate.hold = true;
+    await s.others(0, 'And what if');
+    s.tick(11_000);
+    await s.others(1, 'twice');
+    await s.release();
+    expect(s.requests.map((r) => r.turn)).toEqual(['And what if']);
+  });
+
   it('is not joined to a next turn that was cut off when the audio was switched off', async () => {
     const s = await setup();
     s.gate.hold = true;

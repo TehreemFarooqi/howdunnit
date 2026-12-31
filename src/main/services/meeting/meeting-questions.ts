@@ -1,6 +1,6 @@
 import type { Speaker } from '../../../shared/types';
 import { QUESTION_CALL_ANSWERED } from '../../brain/meeting/question-call';
-import { checkQuestion } from '../../brain/meeting/question-rules';
+import { checkQuestion, judgedPart } from '../../brain/meeting/question-rules';
 import { MAX_QUERY_CHARS, type TranscriptTail } from '../../brain/meeting/transcript';
 import type { Problem } from '../ask/answer-runner';
 import type { EarlyAnswer } from './early-answer';
@@ -283,8 +283,8 @@ export class QuestionDetector {
       const all = this.host.tail.turns();
       const at = all.findIndex((x) => x.speaker === 'others' && x.index === turnIndex);
       if (at < 0) return;
-      const piece = this.pieces.before(turnIndex);
-      if (!piece && !worthACall(all[at].text)) return;
+      const taken = this.pieces.before(turnIndex);
+      if (!taken && !worthACall(all[at].text)) return;
       const words = normalisedWords(all[at].text);
       if (early && this.early?.index === turnIndex && this.early.words === words) return; // the same signal again: already under way
       this.abortCall();
@@ -301,6 +301,9 @@ export class QuestionDetector {
           }
         : null;
       if (work) this.early = work;
+      const joined = [...(taken?.texts ?? []), all[at].text].join(' ');
+      // A long turn is cut at its start, where the piece stands: it then says enough by itself, and the piece stays in the background.
+      const piece = judgedPart(joined) === joined.replace(/\s+/g, ' ').trim() ? taken : null;
       const answered = this.recentlyAsked();
       const before = all
         .slice(0, at)
@@ -310,7 +313,7 @@ export class QuestionDetector {
           text: x.text,
           answered: answered.some((q) => q.turn?.speaker === x.speaker && q.turn.index === x.index),
         }));
-      const turn = [...(piece?.texts ?? []), all[at].text].join(' ');
+      const turn = piece ? joined : all[at].text;
       const call = this.deps.questionCall({ kind: 'turn', projectId: this.host.project, before, turn }, mine.signal);
       const done = (out: QuestionCallOutcome): void => {
         // Said even when a newer turn has replaced this call: the next check would fail the same way.
