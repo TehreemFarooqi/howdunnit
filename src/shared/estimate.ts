@@ -22,7 +22,7 @@ const FILES = {
 const SECONDS_PER_FILE = MEASURED_RUNS[2].ready / MEASURED_RUNS[2].files;
 
 /** Seconds of a stage for that many files: the straight line closest to the measured runs, and flat outside them. */
-function stageSeconds(stage: 'map' | 'decisions' | 'pages', files: number): number {
+function stageSeconds(stage: 'map' | 'pages', files: number): number {
   const mean = (of: (r: (typeof MEASURED_RUNS)[number]) => number): number =>
     MEASURED_RUNS.reduce((n, r) => n + of(r), 0) / MEASURED_RUNS.length;
   const x = mean((r) => r.files);
@@ -75,7 +75,6 @@ export interface ReadyEstimate {
 
 export interface StageEstimates {
   map: StageEstimate;
-  decisions: StageEstimate;
   pages: StageEstimate;
   files: StageEstimate;
   /** Null when history is not included. */
@@ -94,7 +93,6 @@ export function estimateStages(input: EstimateInput): StageEstimates {
   const files = known ?? Math.round((FILES.min + FILES.max) / 2);
   return {
     map: exact(stageSeconds('map', files)),
-    decisions: exact(stageSeconds('decisions', files)),
     pages: exact(stageSeconds('pages', files)),
     files: { seconds: Math.round(files * SECONDS_PER_FILE), moreThan: over },
     history: input.historyIncluded === true ? exact(HISTORY_SECONDS) : null,
@@ -112,8 +110,9 @@ export const WAITING_ROWS: ReadonlyArray<Readonly<BuildStageRow>> = Object.freez
   ),
 );
 
-type Estimated = 'map' | 'decisions' | 'pages' | 'files';
-const ESTIMATED: ReadonlyArray<BuildStageRow['name']> = ['map', 'decisions', 'pages', 'files'];
+/** The stages the project is ready after. The history is read on past that, so its row has a count and no time. */
+type Estimated = 'map' | 'pages' | 'files';
+const ESTIMATED: ReadonlyArray<BuildStageRow['name']> = ['map', 'pages', 'files'];
 const isEstimated = (name: BuildStageRow['name']): name is Estimated => ESTIMATED.includes(name);
 
 /** Milliseconds a row still needs, and whether that is a floor. 0 for done rows and for history. */
@@ -145,8 +144,7 @@ export function stageRemaining(
       const weight = Math.max(0, Math.min(1, (done / total - 0.2) / 0.8));
       return { ms: expected + weight * (paced - expected), moreThan: false };
     }
-  } else if (row.state === 'running' && total !== undefined && done >= 3 && row.startedAt !== undefined)
-    return { ms: Math.max(0, (total - done) * (elapsed / done)), moreThan: false };
+  }
   if (row.name === 'files' && total !== undefined)
     return {
       ms: Math.round(Math.max(0, total - done) * SECONDS_PER_FILE * 1000),
@@ -164,9 +162,8 @@ export function stageRemainingMs(row: Readonly<BuildStageRow>, now: number, est?
 }
 
 /**
- * The time left and whether it is a floor, or null when no row is waiting or running among map, decisions, pages, files. The
- * files are gone through beside the rest, and the pages are written beside the history read, after the map: the longest way
- * counts, not the sum.
+ * The time left until the project is ready and whether it is a floor, or null when no row is waiting or running among map,
+ * pages, files. The files are gone through beside the map and the pages after it: the longest way counts, not the sum.
  */
 export function totalRemaining(
   rows: ReadonlyArray<Readonly<BuildStageRow>>,
@@ -178,12 +175,12 @@ export function totalRemaining(
   const left = new Map(open.map((r) => [r.name, stageRemaining(r, now, est)] as const));
   const ms = (name: Estimated): number => left.get(name)?.ms ?? 0;
   return {
-    ms: Math.max(ms('files'), ms('map') + Math.max(ms('decisions'), ms('pages'))),
+    ms: Math.max(ms('files'), ms('map') + ms('pages')),
     moreThan: [...left.values()].some((x) => x.moreThan),
   };
 }
 
-/** The time left, or null when no row is waiting or running among map, decisions, pages, files. */
+/** The time left, or null when no row is waiting or running among map, pages, files. */
 export function totalRemainingMs(
   rows: ReadonlyArray<Readonly<BuildStageRow>>,
   now: number,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import type { IndexProgress, NotesStatus, ProjectInfo, Settings } from '../../../shared/types';
+import type { IndexProgress, MeetingEnded, NotesStatus, ProjectInfo, Settings } from '../../../shared/types';
 
 /** How often the projects are read again while one is being read or prepared. There is no timer when nothing runs. */
 const POLL_MS = 1000;
@@ -118,14 +118,15 @@ export function loadReducer(s: LoadState, a: { type: 'ok' | 'fail' }): LoadState
 }
 
 /**
- * What makes the statuses be read again besides the first read, the list changing and the timers: an index job starting or changing phase, and a change of settings
- * (the provider or the active project). Storing a key has no event of its own in this app; Settings is another screen, so the shell reads again when Home or the Ask view is shown.
- * Returns the cleanup that drops both subscriptions.
+ * What makes the statuses be read again besides the first read, the list changing and the timers: an index job starting or changing phase, a change of settings
+ * (the provider or the active project) and a meeting's end (a status read during one says a meeting is running). Storing a key has no event of its own in this app; Settings is another screen, so the shell reads again when Home or the Ask view is shown.
+ * Returns the cleanup that drops the subscriptions.
  */
 export function watchRefreshTriggers(
   api: {
     onProjectProgress: (cb: (p: IndexProgress) => void) => () => void;
     onSettingsChanged: (cb: (s: Settings) => void) => () => void;
+    onMeetingEnded: (cb: (e: MeetingEnded) => void) => () => void;
   },
   onProgress: (p: IndexProgress) => void,
   refresh: () => void,
@@ -142,10 +143,12 @@ export function watchRefreshTriggers(
     refresh();
   });
   const offSettings = api.onSettingsChanged(() => refresh());
+  const offEnded = api.onMeetingEnded(() => refresh());
   return Object.assign(
     () => {
       offProgress();
       offSettings();
+      offEnded();
     },
     { forgetPhase: (projectId: string): void => void phases.delete(projectId) },
   );

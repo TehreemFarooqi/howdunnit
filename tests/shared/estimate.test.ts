@@ -76,17 +76,15 @@ describe('WAITING_ROWS', () => {
 
 describe('stageRemainingMs', () => {
   it('uses the typical time, not a pace of zero, for a running row with a count and no start time', () => {
-    expect(stageRemainingMs({ name: 'decisions', state: 'running', done: 10, total: 150 }, NOW)).toBe(
-      typical('decisions'),
-    );
+    expect(stageRemainingMs({ name: 'map', state: 'running', done: 10, total: 150 }, NOW)).toBe(typical('map'));
     // The parts are written side by side: a quarter of them done leaves three quarters of the time.
     const all = stageRemainingMs({ name: 'pages', state: 'waiting', total: 20 }, NOW);
     expect(stageRemainingMs({ name: 'pages', state: 'running', done: 5, total: 20 }, NOW)).toBe(all * 0.75);
   });
   it('is 0 when the count is past the total or the total is 0 and 3 are done', () => {
-    expect(
-      stageRemainingMs({ name: 'decisions', state: 'running', startedAt: NOW - 60_000, done: 5, total: 4 }, NOW),
-    ).toBe(0);
+    expect(stageRemainingMs({ name: 'files', state: 'running', startedAt: NOW - 60_000, done: 5, total: 4 }, NOW)).toBe(
+      0,
+    );
     expect(stageRemainingMs({ name: 'pages', state: 'running', startedAt: NOW - 60_000, done: 3, total: 0 }, NOW)).toBe(
       0,
     );
@@ -96,11 +94,6 @@ describe('stageRemainingMs', () => {
   });
   it('is 0 for history in any state', () => {
     expect(stageRemainingMs({ name: 'history', state: 'waiting' }, NOW)).toBe(0);
-  });
-  it('uses the pace of a running row with 3 or more done', () => {
-    // 64 done in 128 s is 2 s each, with 86 left.
-    const row: BuildStageRow = { name: 'decisions', state: 'running', startedAt: NOW - 128_000, done: 64, total: 150 };
-    expect(stageRemainingMs(row, NOW)).toBe(86 * 2000);
   });
   it('takes no pace from the parts, which come in several at once', () => {
     const row: BuildStageRow = { name: 'pages', state: 'running', startedAt: NOW - 600_000, done: 3, total: 13 };
@@ -148,25 +141,18 @@ describe('stageRemainingMs', () => {
     );
     expect(stageRemainingMs({ name: 'map', state: 'running', startedAt: NOW - 300_000 }, NOW)).toBe(0);
   });
-  it('treats a decisions row with fewer than 3 done as a plain running row', () => {
-    expect(
-      stageRemainingMs({ name: 'decisions', state: 'running', startedAt: NOW - 41_000, done: 2, total: 150 }, NOW),
-    ).toBe(typical('decisions') - 41_000);
-  });
   it('never counts a start in the future as more than the typical time', () => {
     expect(stageRemainingMs({ name: 'map', state: 'running', startedAt: NOW + 10_000 }, NOW)).toBe(typical('map'));
   });
   it('gives each waiting row a positive typical time', () => {
-    for (const n of ['map', 'decisions', 'pages', 'files'] as const) expect(typical(n), n).toBeGreaterThan(0);
+    for (const n of ['map', 'pages', 'files'] as const) expect(typical(n), n).toBeGreaterThan(0);
   });
 });
 
 describe('totalRemainingMs', () => {
   const waiting = (name: BuildStageRow['name']): BuildStageRow => ({ name, state: 'waiting' });
-  it('is the longest way through: the files, or the map and then the longer of the pages and the history', () => {
-    expect(totalRemainingMs(WAITING_ROWS, NOW)).toBe(
-      Math.max(typical('files'), typical('map') + Math.max(typical('decisions'), typical('pages'))),
-    );
+  it('is the longest way through: the files, or the map and then the pages', () => {
+    expect(totalRemainingMs(WAITING_ROWS, NOW)).toBe(Math.max(typical('files'), typical('map') + typical('pages')));
     const many: BuildStageRow[] = [waiting('map'), waiting('pages'), { name: 'files', state: 'waiting', total: 5000 }];
     expect(totalRemainingMs(many, NOW)).toBe(stageRemainingMs(many[2], NOW));
     const few: BuildStageRow[] = [waiting('map'), waiting('pages'), { name: 'files', state: 'waiting', total: 5 }];
@@ -183,6 +169,25 @@ describe('totalRemainingMs', () => {
   it('is null when the list holds only history', () => {
     expect(totalRemainingMs([{ name: 'history', state: 'waiting' }], NOW)).toBeNull();
     expect(totalRemainingMs([], NOW)).toBeNull();
+  });
+});
+
+describe('the time until ready', () => {
+  it('leaves out the history, which goes on after ready', () => {
+    const pages: BuildStageRow = { name: 'pages', state: 'running', startedAt: NOW - 60_000, done: 9, total: 10 };
+    const files: BuildStageRow = { name: 'files', state: 'running', done: 99, total: 100 };
+    const history: BuildStageRow = {
+      name: 'decisions',
+      state: 'running',
+      startedAt: NOW - 60_000,
+      done: 40,
+      total: 700,
+    };
+    const map: BuildStageRow = { name: 'map', state: 'done', ms: 40_000 };
+    const without = totalRemainingMs([map, pages, files], NOW);
+    expect(without).not.toBeNull();
+    expect(totalRemainingMs([map, history, pages, files], NOW)).toBe(without);
+    expect(totalRemainingMs([map, history], NOW)).toBeNull();
   });
 });
 

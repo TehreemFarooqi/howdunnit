@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { Store } from '../../../../src/main/brain/index/store';
 import { buildEpisodes } from '../../../../src/main/brain/understand/episodes';
 import {
-  DEFAULT_MAX_EPISODES,
   MINING_CONCURRENCY,
   miningMessage,
   mineDecisions,
@@ -24,16 +23,35 @@ import {
   until,
   finish,
 } from '../../../helpers/decision-mining';
+import { instantClock } from '../../../helpers/staged-agent';
+import { CallLimit } from '../../../../src/main/services/temporary';
 
 describe('mining bounds', () => {
-  it('reads at most the limit of pieces of history in one pass, of every kind together, and says how many are left', async () => {
+  it('reads every piece of history in one pass, of every kind together, however many there are', async () => {
     const store = new Store(':memory:');
-    seedMany(store, DEFAULT_MAX_EPISODES + 5);
+    seedMany(store, 700);
     const { call, calls } = scriptedCall([reply()], 0);
     const r = await mineDecisions(deps(store, call));
-    expect(calls).toHaveLength(DEFAULT_MAX_EPISODES);
-    expect(r).toMatchObject({ episodes: DEFAULT_MAX_EPISODES, remaining: 5 });
-    expect(store.decisions.minedEpisodes().size).toBe(DEFAULT_MAX_EPISODES);
+    expect(calls).toHaveLength(700);
+    expect(r).toMatchObject({ episodes: 700, remaining: 0 });
+    expect(store.decisions.minedEpisodes().size).toBe(700);
+  });
+
+  it('keeps to a limit its caller hands in, and opens more once the caller raises the top', async () => {
+    const store = new Store(':memory:');
+    seedMany(store, 40);
+    const limit = new CallLimit(4);
+    const g = gatedCalls();
+    const pass = mineDecisions(deps(store, g.call, { limit }));
+    await until(() => g.active() === 4);
+    await settle();
+    expect(g.active()).toBe(4);
+    limit.raise(16);
+    g.release();
+    await until(() => g.active() === 16);
+    await settle();
+    expect(g.active()).toBe(16);
+    await finish(pass, g.release);
   });
 
   it('has at most the limit of calls in flight at once, started in the order of the pieces', async () => {
@@ -150,6 +168,111 @@ describe('parallel calls and failures', () => {
   });
 });
 
+describe('the calls in flight after a slowdown', () => {
+  it('climb back to the limit with the answers, and never pass it', async () => {
+    const store = new Store(':memory:');
+    seedMany(store, 80);
+    let waited = false;
+    let open = 0;
+    let peak = 0;
+    let peakAfter = 0;
+    let refusals = 3;
+    const call: MiningDeps['call'] = async () => {
+      open += 1;
+      peak = Math.max(peak, open);
+      if (waited) peakAfter = Math.max(peakAfter, open);
+      const refuse = refusals > 0;
+      if (refuse) refusals -= 1;
+      await settle(3);
+      open -= 1;
+      if (refuse) throw Object.assign(new Error('too many requests'), { status: 429 });
+      return { text: reply(), costUsd: 0 };
+    };
+    const clock = instantClock();
+    const sleep = async (ms: number, signal: AbortSignal): Promise<void> => {
+      waited = true;
+      await clock.sleep(ms, signal);
+    };
+    const r = await mineDecisions(deps(store, call, { clock: { ...clock, sleep }, concurrency: 8 }));
+    expect(r).toMatchObject({ episodes: 80, malformed: 0 });
+    expect(peak).toBe(8);
+    expect(peakAfter).toBe(8);
+  });
+});
+
+/** A pass whose every call waits for the test to answer it, to fail it, or to leave it open. */
+function heldPass(total: number, concurrency: number) {
+  const store = new Store(':memory:');
+  seedMany(store, total);
+  const open: Array<{ answer(text?: string): void; fail(err: unknown): void }> = [];
+  let calls = 0;
+  const call: MiningDeps['call'] = () =>
+    new Promise((resolve, reject) => {
+      calls += 1;
+      open.push({ answer: (text = reply()) => resolve({ text, costUsd: 0 }), fail: reject });
+    });
+  let over = false;
+  const pass = mineDecisions(deps(store, call, { concurrency, clock: instantClock() }));
+  void pass.then(
+    () => (over = true),
+    () => (over = true),
+  );
+  const drain = async (): Promise<void> => {
+    while (!over) {
+      for (const c of open.splice(0)) c.answer();
+      await settle();
+    }
+    await pass;
+  };
+  return { open, calls: () => calls, drain };
+}
+const slowDown = (): Error => Object.assign(new Error('too many requests'), { status: 429 });
+
+describe('answers to calls started before a slowdown', () => {
+  it.each([
+    [8, 4],
+    [2, 1],
+  ])('do not count: with %i open and one refused, %i are open afterwards', async (top, next) => {
+    const h = heldPass(3 * top, top);
+    await until(() => h.open.length === top);
+    h.open.shift()!.fail(slowDown());
+    for (const c of h.open.splice(0)) c.answer();
+    await until(() => h.open.length > 0);
+    await settle();
+    expect(h.open).toHaveLength(next);
+    await h.drain();
+  });
+
+  it('a malformed reply counts as an answer towards the climb', async () => {
+    const h = heldPass(8, 2);
+    await until(() => h.open.length === 2);
+    h.open.shift()!.fail(slowDown());
+    h.open.shift()!.answer();
+    await until(() => h.open.length === 1);
+    h.open.shift()!.answer('not json');
+    await settle();
+    expect(h.open).toHaveLength(2);
+    await h.drain();
+  });
+
+  it('a call that ended with no reply does not count towards it', async () => {
+    const h = heldPass(8, 2);
+    await until(() => h.open.length === 2);
+    h.open.shift()!.fail(slowDown());
+    h.open.shift()!.answer();
+    // The refused piece is tried again alone, and times out until it has had its retries.
+    for (let i = 0; i < 3; i++) {
+      await until(() => h.open.length === 1);
+      h.open.shift()!.fail(Object.assign(new Error('timed out'), { name: 'TimeoutError' }));
+    }
+    await until(() => h.open.length > 0);
+    await settle();
+    expect(h.calls()).toBe(6);
+    expect(h.open).toHaveLength(1);
+    await h.drain();
+  });
+});
+
 describe('resuming a pass', () => {
   it('leaves exactly the finished pieces marked when stopped, and the next pass starts with the next piece in the same order', async () => {
     const store = new Store(':memory:');
@@ -224,7 +347,7 @@ describe('resuming a pass', () => {
     const files = ['src/none.ts', 'src/pay.ts', 'src/none.ts', 'src/misc.ts', 'src/pay.ts'];
     seedMany(store, 5, (i) => [files[i]]);
     const { call, calls } = scriptedCall([reply()], 0);
-    const r = await mineDecisions(deps(store, call, { maxEpisodes: 3 }));
+    const r = await mineDecisions(deps(store, call, { shouldStop: () => calls.length >= 3 }));
     // Tier 1 (two pay commits) and then tier 2 (the misc commit) are read; the two with no topic are left.
     expect(calls).toHaveLength(3);
     expect(r.byTier).toEqual({ mined: [2, 1, 0], remaining: [0, 0, 2] });
@@ -264,8 +387,8 @@ describe('resuming a pass', () => {
     ]);
     const exchanges = (): number => store.history.exchangesOf('s1').length + store.history.exchangesOf('s2').length;
     const before = exchanges();
-    const { call } = scriptedCall([reply()], 0);
-    const r = await mineDecisions(deps(store, call, { maxEpisodes: 1 }));
+    const { call, calls } = scriptedCall([reply()], 0);
+    const r = await mineDecisions(deps(store, call, { shouldStop: () => calls.length >= 1 }));
     expect(r).toMatchObject({ episodes: 1, remaining: 1 });
     expect(exchanges()).toBe(before);
     // The newer session was read first; the older one is not mined and is still found by a history search.

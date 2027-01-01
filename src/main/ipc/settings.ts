@@ -1,4 +1,5 @@
 import { barSettingsView, type BarSettings } from '../../shared/bar-settings';
+import { mainSettingsView } from '../../shared/main-settings';
 import { INVOKE_ARGS, IPC } from '../../shared/ipc-contract';
 import { barSettingsPatchSchema } from '../../shared/settings-schema';
 import type { Settings } from '../../shared/types';
@@ -22,7 +23,7 @@ export function applySettingsFrom(
 ): Promise<Settings | BarSettings> {
   if (from === 'main') {
     if (inMeeting && !barSettingsPatchSchema.safeParse(patch).success) throw new UserFacingError(MEETING_RUNNING);
-    return applySettingsPatch(patch);
+    return applySettingsPatch(patch).then(mainSettingsView);
   }
   if (from === 'bar') {
     const own = barSettingsPatchSchema.safeParse(patch);
@@ -36,7 +37,7 @@ export function applySettingsFrom(
 export function registerSettingsIpc(meetingActive: () => boolean): void {
   // The main window reads every setting; the bar is told only the fields it reads (T31). Anything but the main window gets the narrow view.
   handle(IPC.settingsGet, INVOKE_ARGS[IPC.settingsGet], (event) =>
-    senderWindow(event) === 'main' ? settings().get() : barSettingsView(settings().get()),
+    senderWindow(event) === 'main' ? mainSettingsView(settings().get()) : barSettingsView(settings().get()),
   );
   handle(
     IPC.settingsSet,

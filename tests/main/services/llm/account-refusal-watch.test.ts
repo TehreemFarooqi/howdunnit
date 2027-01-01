@@ -15,7 +15,9 @@ const acct = (status: string) => ({
   status,
   plan: null,
   limits: null,
-  used: { meetingMinutes: 0, typedQuestions: 0, newPages: 0, pageUpdates: 0 },
+  used: { meetingMinutes: 0, typedQuestions: 0, projects: 0 },
+  projectWorkUsed: false,
+  answersUsedUp: false,
   resetsAt: '2027-01-01T00:00:00.000Z',
 });
 

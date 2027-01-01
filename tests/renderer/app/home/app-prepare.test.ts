@@ -353,7 +353,13 @@ describe('the page behind the sheet', () => {
 
 describe('card fixes that need consent open the sheet', () => {
   it('prepare and read open the sheet; continue builds with consent already given; catch-up runs the one catch-up action', () => {
-    expect(FIX_ACTION).toEqual({ prepare: 'sheet', read: 'sheet', continue: 'build', 'catch-up': 'catch-up' });
+    expect(FIX_ACTION).toEqual({
+      prepare: 'sheet',
+      read: 'sheet',
+      continue: 'build',
+      history: 'build',
+      'catch-up': 'catch-up',
+    });
   });
 });
 

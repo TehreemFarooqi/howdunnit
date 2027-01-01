@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AudioSources } from '../../../../src/main/services/meeting/meeting-audio';
-import { MeetingRun } from '../../../../src/main/services/meeting/meeting-run';
+import { MeetingRun, noCounts } from '../../../../src/main/services/meeting/meeting-run';
 
 const note = {
   projectId: 'p1',
@@ -19,6 +19,8 @@ const make = (over: Partial<ConstructorParameters<typeof MeetingRun>[0]> = {}) =
     openFailed: 'OPEN-FAILED',
     onTopicsMoved: () => undefined,
     listening: () => true,
+    account: null,
+    counts: noCounts(),
     deps: { now: () => 0, windowChars: () => 4000, answerDestination: () => 'anthropic' },
     ...over,
   });

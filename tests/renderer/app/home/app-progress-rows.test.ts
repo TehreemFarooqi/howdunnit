@@ -42,15 +42,20 @@ const status = (over: Partial<NotesStatus> = {}): NotesStatus =>
 /** The estimates of the four build stages before anything is known of them, as the card shows them. */
 const typicalEstimates = (): string[] => {
   const typical = estimateStages({});
-  return [typical.map, typical.decisions, typical.pages, typical.files].map((e) => remainingText(e.seconds * 1000));
+  const of = (e: { seconds: number }): string => remainingText(e.seconds * 1000);
+  // The history goes on after ready: its row has no time.
+  return [of(typical.map), '', of(typical.pages), of(typical.files)];
 };
 /** The range every screen gives before the files are counted. */
 const TYPICAL_RANGE_LEFT = `About ${rangeText(TYPICAL_PREPARE_MINUTES.min, TYPICAL_PREPARE_MINUTES.max)} min left`;
 /** The project of these tests has no count of files with the code role. */
 const EST = estimateStages({});
 /** The time left for these rows and this clock: the longest way through them, the stages running side by side. */
-const longest = (rows: BuildStageRow[]): string =>
-  `About ${Math.round(totalRemainingMs(rows, NOW, EST)! / 60_000)} min left`;
+const longest = (rows: BuildStageRow[]): string => {
+  // The card estimates from the build's own count of the files.
+  const est = estimateStages({ codeRoleFiles: rows.find((r) => r.name === 'files')?.total });
+  return `About ${Math.round(totalRemainingMs(rows, NOW, est)! / 60_000)} min left`;
+};
 
 const done = (name: BuildStageRow['name'], ms: number, extra: Partial<BuildStageRow> = {}): BuildStageRow => ({
   name,
@@ -119,11 +124,11 @@ describe('progressView: preparing', () => {
       waiting('files'),
     ];
     const v = progressView(project(), status({ progress: progress({ rows }) }), null, NOW)!;
-    // The decisions row runs at its own pace (64 done in 128 s, 86 left); the waiting rows follow the typical estimates.
+    // The history row has its count and no time; the waiting rows follow the typical estimates.
     expect(v.rows.map((r) => [r.key, r.state, r.time, r.estimate])).toEqual([
       ['index', 'done', '', ''],
       ['map', 'done', '2 min 5 s', ''],
-      ['decisions', 'running', '', 'about 3 min'],
+      ['decisions', 'running', '', ''],
       ['pages', 'waiting', '', remainingText(stageRemainingMs(rows[2], NOW, EST))],
       ['files', 'waiting', '', remainingText(EST.files.seconds * 1000)],
     ]);
@@ -136,7 +141,7 @@ describe('progressView: preparing', () => {
   });
 
   it('the total is the longest way through what each row still needs', () => {
-    // A row with three or more done runs at its own pace; the files run beside the other three.
+    // The files run beside the map and the pages.
     const mapAndHistory: BuildStageRow[] = [
       done('map', 50_000),
       running('decisions', NOW - 128_000, { done: 64, total: 150 }),
@@ -233,13 +238,13 @@ describe('progressView: preparing', () => {
     expect(missing.left).toBeNull();
     const on = progressView(project(), status({ progress: progress({ rows, estimated: true }) }), null, NOW)!;
     expect(on.left).not.toBeNull();
-    expect(on.rows[2].estimate).toBe('about 3 min');
+    expect(on.rows[2].estimate).toBe('');
   });
 
   it('while the folder is read before a build the waiting rows keep their typical estimates', () => {
     const v = progressView(project({ indexing: true, summary: null }), null, { ...reading, thenBuild: true }, NOW)!;
     expect(v.left).not.toBeNull();
-    expect(v.rows.slice(1).every((r) => r.estimate !== '')).toBe(true);
+    expect(v.rows.slice(1).map((r) => r.estimate)).toEqual(typicalEstimates());
   });
 
   it('has no index row without a summary', () => {
@@ -383,6 +388,11 @@ describe('backgroundLine', () => {
     expect(backgroundLine(ready([done('files', 1), running('history', NOW, { done: 20, total: 86 })]))).toContain(
       '20 of 86',
     );
+  });
+  it('counts the history under way, and says something else when no stage is running', () => {
+    const reading = backgroundLine(ready([running('history', NOW, { done: 40, total: 700 })]));
+    expect(reading).toContain('40 of 700');
+    expect(backgroundLine(ready([done('files', 1)]))).not.toBe(reading);
   });
   it('leaves the counts out when they are unknown', () => {
     const noCount = backgroundLine(ready([running('history', NOW)]))!;

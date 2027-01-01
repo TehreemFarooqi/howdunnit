@@ -17,7 +17,7 @@ import {
   type GuideScript,
 } from '../../../../helpers/guide-agent';
 import { outOfDate } from '../../../../helpers/changed';
-import { seed } from '../../../../helpers/decision-mining';
+import { seed, seedMany } from '../../../../helpers/decision-mining';
 import { fakeEmbedder } from '../../../../helpers/fake-embedder';
 import { buildDeps, FILES } from '../../../../helpers/staged-agent';
 
@@ -85,7 +85,6 @@ describe('a whole preparation', () => {
       ['decisions', 'done'],
       ['pages', 'done'],
       ['files', 'done'],
-      ['history', 'done'],
     ]);
     expect(progress.at(-1)!.refresh).toBeUndefined();
     expect(rows.find((r) => r.name === 'pages')).toMatchObject({ done: 6, total: 6 });
@@ -413,14 +412,42 @@ describe('a whole preparation', () => {
     expect(store.notes.get('system')).toBeUndefined();
   });
 
-  it('writes no part when the room is short of what is missing, the closing chapters still, and says how many wait', async () => {
+  it('has four history calls open at once while the files are read, and more once they have ended', async () => {
     const store = made();
-    const { out, agent, rows } = await prepare(store, {}, { pageRoom: async () => ({ newPages: 2, pageUpdates: 0 }) });
-    expect(agent.of('parts')).toEqual([]);
-    expect(agent.of('chapters')).toHaveLength(1);
-    expect(out.reason).toBe('plan-pages');
-    expect(out.message).toContain(`${TITLES.length} pages`);
-    expect(rows.find((r) => r.name === 'pages')).toMatchObject({ done: 1, total: 1 });
+    seedMany(store, 60);
+    const files = gate();
+    const waiting: Array<() => void> = [];
+    let asked = 0;
+    const running = prepare(store, {
+      onCall: (c) => {
+        if (c.kind === 'files') return files.wait;
+        if (c.kind !== 'mining') return undefined;
+        asked += 1;
+        return new Promise<void>((resolve) => waiting.push(resolve));
+      },
+    });
+    const turn = () => new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.waitFor(() => expect(waiting).toHaveLength(4));
+    for (let i = 0; i < 3; i++) {
+      for (const answer of waiting.splice(0)) answer();
+      await vi.waitFor(() => expect(waiting.length).toBeGreaterThanOrEqual(4));
+      await turn();
+      expect(waiting).toHaveLength(4);
+    }
+    files.open();
+    await vi.waitFor(async () => {
+      waiting.shift()?.();
+      await turn();
+      expect(waiting).toHaveLength(16);
+    });
+    let done = false;
+    void running.then(() => (done = true));
+    while (!done) {
+      for (const answer of waiting.splice(0)) answer();
+      await turn();
+    }
+    expect((await running).out.reason).toBe('finished');
+    expect(asked).toBe(60);
   });
 
   it('keeps saying which pages it is updating while the history is read', async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runPool, type PoolJob } from '../../../../../src/main/services/notes/build/pool';
 import type { BuildContext, PageOutcome, StopReason } from '../../../../../src/main/services/notes/build/types';
-import { TEMPORARY_GIVE_UP_MS, type Clock } from '../../../../../src/main/services/temporary';
+import { CallLimit, TEMPORARY_GIVE_UP_MS, type Clock } from '../../../../../src/main/services/temporary';
 import { instantClock } from '../../../../helpers/staged-agent';
 
 // The calls of a stage that go side by side, when the provider has trouble: the parts of the guide and the batches of
@@ -34,7 +34,7 @@ const job = (id: string, times: number, at: (id: string) => void = () => {}): Po
   },
 });
 const pool = (ctx: BuildContext, jobs: PoolJob[], now = 1, ended: string[] = []) =>
-  runPool(jobs, { ctx, concurrency: { now }, ended: (j) => void ended.push(j.id) });
+  runPool(jobs, { ctx, concurrency: new CallLimit(now), ended: (j) => void ended.push(j.id) });
 
 describe('the pool when the provider has trouble', () => {
   it('starts nothing during the wait', async () => {
@@ -101,12 +101,68 @@ describe('the pool when the provider has trouble', () => {
   });
 });
 
+describe('the number the pool has open after a slowdown', () => {
+  it('climbs back to the top with the answers, and never passes it', async () => {
+    const clock = instantClock();
+    let waited = false;
+    const ctx = context({ ...clock, sleep: async (ms, signal) => ((waited = true), clock.sleep(ms, signal)) });
+    let open = 0;
+    let peak = 0;
+    let peakAfter = 0;
+    let refusals = 3;
+    const jobs: PoolJob[] = Array.from({ length: 80 }, (_, i) => ({
+      id: `j${i}`,
+      run: async () => {
+        open += 1;
+        peak = Math.max(peak, open);
+        if (waited) peakAfter = Math.max(peakAfter, open);
+        const refuse = refusals > 0;
+        if (refuse) refusals -= 1;
+        await new Promise((resolve) => setImmediate(resolve));
+        open -= 1;
+        return refuse ? busy : written;
+      },
+    }));
+    expect((await pool(ctx, jobs, 8)).stop).toBeNull();
+    expect(peak).toBe(8);
+    expect(peakAfter).toBe(8);
+  });
+});
+
+describe('answers to calls started before a slowdown', () => {
+  it.each([
+    [8, 4],
+    [2, 1],
+  ])('do not count: with %i open and one refused, the next ones open %i', async (top, next) => {
+    const began: string[] = [];
+    const settle: Array<(o: PageOutcome) => void> = [];
+    const jobs: PoolJob[] = Array.from({ length: 3 * top }, (_, i) => ({
+      id: `j${i}`,
+      run: () => new Promise<PageOutcome>((resolve) => (settle.push(resolve), void began.push(`j${i}`))),
+    }));
+    let done = false;
+    const running = pool(context(instantClock()), jobs, top).finally(() => (done = true));
+    const rest = () => new Promise((resolve) => setImmediate(resolve));
+    await vi.waitFor(() => expect(began).toHaveLength(top));
+    settle.shift()!(busy);
+    for (const end of settle.splice(0)) end(written);
+    await vi.waitFor(() => expect(began.length).toBeGreaterThan(top));
+    await rest();
+    expect(began).toHaveLength(top + next);
+    while (!done) {
+      for (const end of settle.splice(0)) end(written);
+      await rest();
+    }
+    expect((await running).stop).toBeNull();
+  });
+});
+
 describe('the pool while the cache is cold', () => {
   /** Jobs that run until the test settles them, and a lead the test begins. */
-  function held() {
+  function held(ids = ['a', 'b', 'c']) {
     const began: string[] = [];
     const settle = new Map<string, (o: PageOutcome) => void>();
-    const jobs = ['a', 'b', 'c'].map((id) => ({
+    const jobs = ids.map((id) => ({
       id,
       run: () => new Promise<PageOutcome>((resolve) => (settle.set(id, resolve), void began.push(id))),
     }));
@@ -115,7 +171,7 @@ describe('the pool while the cache is cold', () => {
     return { began, settle, jobs, lead, reply };
   }
   const run = (h: ReturnType<typeof held>, ctx = context(instantClock())) =>
-    runPool(h.jobs, { ctx, concurrency: { now: 3 }, lead: h.lead, ended: () => {} });
+    runPool(h.jobs, { ctx, concurrency: new CallLimit(3), lead: h.lead, ended: () => {} });
   const starts = (h: ReturnType<typeof held>, ids: string[]) => vi.waitFor(() => expect(h.began).toEqual(ids));
   const rest = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -132,7 +188,7 @@ describe('the pool while the cache is cold', () => {
   });
 
   it('keeps a lead that waits and tries again as the lead', async () => {
-    const h = held();
+    const h = held(['a', 'b', 'c', 'd']);
     const running = run(h);
     await starts(h, ['a']);
     h.settle.get('a')!(busy);
@@ -140,11 +196,14 @@ describe('the pool while the cache is cold', () => {
     await rest();
     expect(h.began).toEqual(['a', 'a']);
     h.settle.get('a')!(written);
-    // Trouble halved the pool to one, as it does when warm.
-    await starts(h, ['a', 'a', 'b']);
-    h.settle.get('b')!(written);
+    // Trouble halved the pool to one, as it does when warm, and the lead's answer brings it back to two, not three.
     await starts(h, ['a', 'a', 'b', 'c']);
+    await rest();
+    expect(h.began).toEqual(['a', 'a', 'b', 'c']);
+    h.settle.get('b')!(written);
+    await starts(h, ['a', 'a', 'b', 'c', 'd']);
     h.settle.get('c')!(written);
+    h.settle.get('d')!(written);
     await running;
   });
 

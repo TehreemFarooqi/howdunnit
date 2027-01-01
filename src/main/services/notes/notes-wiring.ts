@@ -1,9 +1,12 @@
+import { startRun } from '../account/run-log';
 import { existsSync } from 'node:fs';
 import { notesModelFor } from '../../../shared/models';
 import { isMeetingRunning } from '../../../shared/meeting-state';
 import { usesCustomAddress } from '../../../shared/provider-endpoints';
 import { accountAvailable } from '../../../shared/flavour';
-import { planCheckOf, type AccountReader } from '../../../shared/plan-room';
+import { knownResetsAt } from '../account/reset-day';
+import type { ServerAccountStatus } from '../../../shared/types';
+import { lastReadHadPlan, planCheckOf, type AccountReader } from '../account/plan-gate';
 import { isAccountProviderId, isProviderId } from '../../../shared/providers';
 import type { Settings } from '../../../shared/types';
 import { Store } from '../../brain/index/store';
@@ -12,7 +15,7 @@ import { pricingOf } from '../llm/prices';
 import { getLlmProvider } from '../llm/registry';
 import type { MeetingService } from '../meeting/meeting';
 import type { NotesDeps, NotesRun } from './notes';
-import { getProject, indexPathFor } from '../project/projects';
+import { getProject, indexPathFor, accountProjectOf, forgetAccountProject } from '../project/projects';
 import { providerContext } from '../config/provider-context';
 import { embedderWhenLoaded } from './semantic';
 import { holdIndex } from './semantic-sync';
@@ -49,6 +52,15 @@ export function realNotesDeps(
   shared: { meeting(): Pick<MeetingService, 'status'>; account?(): AccountReader | null },
   o: NotesOverrides = {},
 ): NotesDeps {
+  /** The account as it reads now, or null when the account is not what the work runs on, or it cannot be read. */
+  const accountStatus = async (): Promise<ServerAccountStatus | null> => {
+    if (!accountAvailable() || !isAccountProviderId(settings().get().llm.provider)) return null;
+    try {
+      return (await shared.account?.()?.status()) ?? null;
+    } catch {
+      return null;
+    }
+  };
   return {
     project: (id) => {
       const p = getProject(id);
@@ -73,19 +85,17 @@ export function realNotesDeps(
     isIndexing,
     meetingActive: () => isMeetingRunning(shared.meeting().status().state),
     plan: async () => {
-      if (!accountAvailable() || !isAccountProviderId(settings().get().llm.provider)) return { kind: 'none' };
-      const reader = shared.account?.() ?? null;
-      if (!reader) return { kind: 'none' };
-      try {
-        return planCheckOf(await reader.status());
-      } catch {
-        return { kind: 'none' };
-      }
+      const status = await accountStatus();
+      return status ? planCheckOf(status) : { kind: 'none' };
     },
-    projectIds: () =>
-      settings()
-        .get()
-        .projects.map((p) => p.id),
+    hasPlan: lastReadHadPlan,
+    hasProjectPlace: (id) => accountProjectOf(id) !== null,
+    forgetProjectPlace: (id) => forgetAccountProject(id),
+    startRun: (kind, id) => startRun(kind, id),
+    resetsAt: async () => {
+      await accountStatus();
+      return knownResetsAt();
+    },
     maxRetries: o.maxRetries,
     embedder: embedderWhenLoaded,
     vectorSyncGuard: (id) => holdIndex(indexPathFor(id)),

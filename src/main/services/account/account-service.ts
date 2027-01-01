@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { newSignIn, type PendingSignIn } from './pkce';
+import { noteResetsAt } from './reset-day';
+import { notePlanRead } from './plan-gate';
 import { accountReasonOfResponse } from '../../../shared/account-reasons';
 import type { AccountResult, AccountSignedOut, ServerAccountStatus } from '../../../shared/types';
 import { normalisePastedCode, parseHandBack } from './hand-back';
@@ -46,11 +48,11 @@ const accountBody = z
     email: z.string().min(1).max(320),
     status: z.enum(['pending', 'active', 'stopped']),
     plan: z.object({ id: z.string().min(1).max(64), name: z.string().min(1).max(64) }).nullable(),
-    limits: z
-      .object({ meetingMinutes: count, typedQuestions: count, newPages: count, pageUpdates: count, projects: count })
-      .nullable(),
-    used: z.object({ meetingMinutes: count, typedQuestions: count, newPages: count, pageUpdates: count }),
-    resetsAt: z.iso.datetime(),
+    limits: z.object({ meetingMinutes: count, typedQuestions: count, projects: count }).nullable(),
+    used: z.object({ meetingMinutes: count, typedQuestions: count, projects: count }),
+    projectWorkUsed: z.boolean(),
+    answersUsedUp: z.boolean(),
+    resetsAt: z.iso.datetime().nullable(),
     billing: billingBody.nullable().optional(),
   })
   .refine((b) => b.status !== 'active' || (b.plan !== null && b.limits !== null));
@@ -155,6 +157,8 @@ export class AccountService {
         this.pending = null;
         this.handBackFailed = undefined;
         held.token = this.deps.readToken();
+        noteResetsAt(null);
+        notePlanRead({ signedIn: false });
         try {
           await this.deps.clearToken();
         } finally {
@@ -174,6 +178,7 @@ export class AccountService {
    */
   async status(): Promise<ServerAccountStatus> {
     const s = await this.statusFor(true);
+    notePlanRead(s);
     return !s.signedIn && this.handBackFailed ? { signedIn: false, signInFailed: this.handBackFailed } : s;
   }
 
@@ -244,6 +249,7 @@ export class AccountService {
       return { signedIn: true, unavailable: 'unreadable' };
     }
     const parsed = accountBody.safeParse(json);
+    if (parsed.success) noteResetsAt(parsed.data.resetsAt);
     return parsed.success ? { signedIn: true, ...parsed.data } : { signedIn: true, unavailable: 'unreadable' };
   }
 

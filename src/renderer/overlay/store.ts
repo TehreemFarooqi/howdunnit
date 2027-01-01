@@ -3,7 +3,14 @@ import type { MeetingNoticeCode, SourceName } from '../../shared/audio';
 import type { BarSettings } from '../../shared/bar-settings';
 import type { HeardTurn, MeetingStatus } from '../../shared/types';
 import { rememberQuestion } from './bar-view';
-import { noticeCodesShown, noticeSentence, sawOwnMeeting, stateNotices, type CaptureFailed } from './status';
+import {
+  noticeCodesShown,
+  noticeSentence,
+  pausedLine,
+  sawOwnMeeting,
+  stateNotices,
+  type CaptureFailed,
+} from './status';
 
 interface OverlayState {
   /** Only the fields the bar reads: main gives this page no other setting (T31). */
@@ -89,9 +96,14 @@ export const useOverlayStore = create<OverlayState>((set) => ({
   setMeeting: (meeting, now = Date.now()) =>
     set((s) => {
       // A sentence from main's state is news as a new notice code is, so a collapsed bar comes back for it (bar-view.ts), once.
-      const news = stateNotices(meeting).filter((n) => !s.told.includes(n));
+      // Each pause is news of its own: its line is forgotten once the pause is over.
+      const over = !meeting.paused && s.meeting.paused ? pausedLine(s.meeting.paused.minutes) : null;
+      const told = over ? s.told.filter((n) => n !== over) : s.told;
+      const lines = [...stateNotices(meeting), ...(meeting.paused ? [pausedLine(meeting.paused.minutes)] : [])];
+      const news = lines.filter((n) => !told.includes(n));
       return {
-        ...(news.length > 0 ? { noticeSeq: s.noticeSeq + 1, told: [...s.told, ...news] } : {}),
+        told: news.length > 0 ? [...told, ...news] : told,
+        ...(news.length > 0 ? { noticeSeq: s.noticeSeq + 1 } : {}),
         meeting,
         ownMeetingSeen: sawOwnMeeting(s.ownMeetingSeen, meeting),
         listeningSince: meeting.state === 'listening' ? (s.listeningSince ?? now) : null,

@@ -136,7 +136,8 @@ describe('the build and the section vectors', () => {
         },
       }),
     );
-    expect(r.reason).toBe('consent');
+    // The project was ready already, so the build stays finished.
+    expect(r.reason).toBe('finished');
     // The syncs saw the stop: nothing was embedded, and no sync is running now.
     expect(embedder.calls).toHaveLength(before!);
     expect(sectionVectors(store, M)).toEqual([]);

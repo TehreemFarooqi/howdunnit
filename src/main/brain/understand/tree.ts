@@ -4,7 +4,6 @@ import {
   GUIDE_DUE_KEY,
   GUIDE_GONE_KEY,
   GUIDE_HELD_KEY,
-  GUIDE_KEYS_KEY,
   GUIDE_ROOM_KEY,
   GUIDE_UNREWRITTEN_KEY,
 } from './guide/kept';
@@ -155,7 +154,6 @@ export class NoteTree {
     this.store.notes.clearAll([
       GUIDE_HELD_KEY,
       GUIDE_DUE_KEY,
-      GUIDE_KEYS_KEY,
       GUIDE_GONE_KEY,
       GUIDE_ROOM_KEY,
       GUIDE_DECLINED_KEY,

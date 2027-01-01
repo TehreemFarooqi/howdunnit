@@ -537,7 +537,7 @@ describe('records made under older rules are mined again', () => {
     expect(store.decisions.all()).toHaveLength(1);
   });
 
-  it('stays inside the cap: only that many episodes are mined again in one pass', async () => {
+  it('mines every episode made under older rules again in one pass', async () => {
     const store = new Store(':memory:');
     store.docs.replaceSource(
       'git',
@@ -552,9 +552,9 @@ describe('records made under older rules are mined again', () => {
     );
     for (const ep of buildEpisodes(store)) store.decisions.putDecisions({ id: ep.id, hash: ep.hash, rules: 0 }, []);
     expect(buildEpisodes(store)).toHaveLength(3);
-    const r = await mineDecisions(deps(store, [reply()], { maxEpisodes: 2 }));
-    expect(r.episodes).toBe(2);
-    expect(buildEpisodes(store)).toHaveLength(1);
+    const r = await mineDecisions(deps(store, [reply()]));
+    expect(r.episodes).toBe(3);
+    expect(buildEpisodes(store)).toHaveLength(0);
   });
 
   it('counts an episode stored without a rules version as older', () => {

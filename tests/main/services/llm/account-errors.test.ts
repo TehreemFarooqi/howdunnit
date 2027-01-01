@@ -44,12 +44,15 @@ const STATUS: Record<AccountReason, number> = {
   account_stopped: 403,
   hosted_paused: 403,
   allowance_used: 402,
+  answers_used: 402,
+  typed_used: 402,
+  meeting_elsewhere: 409,
   rate_limited: 403,
   model_not_allowed: 400,
   request_not_allowed: 400,
-  typed_questions_used: 402,
-  new_pages_used: 402,
-  page_updates_used: 402,
+  project_work_used: 402,
+  history_waits: 402,
+  projects_used: 402,
 };
 
 const body = (type: string) => ({ type: 'error', error: { type, message: 'm' } });

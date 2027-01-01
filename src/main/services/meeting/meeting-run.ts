@@ -1,8 +1,11 @@
+import type { EarlyAnswer } from './early-answer';
+import type { AccountRun } from '../account/run-log';
 import { MeetingContext } from '../../brain/meeting/context';
 import { TranscriptTail } from '../../brain/meeting/transcript';
 import { AnswerKey } from './meeting-answer-key';
 import type { AudioSources } from './meeting-audio';
 import type { MeetingAgreement } from './meeting-agreement';
+import type { SilenceWatch } from './meeting-silence';
 import { QuestionDetector, type DetectorDeps } from './meeting-questions';
 import type { Problem } from '../ask/answer-runner';
 import { attempt } from './meeting-steps';
@@ -26,6 +29,8 @@ export interface RunInit {
   onProblem?(): void;
   /** This meeting is the current one and listening. */
   listening(): boolean;
+  account: AccountRun | null;
+  counts: MeetingCounts;
   /** What the question detector and the check of the destination read from the service, and nothing else (see `runDeps`). */
   deps: RunDeps;
 }
@@ -34,12 +39,17 @@ export interface RunInit {
 export type RunDeps = DetectorDeps & Pick<MeetingDeps, 'answerDestination' | 'onAutoPaused'>;
 
 /** Picks the members a run uses out of the service's deps, so the run holds those and not the whole set. */
-export function runDeps(d: MeetingDeps): RunDeps {
+export function runDeps(d: MeetingDeps, account: AccountRun | null, counts: MeetingCounts): RunDeps {
+  const { questionCall, startEarlyAnswer } = d;
   return {
-    questionCall: d.questionCall,
+    // With an account run, the calls made for this meeting carry it.
+    questionCall: account && questionCall ? (call, signal) => questionCall(call, signal, account) : questionCall,
     questionVector: d.questionVector,
     autoAnswer: d.autoAnswer,
-    startEarlyAnswer: d.startEarlyAnswer,
+    startEarlyAnswer:
+      account && startEarlyAnswer
+        ? (input) => countingDrops(startEarlyAnswer({ ...input, account }), counts)
+        : startEarlyAnswer,
     onAutoQuestion: d.onAutoQuestion,
     now: d.now,
     windowChars: d.windowChars,
@@ -48,10 +58,40 @@ export function runDeps(d: MeetingDeps): RunDeps {
   };
 }
 
+/** What a meeting counts for the report of its account run. */
+export interface MeetingCounts {
+  turns: number;
+  answersAuto: number;
+  answersAsked: number;
+  answersDropped: number;
+}
+
+export const noCounts = (): MeetingCounts => ({ turns: 0, answersAuto: 0, answersAsked: 0, answersDropped: 0 });
+
+/** An early answer that is dropped before its turn is confirmed is counted, once. */
+function countingDrops(early: EarlyAnswer | null, counts: MeetingCounts): EarlyAnswer | null {
+  if (!early) return null;
+  let settled = false;
+  return {
+    attach: (to) => {
+      settled = true;
+      return early.attach(to);
+    },
+    cancel: () => {
+      if (!settled) counts.answersDropped += 1;
+      settled = true;
+      early.cancel();
+    },
+  };
+}
+
 /** Everything one meeting holds, from its start to its end. A start makes one; teardown drops it, so the next meeting starts with nothing. */
 export class MeetingRun {
   readonly id: number;
   readonly owner: number;
+  /** The account run of this meeting, made at its start; null without an account. */
+  readonly account: AccountRun | null;
+  readonly counts: MeetingCounts;
   /** The project this meeting's agreement named, for its whole life, whatever the settings say later. */
   readonly project: string;
   /** The speech provider's name, for this meeting's failure sentences. */
@@ -69,6 +109,8 @@ export class MeetingRun {
   /** Which feature notes the conversation is about. In memory, cleared when the meeting ends. */
   readonly topic: MeetingContext;
   hotkeyAt: number | null = null;
+  /** The clock over the quiet of this meeting, made when it starts to listen. */
+  silence: SilenceWatch | null = null;
   /** Stops the cache request of this meeting when it ends. */
   warmAbort: AbortController | null = null;
   /**
@@ -94,6 +136,8 @@ export class MeetingRun {
   constructor(init: RunInit) {
     this.id = init.id;
     this.owner = init.owner;
+    this.account = init.account;
+    this.counts = init.counts;
     this.project = init.note.projectId;
     this.speechName = init.speechName;
     this.openFailed = init.openFailed;
@@ -177,6 +221,8 @@ export class MeetingRun {
     // Numbers only: no topic id, title or word of speech.
     if (answers > 0) console.log(`[meeting] answers: ${answers}, gaps: ${gaps}`);
     this.topic.clear();
+    this.silence?.stop();
+    this.silence = null;
     this.warmAbort?.abort();
     this.warmAbort = null;
     this.questions.release();

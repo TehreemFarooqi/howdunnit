@@ -1,3 +1,4 @@
+import { freeProjectPlace } from '../services/account/run-log';
 import { BrowserWindow } from 'electron';
 import { join } from 'node:path';
 import { markCursorNoticeDeliveredAtPath } from '../brain/index/coverage';
@@ -11,6 +12,7 @@ import {
   listProjects,
   pickProject,
   removeProject,
+  accountProjectOf,
   setActiveProject,
   STOP_WORK_FIRST,
 } from '../services/project/projects';
@@ -287,6 +289,8 @@ export interface RemoveDeps {
   /** The meeting bar exists. It is made when the agreement is accepted, while the meeting's state is still idle. */
   barExists(): boolean;
   notes: Pick<NotesService, 'status' | 'forget'>;
+  /** Tells the account server a removed project's place is free, without waiting for it. */
+  freePlace(project: string): void;
 }
 
 const realRemove = (barExistsNow: () => boolean = barExists): RemoveDeps => ({
@@ -294,6 +298,7 @@ const realRemove = (barExistsNow: () => boolean = barExists): RemoveDeps => ({
   barExists: barExistsNow,
   connectBusy: () => connectService?.inFlight === true || catchUpService?.inFlight === true,
   notes: getNotes(),
+  freePlace: (project) => freeProjectPlace(project),
 });
 
 /** Does the notes build of this project run? A status that cannot be read (unknown id) counts as not running. */
@@ -314,8 +319,11 @@ export function registerProjectRemoveIpc(deps: RemoveDeps = realRemove()): void 
     const meeting = deps.meetingState();
     if (isMeetingRunning(meeting) || deps.barExists() || deps.connectBusy() || notesRunning(deps.notes, id))
       throw new UserFacingError(STOP_WORK_FIRST);
+    // Read before the entry goes: the number is kept with it.
+    const place = accountProjectOf(id);
     removeProject(id);
     deps.notes.forget(id);
+    if (place) deps.freePlace(place);
   });
 }
 

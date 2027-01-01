@@ -171,3 +171,45 @@ describe('what a provider reply is taken to be', () => {
     expect(classifyAgentError(err, 'howdunnit').category).toBe(category);
   });
 });
+
+describe('a fault of the app itself and one of the provider', () => {
+  const named = (name: string, over: Record<string, unknown> = {}): Error =>
+    Object.assign(new Error('x'), { name, ...over });
+  it.each<[string, unknown, string]>([
+    ['a TypeError', new TypeError('Cannot read properties of undefined'), 'app error'],
+    ['a RangeError', new RangeError('Invalid array length'), 'app error'],
+    ['a ReferenceError', new ReferenceError('x is not defined'), 'app error'],
+    ['a SQLite error', named('Error', { code: 'ERR_SQLITE_ERROR' }), 'app error'],
+    ['a lost connection, which fetch throws as a TypeError', new TypeError('fetch failed'), 'network'],
+    ['a connection that broke under a reply', new TypeError('terminated'), 'network'],
+    ['an error of the AI SDK with no status', named('AI_InvalidResponseDataError'), 'provider error'],
+    ['a TypeError the AI SDK wraps', named('AI_APICallError', { cause: new TypeError('x') }), 'provider error'],
+    ['a TypeError with a status', Object.assign(new TypeError('x'), { statusCode: 418 }), 'request refused'],
+    ['a TypeError with a provider body', Object.assign(new TypeError('x'), { responseBody: '{}' }), 'provider error'],
+    ['any other error', new Error('something'), 'provider error'],
+  ])('tells them apart: %s', (_name, err, category) => {
+    expect(classifyAgentError(err, 'anthropic').category).toBe(category);
+  });
+});
+
+describe('a fault that names what the person can mend', () => {
+  /** What the platform itself throws while a request is built, as the client libraries pass it on. */
+  const thrownBy = (fn: () => unknown): unknown => {
+    try {
+      fn();
+    } catch (err) {
+      return err;
+    }
+    throw new Error('nothing was thrown');
+  };
+  it.each(['k\nx', 'k\u2026x', 'network\0'])('takes a key no header may hold for a refused key: %j', (key) => {
+    const err = thrownBy(() => new Headers({ 'x-api-key': key }));
+    expect(classifyAgentError(err, 'anthropic').category).toBe('auth');
+    expect(classifyAgentError(err, 'howdunnit').category).toBe('account:not_signed_in');
+  });
+
+  it('tells a full disk from a fault of its own', () => {
+    const full = Object.assign(new Error('database or disk is full'), { code: 'ERR_SQLITE_ERROR', errcode: 13 });
+    expect(classifyAgentError(full, 'anthropic').category).toBe('disk full');
+  });
+});

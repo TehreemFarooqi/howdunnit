@@ -1,3 +1,5 @@
+import { runHeaders } from './provider';
+import { isAccountProviderId } from '../../../shared/providers';
 import type Anthropic from '@anthropic-ai/sdk';
 import {
   ACCOUNT_SENTENCES,
@@ -245,7 +247,10 @@ export function makeAnthropicVendor<Id extends string>(o: {
       let finished = false;
       let stopReason: string | null | undefined;
 
-      const stream = await client.messages.create(toAnthropicParams(req), { signal: ctx.signal });
+      const stream = await client.messages.create(toAnthropicParams(req), {
+        signal: ctx.signal,
+        ...(ctx.run && isAccountProviderId(o.id) ? { headers: runHeaders(ctx.run) } : {}),
+      });
 
       for await (const event of stream) {
         if (event.type === 'message_start') {

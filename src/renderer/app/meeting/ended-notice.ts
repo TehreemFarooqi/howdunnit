@@ -9,14 +9,17 @@ export interface EndedNotice {
 
 export interface EndedState {
   notice: EndedNotice | null;
-  /** How many `meeting:ended` events the page has seen. */
+  /** How many `meeting:ended` events with a message the page has seen. */
   count: number;
   /** The notice has been drawn once as an alert; after that it is plain text, so a screen reader does not hear it again on every return to Home. */
   announced: boolean;
 }
 
 export type EndedAction =
-  { type: 'event'; message: string } | { type: 'dismiss' } | { type: 'shown' } | { type: 'agreed'; nAtPress: number };
+  | { type: 'event'; message: string | null }
+  | { type: 'dismiss' }
+  | { type: 'shown' }
+  | { type: 'agreed'; nAtPress: number };
 
 export const INITIAL_ENDED: EndedState = { notice: null, count: 0, announced: false };
 
@@ -31,6 +34,7 @@ export function noticeAfterAgree(notice: EndedNotice | null, nAtPress: number): 
 export function endedReducer(s: EndedState, a: EndedAction): EndedState {
   switch (a.type) {
     case 'event':
+      if (a.message === null) return s;
       return { notice: { message: a.message, n: s.count + 1 }, count: s.count + 1, announced: false };
     case 'dismiss':
       return s.notice === null ? s : { ...s, notice: null, announced: false };

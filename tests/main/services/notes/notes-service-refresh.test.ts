@@ -4,6 +4,7 @@ import { NoteTree } from '../../../../src/main/brain/understand/tree';
 import type { NotesService } from '../../../../src/main/services/notes/notes';
 import { OUT_OF_DATE, STILL_OUT_OF_DATE, type NotesDeps } from '../../../../src/main/services/notes/notes';
 import { buildNotes } from '../../../../src/main/services/notes/build/orchestrator';
+import { unreportedChanges } from '../../../../src/main/services/notes/run-report';
 import { writtenBefore } from '../../../helpers/changed';
 import { anewReply } from '../../../helpers/guide-agent';
 import { rawSql } from '../../../helpers/raw-sql';
@@ -58,6 +59,17 @@ describe('refresh after indexing', () => {
 
   beforeEach(() => {
     seen.length = 0;
+  });
+
+  // The count is for the account's report of a run, so the free app keeps none.
+  it('keeps no count of changed files without an account', async () => {
+    await seed();
+    deleteNotesFile();
+    const { svc } = setup();
+    expect(svc.onIndexed('p1')).toMatchObject({ changedFiles: 1 });
+    const s = new Store(dbPath);
+    expect(unreportedChanges(s)).toBeUndefined();
+    s.close();
   });
 
   it('with consent on, rewrites only the stale notes and shows what it is doing', async () => {

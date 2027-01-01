@@ -95,6 +95,9 @@ export const RECONNECTING_NOTHING_HEARD = 'Reconnecting to the speech service. N
 const RECONNECTING_PC_NOT_HEARD = 'Reconnecting to the speech service. The other side is not being heard.';
 const RECONNECTING_MIC_NOT_HEARD = 'Reconnecting to the speech service. Your microphone is not being heard.';
 
+/** The bar's line while main has paused the meeting because nothing was heard, for the minutes main waited. */
+export const pausedLine = (minutes: number): string => `Listening is paused: nothing was heard for ${minutes} minutes.`;
+
 export const AUTO_PAUSED_LINE = 'Auto answer paused: the AI provider changed. Press Answer.';
 
 /**

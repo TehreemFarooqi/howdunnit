@@ -11,12 +11,14 @@ import { Store } from './index/store';
 import { syncProject } from './sync-project';
 
 const USAGE = `Usage:
-  npm run brain -- index <projectDir> [--db <file>] [--claude-dir <dir>] [--previous <oldPath>]... [--exclude <glob>]... [--drop-deleted-history]
+  npm run brain -- index <projectDir> [--db <file>] [--claude-dir <dir>] [--previous <oldPath>]... [--exclude <glob>]... [--drop-deleted-history] [--threads <1-4>]
   npm run brain -- search <projectDir> "<question>" [--db <file>] [-k <n>]
   npm run brain -- vectors <projectDir> [--db <file>]
 
 vectors embeds every section of the project notes that have no vector yet, with the model in
 resources/models/${EMBED_MODEL_DIR} under the current directory; run it from the repository root.
+
+index parses conversation files on up to four threads, as the app does; --threads 1 parses them one after another.
 
 search returns history hits (conversations, commits, memory notes) only for why questions.`;
 
@@ -30,6 +32,7 @@ async function main(argv: string[]): Promise<number> {
       previous: { type: 'string', multiple: true },
       exclude: { type: 'string', multiple: true },
       'drop-deleted-history': { type: 'boolean' },
+      threads: { type: 'string' },
       k: { type: 'string', short: 'k' },
     },
   });
@@ -47,6 +50,10 @@ async function main(argv: string[]): Promise<number> {
       previousLocations: values.previous,
       excludeGlobs: values.exclude,
       keepDeletedHistory: !values['drop-deleted-history'],
+      parser: {
+        workerFile: join(__dirname, 'session-worker.ts'),
+        ...(values.threads ? { threads: Number(values.threads) } : {}),
+      },
     });
     console.log(formatCoverage(coverage));
     const st = new Store(dbPath);

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Icon } from '../../common/design/Icon';
 import { STATUS_WORKING } from '../../common/ask-state';
 import type { SourceName } from '../../../shared/audio';
@@ -30,6 +30,8 @@ export interface BarProps {
   onSubmit: () => void;
   onCloseInput: () => void;
   onEnd: () => void;
+  /** "Go on listening", offered while the meeting is paused. */
+  onGoOn: () => void;
   /** Which device menu is open: the microphone's, the PC audio's, or none. */
   devicePanel: SourceName | null;
   /** A press on a source's control: off if it is on, otherwise it tries again. */
@@ -53,6 +55,18 @@ export function Meter({ level }: { level: number }): React.JSX.Element {
       {[1, 2, 3].map((n) => (
         <span key={n} className={`bar-level__block${level >= n ? ' is-lit' : ''}`} />
       ))}
+    </span>
+  );
+}
+
+/**
+ * Says the pause to a screen reader, once. The page keeps it in place whether it draws the bar or the tile, so that the line is
+ * added to a status that is already there and is not read again when the bar changes shape.
+ */
+export function PauseAnnouncer({ line }: { line: string | null }): React.JSX.Element {
+  return (
+    <span className="hd-visually-hidden" role="status">
+      {line}
     </span>
   );
 }
@@ -119,6 +133,7 @@ function SourceControl({
 export function Bar(p: BarProps): React.JSX.Element {
   const { view } = p;
   const keepFocus = (e: React.MouseEvent): void => e.preventDefault();
+  const askButton = useRef<HTMLButtonElement>(null);
   return (
     <div className="bar" data-testid="bar">
       <div className="bar-row">
@@ -163,6 +178,7 @@ export function Bar(p: BarProps): React.JSX.Element {
         </span>
         <button
           type="button"
+          ref={askButton}
           className="hd-btn hd-btn--secondary hd-btn--sm bar-btn bar-nodrag"
           data-testid="ask-open"
           aria-expanded={p.typing}
@@ -206,6 +222,26 @@ export function Bar(p: BarProps): React.JSX.Element {
           End
         </button>
       </div>
+
+      {view.pausedLine && (
+        <div className="bar-paused">
+          {/* PauseAnnouncer holds the same words for a screen reader. */}
+          <span aria-hidden="true">{view.pausedLine}</span>
+          <button
+            type="button"
+            className="hd-btn hd-btn--secondary hd-btn--sm bar-btn bar-nodrag"
+            data-testid="go-on-listening"
+            onMouseDown={keepFocus}
+            onClick={(e) => {
+              // This button goes with the pause. A press by keyboard (no click count) takes the focus on to one that stays.
+              if (e.detail === 0) askButton.current?.focus();
+              p.onGoOn();
+            }}
+          >
+            Go on listening
+          </button>
+        </div>
+      )}
 
       {p.typing && (
         <div className="bar-ask bar-nodrag">

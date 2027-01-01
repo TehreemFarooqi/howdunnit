@@ -20,6 +20,8 @@ export interface AskMeetingContext {
   overlayId: number | null;
   state: MeetingState;
   projectId: string | null;
+  /** A question was typed in this window: the meeting counts one from its bar as the person being there. */
+  typedQuestion?(senderId: number): void;
 }
 
 const NO_MEETING = (): AskMeetingContext => ({ overlayId: null, state: 'idle', projectId: null });
@@ -41,6 +43,7 @@ export function registerAskIpc(
   // The answer streams to the window that asked, as events; this call resolves when the answer has ended.
   handle(IPC.askStart, INVOKE_ARGS[IPC.askStart], (event, projectId, question, requestId) => {
     const ctx = meeting();
+    ctx.typedQuestion?.(event.sender.id);
     return stream(event.sender, {
       projectId: askProject(event.sender.id, projectId, ctx),
       question,

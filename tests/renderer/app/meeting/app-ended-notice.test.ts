@@ -15,6 +15,12 @@ const MESSAGE = 'The speech service disconnected, so the meeting ended.';
 const arrive = (s: EndedState, message: string): EndedState => endedReducer(s, { type: 'event', message });
 
 describe('the ended notice held by the page', () => {
+  it('an end with no message shows nothing, keeps a notice already there, and is not counted', () => {
+    expect(endedReducer(INITIAL_ENDED, { type: 'event', message: null })).toBe(INITIAL_ENDED);
+    const held = arrive(INITIAL_ENDED, MESSAGE);
+    expect(endedReducer(held, { type: 'event', message: null })).toBe(held);
+  });
+
   it('starts with nothing and counts the events', () => {
     const one = arrive(INITIAL_ENDED, MESSAGE);
     expect(one).toEqual({ notice: { message: MESSAGE, n: 1 }, count: 1, announced: false });

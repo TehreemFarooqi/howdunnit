@@ -58,6 +58,19 @@ describe('install (the end-to-end test build)', () => {
       expect(run({ HOWDUNNIT_E2E_MAX_RETRIES: v }).overrides.maxRetries, v).toBeUndefined();
   });
 
+  it('shortens the pause after silence only when all three times are given', () => {
+    expect(run().overrides.silenceLimits).toBeUndefined();
+    expect(run({ HOWDUNNIT_E2E_PAUSE_MS: '4000' }).overrides.silenceLimits).toBeUndefined();
+    const two = { HOWDUNNIT_E2E_PAUSE_MS: '4000', HOWDUNNIT_E2E_PAUSE_END_MS: '9000' };
+    expect(run(two).overrides.silenceLimits).toBeUndefined();
+    const env = { ...two, HOWDUNNIT_E2E_PAUSE_NO_MIC_MS: '6000' };
+    expect(run(env).overrides.silenceLimits).toEqual({
+      pauseAfterMs: 4000,
+      pauseNoMicAfterMs: 6000,
+      endAfterMs: 9000,
+    });
+  });
+
   describe('the answer gate', () => {
     const e2e = (): E2EHandle | undefined => (globalThis as { __howdunnitE2E?: E2EHandle }).__howdunnitE2E;
     const settled = async (p: Promise<void>): Promise<boolean> =>

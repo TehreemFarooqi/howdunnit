@@ -423,11 +423,10 @@ describe('why it is this way', () => {
     expect(atReady).toContain('**Decision d-late**');
   });
 
-  it.each(['first', 'later'])(
-    'is built again for a part already stored when the %s pass over the history adds a record',
+  it.each(['commit', 'conversation'])(
+    'is built again for a part already stored when the call that reads a %s adds a record',
     async (pass) => {
       seed(store);
-      // Conversations are read by the later pass, commits by the first.
       store.history.replaceExchanges('/h/late.jsonl', 'late', [
         {
           seq: 0,
@@ -455,7 +454,7 @@ describe('why it is this way', () => {
           if (c.kind !== 'mining') return;
           calls++;
           const later = c.message.includes('xylophone');
-          if (added || (pass === 'later') !== later) return;
+          if (added || (pass === 'conversation') !== later) return;
           await vi.waitFor(() => expect(tree().node('queue')).toBeDefined());
           added = true;
           add('d-late', 'Jobs are claimed one at a time.');

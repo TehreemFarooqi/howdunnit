@@ -1,3 +1,5 @@
+import { startRun, type AccountRun, type RunOutcome } from '../account/run-log';
+import { UserFacingError } from '../../ipc/user-facing-error';
 import { existsSync } from 'node:fs';
 import { hasHeardText } from '../../../shared/evidence';
 import { HOSTED_ANSWER_MAX_TOKENS } from '../../../shared/constants';
@@ -18,6 +20,7 @@ import { sectionVectorsComplete } from '../../brain/understand/section-vectors';
 import { isIndexing } from '../project/indexer';
 import {
   cancelAnswer,
+  forAccountRun,
   cancelledCount,
   defaultDeps,
   defaultMetricsSink,
@@ -86,7 +89,10 @@ export interface AskDeps {
     trace?: AnswerTrace,
     signal?: AbortSignal,
     inMeeting?: boolean,
+    account?: AccountRun,
   ): Promise<void>;
+  /** A typed question's own account run, or null in the GitHub build. */
+  startRun?(kind: 'typed', projectId: string): AccountRun | null;
   /** True while an index job for this project runs. */
   isIndexing(id: string): boolean;
   /**
@@ -216,13 +222,21 @@ export function defaultAskDeps(): AskDeps {
     lookup: (dbPath, store, q, signal) =>
       lookups.find(dbPath, store, q, { embedder: once(loadedEmbedder(), made), ms: SEMANTIC_ASK_MS, signal }),
     cancelCount: cancelledCount,
-    run: (sink, requestFor, trace, signal, inMeeting) =>
-      runAnswer(
+    run: (sink, requestFor, trace, signal, inMeeting, account) => {
+      const base = defaultDeps();
+      return runAnswer(
         sink,
         requestFor,
-        { ...defaultDeps(), inMeeting, onMetrics: (m) => defaultMetricsSink({ ...m, trace }) },
+        {
+          ...base,
+          ...(account ? forAccountRun(base.contextFor, account) : {}),
+          inMeeting,
+          onMetrics: (m) => defaultMetricsSink({ ...m, trace }),
+        },
         signal,
-      ),
+      );
+    },
+    startRun,
   };
 }
 
@@ -276,6 +290,8 @@ export async function askQuestion(
      */
     signal?: AbortSignal;
     sink: AskSink;
+    /** The meeting's account run, for a heard question. A typed question starts its own. */
+    account?: AccountRun | null;
   },
   deps: AskDeps = defaultAskDeps(),
 ): Promise<void> {
@@ -400,7 +416,21 @@ export async function askQuestion(
       sink.reference(ref);
     }
   };
-  await deps.run(
+  // The account run of this answer: a heard question's is its meeting's, and a typed one has its own.
+  let typed: AccountRun | null = null;
+  try {
+    if (o.heard === undefined) typed = deps.startRun?.('typed', o.projectId) ?? null;
+  } catch (err) {
+    if (err instanceof UserFacingError) return sink.error(err.message);
+    throw err;
+  }
+  const account = o.account ?? typed;
+  let outcome: RunOutcome = 'stopped';
+  const failed = (...failure: Parameters<AskSink['error']>): void => {
+    outcome = 'failed';
+    sink.error(...failure);
+  };
+  const answering = deps.run(
     {
       delta: (text) => {
         if (!streaming) {
@@ -432,13 +462,14 @@ export async function askQuestion(
         }
       },
       done: (usage, end) => {
-        if (raw.trim() === '') return sink.error(MSG_NO_ANSWER);
+        if (raw.trim() === '') return failed(MSG_NO_ANSWER);
         const final = finalizeAnswer({ raw, question, citedIds: cited, evidence, nativeCitations: answeringNative });
         for (const ref of final.references) emit(ref.blockId);
         // A cut-short answer that turned out to be NOT_FOUND says nothing that was cut, so the flag only marks real text.
+        outcome = 'done';
         sink.done({ usage, ...final, cutShort: end === 'length' && final.notFound === null });
       },
-      error: (...failure) => sink.error(...failure),
+      error: failed,
     },
     (capabilities) => {
       answeringNative = capabilities.nativeCitations;
@@ -456,5 +487,14 @@ export async function askQuestion(
     prepared.trace,
     o.signal,
     o.inMeeting === true || o.heard !== undefined,
+    ...(account ? [account] : []),
   );
+  try {
+    await answering;
+  } catch (err) {
+    outcome = 'failed';
+    throw err;
+  } finally {
+    typed?.end({ outcome });
+  }
 }

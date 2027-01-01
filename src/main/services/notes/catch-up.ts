@@ -16,7 +16,7 @@ export interface CatchUpDeps {
   /** The staleness pass. `autoStart: false` is always passed: this service is the one place that decides whether to build. */
   onIndexed(id: string, opts: { autoStart: boolean; failed?: (err: unknown) => void }): RefreshReport | null;
   status(id: string): NotesStatus;
-  /** Start the build in the background (it returns once the job has started). It checks the plan first and rejects with PlanRefusedError when there is no room. */
+  /** Start the build in the background (it returns once the job has started). It checks the plan first and rejects with PlanRefusedError when the account takes no work. */
   build(id: string): Promise<void>;
   /** The catch-up is starting: drop an earlier "nothing started" sentence. */
   clearProblem(id: string): void;

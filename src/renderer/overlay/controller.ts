@@ -111,7 +111,17 @@ export async function initController(): Promise<void> {
   store.getState().setSettings(await api.settingsGet());
   api.onSettingsChanged((next) => store.getState().setSettings(next));
   api.onMeetingState((m) => {
+    const { paused, micUnavailable } = store.getState().meeting;
     store.getState().setMeeting(m);
+    // Only when the pause begins: while going on, a state that still says paused must not stop what was just opened. Both are
+    // stopped, whatever the pause names: a source whose stream failed still holds its capture.
+    if (!paused && m.paused) {
+      closeCapture('pc');
+      closeCapture('mic');
+    } else if (micUnavailable !== true && m.micUnavailable === true) {
+      // Main gave the microphone's stream up: the microphone is let go. A press opens it again.
+      closeCapture('mic');
+    }
     if (m.state === 'idle') {
       store.getState().setTurns([]);
       store.getState().clearHeardQuestions();
@@ -238,8 +248,8 @@ async function switchOn(name: SourceName, deviceId?: string): Promise<void> {
   await window.howdunnit.meetingSetSource(name, true).catch(ignore);
 }
 
-/** Switches a source off: its tracks are stopped (so Windows' own indicator goes off for the microphone) and main is told. */
-async function switchOff(name: SourceName): Promise<void> {
+/** Stops a source's capture on this page: its tracks are stopped, so Windows' own indicator goes off for the microphone. */
+function closeCapture(name: SourceName): void {
   try {
     stopSource(name);
   } catch {
@@ -248,6 +258,11 @@ async function switchOff(name: SourceName): Promise<void> {
   pressedOff[name] = true;
   if (name === 'pc') useOverlayStore.getState().setLevel(0);
   if (name === 'mic') useOverlayStore.getState().setMicDeviceId(null);
+}
+
+/** Switches a source off: its capture is stopped and main is told. */
+async function switchOff(name: SourceName): Promise<void> {
+  closeCapture(name);
   await window.howdunnit.meetingSetSource(name, false).catch(ignore);
 }
 
@@ -262,6 +277,11 @@ export async function pressSource(name: SourceName): Promise<void> {
   } finally {
     setBusy(name, false);
   }
+}
+
+/** "Go on listening": the sources the pause switched off are switched on again, as a press on each does. */
+export async function goOnListening(): Promise<void> {
+  await Promise.all((useOverlayStore.getState().meeting.paused?.sources ?? []).map(pressSource));
 }
 
 /** A microphone chosen in the bar's menu: the microphone is reopened with it, for this meeting only (nothing is saved). */

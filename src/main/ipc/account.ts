@@ -1,9 +1,7 @@
 import { BrowserWindow } from 'electron';
 import { INVOKE_ARGS, IPC } from '../../shared/ipc-contract';
-import { settings } from '../services/config/settings';
-import { getNotes } from '../services/registry';
-import type { AccountSignInStarted, AccountStatus } from '../../shared/types';
-import type { AccountService, ServerAccountStatus } from '../services/account/account-service';
+import type { AccountSignInStarted } from '../../shared/types';
+import type { AccountService } from '../services/account/account-service';
 import { MEETING_RUNNING } from '../services/project/consent-text';
 import { mainWindowId } from '../windows/main-window';
 import { handle } from './handle';
@@ -13,13 +11,6 @@ export interface AccountIpcDeps {
   service: Pick<AccountService, 'status' | 'startSignIn' | 'acceptPastedCode' | 'signOut' | 'openWeb'>;
   /** A meeting is starting or listening, or a bar exists (T26). */
   meetingActive(): boolean;
-  /** The projects whose agreement to send them to the AI provider is on record, by id and name, as they are now. */
-  preparedProjects(): { id: string; name: string }[];
-}
-
-/** A readable status also says how many projects are connected; every other result is passed on as it is. */
-export function withProjects(s: ServerAccountStatus, connected: number): AccountStatus {
-  return 'status' in s ? { ...s, projectsConnected: connected } : s;
 }
 
 /**
@@ -30,9 +21,7 @@ export function registerAccountIpc(d: AccountIpcDeps): void {
   const notDuringMeeting = (): void => {
     if (d.meetingActive()) throw new UserFacingError(MEETING_RUNNING);
   };
-  handle(IPC.accountStatus, INVOKE_ARGS[IPC.accountStatus], async () =>
-    withProjects(await d.service.status(), d.preparedProjects().length),
-  );
+  handle(IPC.accountStatus, INVOKE_ARGS[IPC.accountStatus], () => d.service.status());
   handle(IPC.accountSignIn, INVOKE_ARGS[IPC.accountSignIn], async (_e, ...args): Promise<AccountSignInStarted> => {
     notDuringMeeting();
     return d.service.startSignIn(args[0]?.intent);
@@ -52,17 +41,8 @@ export function registerAccountIpc(d: AccountIpcDeps): void {
   });
 }
 
-/** The real dependencies: the notes service says which projects are prepared. */
 export function realAccountDeps(service: AccountIpcDeps['service'], meetingActive: () => boolean): AccountIpcDeps {
-  return {
-    service,
-    meetingActive,
-    preparedProjects: () =>
-      settings()
-        .get()
-        .projects.filter((p) => getNotes().agreed(p.id))
-        .map((p) => ({ id: p.id, name: p.name })),
-  };
+  return { service, meetingActive };
 }
 
 /** Tells the main window the account state changed, so it asks for it again. Carries no payload; nothing else is told. */

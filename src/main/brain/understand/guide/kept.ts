@@ -22,20 +22,5 @@ export const declinedIds = (store: Store): string[] =>
 export const GUIDE_UNREWRITTEN_KEY = 'guide-unrewritten';
 export const unrewritten = (store: Store): Record<string, Array<[rel: string, hash: string]>> =>
   JSON.parse(store.meta.get(GUIDE_UNREWRITTEN_KEY) ?? '{}') as Record<string, Array<[string, string]>>;
-/** The account's page key of each part that is due: a preparation that goes on writes the same page, not another one. */
-export const GUIDE_KEYS_KEY = 'guide-keys';
-/**
- * A key on record. It is counted once a reply to a call with it began or the account answered that call: until then the
- * account may never have seen it.
- */
-export interface KeptKey {
-  key: string;
-  counted?: true;
-}
-export const keptKeys = (store: Store): Record<string, KeptKey> =>
-  JSON.parse(store.meta.get(GUIDE_KEYS_KEY) ?? '{}') as Record<string, KeptKey>;
-/** The parts whose page the account has counted: they need no room of the plan. */
-export const countedParts = (store: Store): Set<string> =>
-  new Set(Object.entries(keptKeys(store)).flatMap(([id, k]) => (k.counted ? [id] : [])));
 /** The titles of the parts that left with their files and that the opening was not written again about. */
 export const GUIDE_GONE_KEY = 'guide-gone';

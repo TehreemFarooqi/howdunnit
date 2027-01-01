@@ -19,22 +19,29 @@ import { REASON_TARGET, STATEMENT_TARGET, TITLE_TARGET } from '../../brain/model
 import { episodePlan, MAX_EPISODE_FAILED_TRIES, staleCodeEpisodeIds } from '../../brain/understand/episodes';
 import type { Episode } from '../../brain/model/episode';
 import { classifyAgentError, retryAfterMs, type AgentErrorCategory } from '../llm/errors';
-import { mayWait, realClock, TemporaryTrouble, type Clock } from '../temporary';
+import { CallLimit, mayWait, realClock, TemporaryTrouble, type Clock } from '../temporary';
+import { workEffectOf } from '../account/work-effect';
 
-// The mining pass: reads pieces of history (commits, discussions, memory notes) and the rationale comments of important files, up to MINING_CONCURRENCY at a time and
+// The mining pass: reads every piece of history (commits, discussions, memory notes) and the rationale comments of important files, several at a time and
 // in the order buildEpisodes gives (important current features first), asks a small model for the decisions each states, keeps only records whose quotes are in the text, and stores them.
 // It imports nothing from Electron. History text, decision text and provider text are never logged: progress is numbers.
 
-/** Pieces of history, of every kind together, read per build: the bound by count, and the only bound on history reading. */
-export const DEFAULT_MAX_EPISODES = 150;
-/** Calls in flight at once. A rate limit or an overload halves this for the rest of the pass (never below 1). */
+/** Calls in flight at once when the caller hands in no limit of its own. A rate limit or an overload halves it (never below 1); answered calls bring it back up. */
 export const MINING_CONCURRENCY = 8;
 /** Failed calls in a row after which the pass gives up. */
 const MAX_FAILURES_IN_ROW = 3;
 /** What no other piece can fare better under, as the account's refusals: the pass ends at once, and the build says why. */
-const ENDS_THE_PASS = new Set<string>(['auth', 'no credit', 'spend limit', 'model', 'no memory']);
-/** What the piece itself may be the cause of: a failed try of it. */
-const PIECE_FAILS = new Set<string>(['declined', 'too large', 'request refused', 'provider error']);
+const ENDS_THE_PASS = new Set<string>(['auth', 'no credit', 'spend limit', 'model', 'no memory', 'disk full']);
+/**
+ * Faults of the piece itself, as a reply that cannot be used is (no category): a failed try of it, and it is tried once
+ * more in the same pass.
+ */
+const OF_THE_PIECE = new Set<string>(['unreadable', 'declined', 'too large']);
+/**
+ * Faults that may be the piece's, or the provider's passing trouble: one failed try in a pass, so that one pass leaves no
+ * piece out for them. A fault of the app's own may come of one piece's text.
+ */
+const MAY_BE_THE_PIECE = new Set<string>(['request refused', 'provider error', 'app error']);
 /** The most one mining call may write: a list of short records. */
 export const MINING_MAX_OUTPUT_TOKENS = 4000;
 
@@ -95,6 +102,10 @@ export interface MiningDeps {
   shouldStop(): boolean;
   /** The full redaction by default. */
   redact?(texts: string[]): Promise<string[]>;
+  /**
+   * The pass started by itself, so it records no failed try for a fault that may be passing: one press records at most one.
+   */
+  noPassingTries?: true;
   onProgress?(p: {
     done: number;
     total: number;
@@ -102,17 +113,21 @@ export interface MiningDeps {
     dropped: number;
     spentUsd: number;
     drops: DropCounts;
+    /** Pieces read so far, by kind. */
+    byKind: KindCounts;
+    /** As in the result, from the report that follows the refused call. */
+    refused?: AgentErrorCategory;
   }): void;
-  /**
-   * The most pieces of history read in one pass, default 150: the only bound on a pass.
-   */
-  maxEpisodes?: number;
   /** Calls in flight at once, default MINING_CONCURRENCY. */
   concurrency?: number;
-  /** The kinds of piece this pass reads; with none given it reads every kind. The plan is filtered after it is ordered and bounded, so the order inside a kind is the same. */
-  kinds?: ReadonlyArray<Episode['kind']>;
+  /** The caller's own limit on the calls in flight, so that it can raise the top while the pass runs. It takes the place of `concurrency`. */
+  limit?: CallLimit;
+  /** The queue the pass writes through, for a caller that writes from the same records while the pass runs. */
+  inOrder?: InOrder;
   /** Passed to `call`; a pass nobody can abort gets one that never fires. */
   signal?: AbortSignal;
+  /** Fires when no further call is to start though the pass is not aborted: the open calls end and are kept. It ends a wait at once. */
+  halt?: AbortSignal;
   /** Time, waiting and jitter for the wait after temporary trouble; real ones by default. */
   clock?: Clock;
 }
@@ -141,6 +156,12 @@ export interface MiningResult {
   merged: number;
   /** Quotes repaired by rule, reasons left empty, and replacements established or not (numbers only). */
   quality: QualityCounts;
+  /**
+   * Set when pieces are left that a call failed on or that the pass never reached: the refusal or the trouble that ended
+   * it, else what the last failed try met. A pass that went through all of them says what every piece left met, when that
+   * is one fault and not the piece's own, else `pieces`. A pass that was told to stop says nothing of why: the caller knows.
+   */
+  why?: AgentErrorCategory | 'unreadable' | 'pieces';
   /** Set when a call failed for a reason that neither waiting nor another piece cures (the key, money, the model, the account): the pass ended at once. */
   refused?: AgentErrorCategory;
   /** Set when the pass gave up because the provider stayed overloaded or rate limiting for TEMPORARY_GIVE_UP_MS without answering a call. */
@@ -155,35 +176,15 @@ export interface MiningResult {
   byKind: KindCounts;
 }
 
-/** Two passes of one build as one result: the sums of their counts. The passes read different kinds, so their remaining pieces do not overlap. */
-export function combineMining(a: MiningResult, b: MiningResult): MiningResult {
-  const drops = emptyDrops();
-  addDrops(drops, a.drops);
-  addDrops(drops, b.drops);
-  const quality = emptyQuality();
-  addQuality(quality, a.quality);
-  addQuality(quality, b.quality);
-  const tiers = (x: TierCounts, y: TierCounts): TierCounts => [x[0] + y[0], x[1] + y[1], x[2] + y[2]];
-  const byKind = emptyKinds();
-  for (const k of Object.keys(byKind) as Array<keyof KindCounts>) byKind[k] = a.byKind[k] + b.byKind[k];
-  return {
-    episodes: a.episodes + b.episodes,
-    kept: a.kept + b.kept,
-    dropped: a.dropped + b.dropped,
-    malformed: a.malformed + b.malformed,
-    spentUsd: a.spentUsd + b.spentUsd,
-    stopped: a.stopped || b.stopped,
-    ...((a.refused ?? b.refused) ? { refused: (a.refused ?? b.refused)! } : {}),
-    ...((a.gaveUp ?? b.gaveUp) ? { gaveUp: (a.gaveUp ?? b.gaveUp)! } : {}),
-    drops,
-    codeEpisodes: a.codeEpisodes + b.codeEpisodes,
-    codeVerified: a.codeVerified + b.codeVerified,
-    merged: a.merged + b.merged,
-    quality,
-    remaining: a.remaining + b.remaining,
-    leftOut: a.leftOut + b.leftOut,
-    byTier: { mined: tiers(a.byTier.mined, b.byTier.mined), remaining: tiers(a.byTier.remaining, b.byTier.remaining) },
-    byKind,
+/** Runs what it is given one after another, in the order given; a task that fails holds nothing up. */
+export type InOrder = <T>(fn: () => Promise<T>) => Promise<T>;
+
+export function inOrderQueue(): InOrder {
+  let chain: Promise<unknown> = Promise.resolve();
+  return <T>(fn: () => Promise<T>): Promise<T> => {
+    const p = chain.then(fn);
+    chain = p.catch(() => undefined);
+    return p;
   };
 }
 
@@ -194,12 +195,13 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
   const { store } = deps;
   const redact = deps.redact ?? redactTexts;
   const signal = deps.signal ?? new AbortController().signal;
-  const concurrency = Math.max(1, deps.concurrency ?? MINING_CONCURRENCY);
   const clock = deps.clock ?? realClock;
+  /** What ends a wait: a stop, or the word that nothing more is to start. */
+  const wake = deps.halt ? AbortSignal.any([signal, deps.halt]) : signal;
+  const halted = (): boolean => deps.halt?.aborted === true || deps.shouldStop();
   const trouble = new TemporaryTrouble(clock);
-  const plan = episodePlan(store, deps.kinds);
-  const unmined = plan.episodes;
-  const episodes = unmined.slice(0, deps.maxEpisodes ?? DEFAULT_MAX_EPISODES);
+  const plan = episodePlan(store);
+  const { episodes } = plan;
   let kept = 0;
   let dropped = 0;
   let malformed = 0;
@@ -211,16 +213,27 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
   let spent = 0;
   let done = 0;
   let failures = 0;
-  /** Calls in flight allowed now: the concurrency, halved by each burst of temporary trouble. */
-  let limit = concurrency;
+  /** Calls in flight allowed now. */
+  const limit = deps.limit ?? new CallLimit(Math.max(1, deps.concurrency ?? MINING_CONCURRENCY));
+  /** The pieces in the order they are asked about; a piece that failed once is put at the end for a second try. */
+  const work = episodes.slice();
+  /** The pieces on their second try, and those of them whose second try has not ended. */
+  const second = new Set<string>();
+  const owed = new Set<string>();
   /** Pieces whose call met a rate limit or an overload and wait to be tried again, first in line. */
   const retry: typeof episodes = [];
   /** Timeouts so far, per piece. */
   const timeouts = new Map<string, number>();
   let gaveUp: MiningResult['gaveUp'];
   let refused: MiningResult['refused'];
+  let waits: AgentErrorCategory | undefined;
+  /** What the last failed try met: a reply that could not be used, or the call's own failure. */
+  let lastFailure: MiningResult['why'];
   /** Pieces that reached the second failed try in this pass: left out from now on. */
   const newlyLeftOut = new Set<string>();
+  /** The pieces read in this pass, and what the last failed try of each other one met. */
+  const mined = new Set<string>();
+  const met = new Map<string, NonNullable<MiningResult['why']>>();
   /** Set the moment the third failure in a row happens, in the order calls finish: no call starts after it, whatever finishes later. */
   let givenUp = false;
   let stopped = false;
@@ -228,24 +241,30 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
   const minedByKind = emptyKinds();
   const progress = (): void => {
     try {
-      deps.onProgress?.({ done, total: episodes.length, kept, dropped, spentUsd: spent, drops: { ...drops } });
+      deps.onProgress?.({
+        // A piece with a try still to come is not done yet, so the count reaches the total with the last call.
+        done: done - owed.size,
+        total: episodes.length,
+        kept,
+        dropped,
+        spentUsd: spent,
+        drops: { ...drops },
+        byKind: { ...minedByKind },
+        ...(refused ? { refused } : {}),
+      });
     } catch {
       // A window that wanted progress may be gone; the pass goes on.
     }
   };
-  // Results are written one at a time: each piece's validation, redaction and write run one after another in this chain.
-  let writes: Promise<unknown> = Promise.resolve();
-  const inOrder = <T>(fn: () => Promise<T>): Promise<T> => {
-    const p = writes.then(fn);
-    writes = p.catch(() => undefined);
-    return p;
-  };
+  // Results are written one at a time: each piece's validation, redaction and write run one after another in this queue.
+  const inOrder = deps.inOrder ?? inOrderQueue();
 
   /** The call for one piece and the storing of its result. It never rejects. */
   const read = async (e: (typeof episodes)[number], message: string): Promise<void> => {
     let ok = false;
     let category: string | null = null;
     let retryAfter: number | undefined;
+    const round = limit.round;
     try {
       const out = await deps.call(MINING_INSTRUCTIONS, message, signal);
       spent += out.costUsd ?? 0;
@@ -312,13 +331,21 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
         gaveUp = category as NonNullable<MiningResult['gaveUp']>;
         givenUp = true;
       } else {
-        if (wait.first) limit = Math.max(1, Math.floor(limit / 2));
+        limit.troubled(wait.first, round);
         retry.unshift(e);
       }
       progress();
       return;
     }
-    if (!ok && category !== null && (category.startsWith('account:') || ENDS_THE_PASS.has(category))) {
+    const effect = workEffectOf(category);
+    if (!ok && effect === 'stop-history') {
+      // The history waits: no new call starts, and this is no refusal of the work around it.
+      waits = category as AgentErrorCategory;
+      givenUp = true;
+      progress();
+      return;
+    }
+    if (!ok && category !== null && (effect !== null || ENDS_THE_PASS.has(category))) {
       // No new call starts, calls in flight finish, and the piece is no failure of its own.
       refused ??= category as AgentErrorCategory;
       givenUp = true;
@@ -327,13 +354,17 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
     }
     // Any answer from the provider, good or not, ends a spell of trouble; a call cut off by the stop is no answer.
     if (ok || !(signal.aborted || category === 'aborted')) trouble.progress();
-    done += 1;
+    // A piece counts once, however many tries it gets.
+    if (!second.has(e.id)) done += 1;
+    owed.delete(e.id);
     if (!ok && (signal.aborted || category === 'aborted')) {
       // A call cut off by the stop is not a failed piece: its reply may be cut short, and it counts as neither malformed nor a failure in a row.
       progress();
       return;
     }
     if (ok) {
+      mined.add(e.id);
+      limit.answered(round);
       failures = 0;
       minedByTier[e.tier - 1] += 1;
       minedByKind[e.kind] += 1;
@@ -341,16 +372,32 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
     } else {
       malformed += 1;
       failures += 1;
+      let again = false;
+      lastFailure = (category as AgentErrorCategory | null) ?? 'unreadable';
+      met.set(e.id, lastFailure);
       // A failed try is kept so the piece does not head the order again at the next build. Only a malformed reply (no category: the
       // call returned), or a call the piece may be the cause of, is one. A failure about the connection or the build (network,
       // timeout, rate limit, aborted, no-tools) says nothing about this piece of history and is never recorded.
-      if (category === null || PIECE_FAILS.has(category)) {
+      const ofThePiece = OF_THE_PIECE.has(lastFailure);
+      if (ofThePiece || MAY_BE_THE_PIECE.has(lastFailure)) {
+        limit.answered(round);
         try {
-          if (store.decisions.recordEpisodeFailure(e.id, e.hash, DECISION_RULES_VERSION) >= MAX_EPISODE_FAILED_TRIES)
-            newlyLeftOut.add(e.id);
+          // A fault that may be passing is recorded once in a pass, not again when a second try meets it, and not at all
+          // in a pass nobody started.
+          if (ofThePiece || (!second.has(e.id) && !deps.noPassingTries)) {
+            if (store.decisions.recordEpisodeFailure(e.id, e.hash, DECISION_RULES_VERSION) >= MAX_EPISODE_FAILED_TRIES)
+              newlyLeftOut.add(e.id);
+            else again = ofThePiece && !second.has(e.id);
+          }
         } catch {
           // The record is a convenience; a pass that cannot write it goes on.
         }
+      }
+      // Tried once more after all the others, so that one pass is enough: then it is read or left out.
+      if (again) {
+        second.add(e.id);
+        owed.add(e.id);
+        work.push(e);
       }
       if (failures >= MAX_FAILURES_IN_ROW) givenUp = true;
     }
@@ -364,18 +411,18 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
     let next = 0;
     for (;;) {
       // After temporary trouble nothing new starts until the pause is over; the wait ends at once when the pass is stopped.
-      if (!stopped && !givenUp && trouble.waitMs() > 0 && (retry.length > 0 || next < episodes.length)) {
+      if (!stopped && !givenUp && trouble.waitMs() > 0 && (retry.length > 0 || next < work.length)) {
         // A pause is cut into spans of at most a minute, so a withdrawn consent is seen within a minute whatever the provider's retry-after.
-        await Promise.race([clock.sleep(Math.min(trouble.waitMs(), MAX_PAUSE_SPAN_MS), signal), ...inFlight.keys()]);
-        if (signal.aborted || deps.shouldStop()) stopped = true;
+        await Promise.race([clock.sleep(Math.min(trouble.waitMs(), MAX_PAUSE_SPAN_MS), wake), ...inFlight.keys()]);
+        if (signal.aborted || halted()) stopped = true;
         continue;
       }
-      while (!stopped && (retry.length > 0 || next < episodes.length) && inFlight.size < limit) {
-        if (deps.shouldStop() || givenUp) {
+      while (!stopped && (retry.length > 0 || next < work.length) && inFlight.size < limit.now) {
+        if (halted() || givenUp) {
           stopped = true;
           break;
         }
-        const e = retry[0] ?? episodes[next];
+        const e = retry[0] ?? work[next];
         const message = miningMessage(e);
         if (retry[0] === e) retry.shift();
         else next += 1;
@@ -391,13 +438,23 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
   } finally {
     // The calls in flight are let finish, so no result is cut off half way.
     await Promise.allSettled([...inFlight.keys()]);
-    await writes;
-    await recomputeStatuses(store, { prune: true, quality });
+    await inOrder(() => recomputeStatuses(store, { prune: true, quality }));
   }
   const remainingByTier: TierCounts = [0, 0, 0];
-  for (const e of unmined) remainingByTier[e.tier - 1] += 1;
+  for (const e of episodes) remainingByTier[e.tier - 1] += 1;
   for (let i = 0; i < 3; i++) remainingByTier[i] -= minedByTier[i];
-  for (const e of unmined) if (newlyLeftOut.has(e.id)) remainingByTier[e.tier - 1] -= 1;
+  for (const e of episodes) if (newlyLeftOut.has(e.id)) remainingByTier[e.tier - 1] -= 1;
+  const remaining = remainingByTier[0] + remainingByTier[1] + remainingByTier[2];
+  /** After a pass that had a turn for every piece: what all those left met, unless it was their own. */
+  const shared = (): NonNullable<MiningResult['why']> => {
+    const codes = new Set(
+      episodes.filter((e) => !mined.has(e.id) && !newlyLeftOut.has(e.id)).map((e) => met.get(e.id)),
+    );
+    const [only] = codes;
+    return codes.size === 1 && only !== undefined && !OF_THE_PIECE.has(only) ? only : 'pieces';
+  };
+  // Halted or told to stop with pieces unasked, or given up: what was met. Else every piece had its turn.
+  const why = remaining > 0 ? (refused ?? waits ?? gaveUp ?? (stopped ? lastFailure : shared())) : undefined;
   return {
     episodes: done,
     kept,
@@ -410,9 +467,10 @@ export async function mineDecisions(deps: MiningDeps): Promise<MiningResult> {
     stopped,
     ...(gaveUp ? { gaveUp } : {}),
     ...(refused ? { refused } : {}),
+    ...(why ? { why } : {}),
     drops,
     quality,
-    remaining: remainingByTier[0] + remainingByTier[1] + remainingByTier[2],
+    remaining,
     leftOut: plan.leftOut + newlyLeftOut.size,
     byTier: { mined: minedByTier, remaining: remainingByTier },
     byKind: minedByKind,

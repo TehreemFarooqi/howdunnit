@@ -8,6 +8,8 @@ export interface ProjectEntry {
   id: string;
   name: string;
   path: string;
+  /** The project's number with the Howdunnit account, made in the account build on first use: 32 hex digits. */
+  accountProject?: string;
 }
 
 export interface Settings {

@@ -89,7 +89,8 @@ function buildRowView(row: BuildStageRow, now: number, estimated: boolean, est: 
     label: LABELS[row.name] ?? '',
     time,
     detail,
-    estimate: row.state === 'done' || !estimated ? '' : rowEstimate(row, now, est),
+    // The history goes on after ready: its row has its count and no time.
+    estimate: row.state === 'done' || row.name === 'decisions' || !estimated ? '' : rowEstimate(row, now, est),
   };
 }
 
@@ -187,5 +188,5 @@ export function backgroundLine(n: NotesStatus): string | null {
   if (!row) return 'Finishing up.';
   const count =
     row.done !== undefined && row.total !== undefined ? `: ${row.done} of ${plural(row.total, 'piece')}` : '';
-  return `Reading the rest of the history${count}.`;
+  return `You can use the project now. Still reading the history${count}.`;
 }

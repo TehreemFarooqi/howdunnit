@@ -1,10 +1,14 @@
-import { NOTES_DISK_FULL } from './build/messages';
-import type { NotesConsent, NotesNeeds, NotesStatus } from '../../../shared/types';
+import { addFilesChanged, newPieces, outcomeOf, preparationSizes, reportedNow, unreportedChanges } from './run-report';
+import { WAS_READY_KEY } from './build/build-run';
+import type { AccountRun } from '../account/run-log';
+import { extractModelFor } from '../../../shared/models';
+import { finishedMessage, historyStopFor, MEETING_STOPPED_IT, NOTES_DISK_FULL } from './build/messages';
+import type { HistoryStop, NotesConsent, NotesNeeds, NotesStatus } from '../../../shared/types';
 import { nothingToRead } from '../../brain/index/coverage';
 import { ACCOUNT_SENTENCES } from '../../../shared/account-reasons';
-import { newPagesFor, newPagesShort, pageGateOf, type PlanCheck } from '../../../shared/plan-room';
-import { PLAN_NEEDED_SENTENCE } from '../../../shared/payments';
+import { needsPlan, planRefusalOf, type PlanCheck } from '../account/plan-gate';
 import { isAccountProviderId } from '../../../shared/providers';
+import { accountAvailable } from '../../../shared/flavour';
 import type { Store } from '../../brain/index/store';
 import { NoteTree } from '../../brain/understand/tree';
 import { episodePlan } from '../../brain/understand/episodes';
@@ -14,14 +18,14 @@ import { CONSENT_KEY, consentRecord, notesInUse, readConsent } from './notes-usa
 import { failureText } from '../../failure-text';
 import { PlanRefusedError, UserFacingError } from '../../ipc/user-facing-error';
 import { buildNotes } from './build/orchestrator';
-import { pageWorkOf } from './build/plan-fit';
-import { countedParts, declinedIds } from '../../brain/understand/guide/kept';
+import { declinedIds } from '../../brain/understand/guide/kept';
 import { declinedOutOfDate } from './build/stage-refresh';
 import { systemPagePending } from './build/stored-notes';
 import { newImportantFiles } from './build/stage-map';
 import { importantFiles } from '../../brain/understand/important-files';
 import type { BuildProgress, BuildResult, NotesLlm, NotesBuildDeps } from './build/types';
 import { getLlmProvider } from '../llm/registry';
+import { workEffectOf } from '../account/work-effect';
 import { modelNeededSentence } from '../config/llm-gap';
 import { MEETING_RUNNING, PREPARE_FIRST } from '../project/consent-text';
 import {
@@ -59,19 +63,25 @@ export interface NotesDeps {
   vectorSyncGuard?(id: string): () => void;
   /** What the account plan allows now. Absent, or `none`, means no pre-check: the server decides. Only the Store build's account provider has one. */
   plan?: () => Promise<PlanCheck>;
-  /** The ids of the projects as they are now, for the plan's project count. */
-  projectIds?: () => string[];
+  /** Whether the account was last read as having a plan. Absent: taken to have none. */
+  hasPlan?: () => boolean;
+  /** This project holds a place with the account already: it has its number. */
+  hasProjectPlace?: (id: string) => boolean;
+  /** Drops that number: the account holds no place for this project. */
+  forgetProjectPlace?: (id: string) => void;
+  /** When the account's limits start again, after reading the account; null when it is not known. */
+  resetsAt?: () => Promise<string | null>;
+  /** The account run of a preparation or catch-up of this project; null in the GitHub build. */
+  startRun?: (kind: 'preparation' | 'catch_up', projectId: string) => AccountRun | null;
 }
 
 /** The agent run the notes build makes its model calls through; the app uses the real one, a test may pass its own. */
 export type NotesRun = NonNullable<NotesBuildDeps['run']>;
 
+type LastBuild = NonNullable<NotesStatus['last']>;
+
 /** A build of this project is running (or still winding down): nothing may start or be agreed to meanwhile. */
 export const BUILD_RUNNING = 'The project notes are already being written.';
-
-/** What a prepare is refused with when the plan's projects are all connected. Names only controls that exist. */
-export const projectsFullSentence = (limit: number): string =>
-  `Your Howdunnit account covers ${limit} ${limit === 1 ? 'project' : 'projects'} at a time. To make room, choose Remove project in a project card's menu.`;
 
 export const OUT_OF_DATE = 'Some pages are out of date. Prepare the project to update them.';
 export const STILL_OUT_OF_DATE = 'Some pages are still out of date. Press Catch up on changes to finish.';
@@ -108,12 +118,18 @@ function pagesMissing(store: Store, tree: NoteTree): number {
 }
 
 /**
- * How many pieces of history the notes still have to read: what the next build's history passes would read (every kind, the pieces left
+ * How many pieces of history the notes still have to read: what the next build's history pass would read (every kind, the pieces left
  * out after two failed tries excluded). The decision ledger is the one record of what was read, so this holds after a crash or a closed
- * app as well as after a build that reached its bound. No model call.
+ * app as well as after a build that was stopped in it. No model call.
  */
 export function historyPending(store: Store): number {
   return episodePlan(store).episodes.length;
+}
+
+/** Pieces of history not read yet, and those left out for failing. */
+interface HistoryCounts {
+  unread: number;
+  leftOut: number;
 }
 
 /** What the staleness pass of one index found: files in the change log (0 for a first read), notes newly marked stale, notes dropped. */
@@ -128,17 +144,74 @@ export interface RefreshReport {
 interface Running {
   controller: AbortController;
   progress: BuildProgress | null;
+  /** Set on a build that goes on where a meeting paused one: the project is ready already. */
+  resumed?: true;
+  /** The kind of the account run; a resumed build keeps the one of the build it goes on with. */
+  kind?: 'preparation' | 'catch_up';
+  account?: AccountRun | null;
+  /** The most parts the build said it was writing anew. */
+  partsStale?: number;
+  /** What the preparation a resumed build goes on with said of itself: only what it says of the history changes. */
+  before?: NotesStatus['last'];
 }
 
-/** What a build, a catch-up or a prepare that has no plan step to take over says to a pending or a stopped account. The code decides which. */
-const refusedSentence = (reason: 'account_pending' | 'account_stopped'): string =>
-  reason === 'account_pending' ? PLAN_NEEDED_SENTENCE : ACCOUNT_SENTENCES.account_stopped;
+/** The ways a build that goes on after a meeting can end early that change nothing of a project that is ready. */
+const RESUME_STOPS = new Set<string>([
+  'provider',
+  'key',
+  'no-model',
+  'no-tools',
+  'not-indexed',
+  'indexing',
+  'meeting',
+  'cancelled',
+  'error',
+]);
+
+/**
+ * The result of a preparation that went on after a meeting: what was said of the pages stays, and what is said of the
+ * history is the new run's. A finished one had its spend cleared, so the two are added.
+ */
+function goneOn(before: LastBuild, now: LastBuild): LastBuild {
+  const kept = { ...before };
+  delete kept.historyStop;
+  return {
+    ...kept,
+    spentUsd: before.reason === 'finished' ? before.spentUsd + now.spentUsd : now.spentUsd,
+    historyRemaining: now.historyRemaining,
+    ...(now.historyStop ? { historyStop: now.historyStop } : {}),
+  };
+}
+
+/** Reasons for history left that are a thing missing: not true any more once nothing is missing. */
+const MISSING_REASONS = new Set<string>(['sign-in', 'account:not_signed_in', 'key', 'no-model']);
+
+/** `read`, or `otherwise` when the index cannot be read. */
+function attempt<T>(read: () => T, otherwise: T): T {
+  try {
+    return read();
+  } catch (err) {
+    console.error(`[notes] reading the index failed: ${errorTag(err)}`);
+    return otherwise;
+  }
+}
 
 export class NotesService {
   private readonly running = new Map<string, Running>();
   private readonly last = new Map<string, NotesStatus['last']>();
   /** Projects indexed while a build ran: the staleness pass waits for the build to end. */
   private readonly deferred = new Set<string>();
+  /**
+   * Projects whose preparation a meeting stopped after they were ready. In memory only: after a restart of the app
+   * nothing starts by itself.
+   */
+  private readonly paused = new Set<string>();
+  /** The account run's kind of each paused preparation. */
+  private readonly pausedKind = new Map<string, 'preparation' | 'catch_up'>();
+  /** Set for good once the app is quitting: nothing goes on by itself from then on. */
+  private quit = false;
+  /** Set while Windows asks whether the session may end: nothing goes on by itself until the answer. */
+  private asked = false;
   /** Deferred passes that must not start a build (a connect "Index only" ran while a build was running). */
   private readonly deferredNoStart = new Set<string>();
 
@@ -158,15 +231,16 @@ export class NotesService {
   }
 
   /** Pieces of history left unread per project, kept between status reads: counting them walks every piece of history (about 40 ms at 1,200 commits and 0.3 s at 10,000, measured on synthetic indexes), and status is read often. Dropped whenever the index or a build changes the ledger. */
-  private readonly pending = new Map<string, number>();
+  private readonly pending = new Map<string, HistoryCounts>();
 
-  /** The cached count, or a fresh one when none is kept. While a build runs the count is not recomputed: the card shows the build's own progress, and the count is dropped when the build ends. */
-  private pendingOf(id: string, store: Store, running: boolean): number {
+  /** The cached counts, or fresh ones when none are kept. While a build runs they are not recomputed: the card shows the build's own progress, and they are dropped when the build ends. */
+  private pendingOf(id: string, store: Store, running: boolean): HistoryCounts {
     const kept = this.pending.get(id);
-    if (kept !== undefined || running) return kept ?? 0;
-    const n = historyPending(store);
-    this.pending.set(id, n);
-    return n;
+    if (kept !== undefined || running) return kept ?? { unread: 0, leftOut: 0 };
+    const plan = episodePlan(store);
+    const counts = { unread: plan.episodes.length, leftOut: plan.leftOut };
+    this.pending.set(id, counts);
+    return counts;
   }
 
   private project(id: string): { id: string; name: string } {
@@ -238,43 +312,55 @@ export class NotesService {
     return null;
   }
 
-  /** The project's agreement to send it to the AI provider is on record: what the project card calls prepared. False for a project with no index. */
-  agreed(id: string): boolean {
-    this.project(id);
-    return this.withStore(id, (s) => readConsent(s)?.on === true) === true;
+  /** What the account's plan allows now. */
+  private async planCheck(): Promise<PlanCheck> {
+    return (await this.deps.plan?.()) ?? { kind: 'none' };
   }
 
   /** Whether the account has no plan yet (pending), so a prepare is to show the plan step before it reads anything. */
   async planNeeded(): Promise<boolean> {
-    const check = (await this.deps.plan?.()) ?? { kind: 'none' as const };
-    return check.kind === 'refused' && check.reason === 'account_pending';
+    return needsPlan(await this.planCheck());
+  }
+
+  /**
+   * The account refused this project for want of a place. It refuses only a project with at least as many older ones as
+   * there are places, so one it holds a row for is refused only when more projects than places are held. With not more,
+   * it holds no row, and the number goes. In every other case the number stays.
+   */
+  private async dropUnheldPlace(id: string): Promise<void> {
+    try {
+      const check = await this.planCheck();
+      if (check.kind === 'plan' && check.projects.used <= check.projects.limit) this.deps.forgetProjectPlace?.(id);
+    } catch (err) {
+      console.error(`[notes] dropping the project's number with the account failed: ${errorTag(err)}`);
+    }
+  }
+
+  /** Says the day the history goes on in a stop's sentence, which only the account, asked now, can name. */
+  private async dateHistoryStop(result: BuildResult): Promise<BuildResult> {
+    const code = result.historyStop?.code;
+    if (workEffectOf(code) !== 'stop-history') return result;
+    try {
+      return (await this.deps.resetsAt?.()) ? { ...result, historyStop: this.historyStop(code!) } : result;
+    } catch (err) {
+      console.error(`[notes] reading the day the account starts again failed: ${errorTag(err)}`);
+      return result;
+    }
   }
 
   /** A sentence for an account that is pending or stopped, or null. Needs no project, so a caller can ask it before reading anything. */
   async planRefusal(): Promise<string | null> {
-    const check = (await this.deps.plan?.()) ?? { kind: 'none' as const };
-    return check.kind === 'refused' ? refusedSentence(check.reason) : null;
+    return planRefusalOf(await this.planCheck());
   }
 
   /**
-   * A sentence to show instead of starting work the plan has no room for, or null. Called before a build, before a prepare reads, and
-   * before a catch-up builds. No plan check (own keys, signed out, unreadable account) never refuses: the server decides.
+   * A sentence to show instead of starting work the account cannot take, or null. Called before a build, before a prepare reads, and
+   * before a catch-up builds. A project with no number with the account, connected at a full plan, is refused by the account's
+   * own numbers; everything else the server decides. No plan check (own keys, signed out, unreadable account) never refuses.
    */
   async planGate(id: string, o: { connecting: boolean }): Promise<string | null> {
-    const check = (await this.deps.plan?.()) ?? { kind: 'none' as const };
-    if (check.kind === 'none') return null;
-    if (check.kind === 'refused') return refusedSentence(check.reason);
-    if (o.connecting && !this.agreed(id)) {
-      const connected = (this.deps.projectIds?.() ?? []).filter((p) => p !== id && this.agreed(p)).length;
-      if (connected >= check.projects.limit) return projectsFullSentence(check.projects.limit);
-    }
-    // A part whose page the account has counted is work that needs no room.
-    if (this.withStore(id, (s) => countedParts(s).size > 0)) return null;
-    const work = this.withStore(id, (s) => pageWorkOf(s, newImportantFiles(s, importantFiles(s)).length > 0));
-    const needed = work ?? { updates: 0, created: 0, mapMayAdd: true, noGuide: true };
-    const gate = pageGateOf(check.room, needed);
-    if (gate === 'new_pages_used') return newPagesShort(check.room.newPages, newPagesFor(needed));
-    return gate === null ? null : ACCOUNT_SENTENCES[gate];
+    const check = await this.planCheck();
+    return planRefusalOf(check, o.connecting && !this.deps.hasProjectPlace?.(id));
   }
 
   /** `notesInUse` for one project: false for a project with no index. */
@@ -306,7 +392,7 @@ export class NotesService {
         .map((c) => ({ id: c.id, kind: c.kind, title: c.title, status: c.status, updatedAt: c.updatedAt }));
       // Notes with pages and no system page (a build stopped before it) still have pages to write.
       const missing = notes.length > 0 ? pagesMissing(store, tree) : 0;
-      const pendingHistory = this.pendingOf(id, store, !!run);
+      const history = this.pendingOf(id, store, !!run);
       const consent = this.consentOf(id, store);
       const gaps = gapsOf(store, tree);
       return {
@@ -317,13 +403,14 @@ export class NotesService {
         staleNote: staleNote(consent, tree, !!run, gaps.outdated),
         notes,
         missing,
-        pendingHistory,
+        pendingHistory: history.unread,
+        ...(history.leftOut > 0 ? { historyLeftOut: history.leftOut } : {}),
         blocked: run ? null : this.blockedReason(id, store),
       };
     });
     // After a restart nothing is in memory: the stop record kept in the project's index is shown instead.
     return out
-      ? (({ stored, ...rest }) => ({ ...rest, ...base, last: base.last ?? (run ? null : stored) }))(out)
+      ? (({ stored, ...rest }) => ({ ...rest, ...base, last: this.shown(id, base.last ?? (run ? null : stored)) }))(out)
       : {
           consent: null,
           usable: false,
@@ -336,9 +423,29 @@ export class NotesService {
         };
   }
 
+  /**
+   * The result of the last preparation as it is shown: a reason for history left that is no longer true is left off. One
+   * that a meeting stopped goes on by itself only while this run of the app holds it as paused; otherwise its sentence
+   * does not say that it will, and while another meeting runs the greyed button's own line says why.
+   */
+  private shown(id: string, last: NotesStatus['last']): NotesStatus['last'] {
+    const code = last?.historyStop?.code;
+    if (!last || code === undefined || this.running.has(id)) return last;
+    const meeting = code === 'meeting' && !this.paused.has(id);
+    const gone =
+      (MISSING_REASONS.has(code) && this.llmGap() === null) || (code === 'plan' && this.deps.hasPlan?.() === true);
+    if (gone || (meeting && this.deps.meetingActive())) {
+      const rest = { ...last };
+      delete rest.historyStop;
+      return rest;
+    }
+    return meeting ? { ...last, historyStop: { code, message: MEETING_STOPPED_IT } } : last;
+  }
+
   /** Stop the running build of the project. The agreement and every page written stay; the build ends as `cancelled`. With no build running nothing changes. */
   stop(id: string): NotesStatus {
     this.project(id);
+    this.paused.delete(id);
     const state = this.running.get(id);
     if (state) {
       // A start queued behind this build is dropped; the pass that marks pages out of date still runs when it ends.
@@ -352,6 +459,7 @@ export class NotesService {
   grantConsent(id: string): void {
     this.project(id);
     this.pending.delete(id);
+    this.paused.delete(id);
     if (this.withStore(id, (s) => s.fileTable.hasCurrentFileIndex()) !== true) throw new UserFacingError(PREPARE_FIRST);
     this.writeConsent(id, { on: true, history: true });
     // A new agreement starts a new preparation: what an earlier one left (why it stopped, what it spent) no longer applies.
@@ -388,8 +496,119 @@ export class NotesService {
     this.withStore(id, (s) => s.meta.set(CONSENT_KEY, JSON.stringify(c)));
   }
 
+  /**
+   * The app is quitting, or Windows is ending the session. Call it before the meeting is stopped: the meeting's end must
+   * start nothing. What is stored of a paused preparation stays.
+   */
+  quitting(): void {
+    this.quit = true;
+    this.paused.clear();
+  }
+
+  /** Windows asks whether the session may end. */
+  sessionEndAsked(): void {
+    this.asked = true;
+  }
+
+  /** The answer was no: what waited for it goes on. */
+  sessionStays(): void {
+    this.asked = false;
+    this.meetingEnded();
+  }
+
+  /** A meeting has ended: each preparation it paused goes on, once. */
+  meetingEnded(): void {
+    if (this.quit || this.asked || this.deps.meetingActive()) return;
+    for (const id of [...this.paused]) {
+      // A build still winding down goes on from its own end.
+      if (this.running.has(id)) continue;
+      this.paused.delete(id);
+      void this.resume(id);
+    }
+  }
+
+  /** Goes on with a paused preparation through `build`, which asks everything again; what refuses it is said of the history. */
+  private async resume(id: string): Promise<void> {
+    try {
+      if (this.quit) return;
+      // The agreement may have gone meanwhile, with the project or its index: then nothing is to be read.
+      if (!this.deps.project(id) || this.withStore(id, (s) => readConsent(s)?.on === true) !== true) return;
+      await this.build(id, { resumed: true });
+    } catch (err) {
+      try {
+        this.sayRefused(id, err);
+      } catch (failed) {
+        console.error(`[notes] the preparation could not go on after a meeting: ${errorTag(failed)}`);
+      }
+    }
+  }
+
+  /** Why a paused preparation could not go on, kept where the meeting's own reason stands. */
+  private sayRefused(id: string, err: unknown): void {
+    const needs = this.llmGap()?.needs;
+    const code =
+      err instanceof PlanRefusedError
+        ? 'plan'
+        : needs
+          ? needs === 'model'
+            ? 'no-model'
+            : needs
+          : this.deps.meetingActive()
+            ? 'meeting'
+            : this.deps.isIndexing(id)
+              ? 'indexing'
+              : this.withStore(id, (s) => s.fileTable.hasCurrentFileIndex()) !== true
+                ? 'not-indexed'
+                : isDiskFull(err)
+                  ? 'disk full'
+                  : 'app error';
+    if (code === 'meeting') this.paused.add(id);
+    // The plan's own sentence says what to do about it.
+    this.sayOfHistory(id, err instanceof PlanRefusedError ? { code, message: err.message } : this.historyStop(code));
+  }
+
+  /** Puts why history is left on the result of the last preparation, in memory and in the project's index. */
+  private sayOfHistory(id: string, historyStop: HistoryStop): void {
+    this.withStore(id, (s) => {
+      const before = this.last.get(id) ?? readStopRecord(s);
+      if (!before) return;
+      const last = { ...before, historyRemaining: historyPending(s), historyStop };
+      this.last.set(id, last);
+      writeStopRecord(s, last);
+    });
+  }
+
+  private historyStop(code: string): HistoryStop {
+    const llm = this.deps.llm();
+    const provider = llm?.provider ?? this.deps.provider();
+    return historyStopFor(code, provider, llm ? (extractModelFor(provider, llm.model) ?? llm.model) : '');
+  }
+
+  /**
+   * How a build that goes on after a meeting ended, when it ended before its own ready point: the project is ready all
+   * the same, so what stopped it is said of the history that is left.
+   */
+  private stillReady(store: Store, result: BuildResult): BuildResult {
+    if (!RESUME_STOPS.has(result.reason) || result.historyStop || historyPending(store) === 0) return result;
+    const { errorCategory, ...rest } = result;
+    const plan = episodePlan(store);
+    return {
+      ...rest,
+      historyRemaining: plan.episodes.length,
+      historyLeftOut: plan.leftOut,
+      reason: 'finished',
+      message: finishedMessage({
+        pagesThisBuild: result.written.length,
+        pages: result.pages,
+        failed: 0,
+        settingsFailed: false,
+      }),
+      historyStop: this.historyStop(result.reason === 'error' ? (errorCategory ?? 'app error') : result.reason),
+    };
+  }
+
   /** Start the build in the background. Progress and the result come from status(). */
-  async build(id: string): Promise<void> {
+  async build(id: string, o: { resumed?: true } = {}): Promise<void> {
     const project = this.project(id);
     if (this.running.has(id)) throw new UserFacingError(BUILD_RUNNING);
     const store = this.deps.openStore(id);
@@ -402,12 +621,24 @@ export class NotesService {
       const reason = this.blockedReason(id, store) ?? nothingToRead(store);
       if (reason) throw new UserFacingError(reason);
       // The build counts as running from here: the plan check below can be a network call, and a status read during it must not see an idle project.
-      state = { controller: new AbortController(), progress: null };
+      state = { controller: new AbortController(), progress: null, ...(o.resumed ? { resumed: true as const } : {}) };
       this.running.set(id, state);
-      const why = await this.planGate(id, { connecting: false });
+      const why = await this.planRefusal();
       if (why) throw new PlanRefusedError(why);
-      // Stop was pressed during the check: nothing starts and nothing is recorded.
-      if (state.controller.signal.aborted) return;
+      // Stop was pressed during the check: nothing starts. A preparation that was going on by itself says who stopped it.
+      if (o.resumed && (this.quit || this.asked)) {
+        // Only asked: it stays paused, for `sessionStays`.
+        if (!this.quit && !state.controller.signal.aborted) this.paused.add(id);
+        return;
+      }
+      if (state.controller.signal.aborted) {
+        if (o.resumed) this.sayOfHistory(id, this.historyStop('cancelled'));
+        return;
+      }
+      // The run is made before anything starts: one that cannot be made throws, and nothing starts.
+      const paused = state.resumed ? this.pausedKind.get(id) : undefined;
+      state.kind = paused ?? (store.meta.get(WAS_READY_KEY) ? 'catch_up' : 'preparation');
+      state.account = this.deps.startRun?.(state.kind, id) ?? null;
       this.launch(id, project.name, store, state);
       started = true;
     } finally {
@@ -431,6 +662,8 @@ export class NotesService {
   private launch(id: string, projectName: string, store: Store, existing?: Running): void {
     const state: Running = existing ?? { controller: new AbortController(), progress: null };
     this.running.set(id, state);
+    this.paused.delete(id);
+    if (state.resumed) state.before = this.last.get(id) ?? readStopRecord(store);
     this.last.delete(id);
     void this.runJob(id, projectName, store, state);
   }
@@ -471,6 +704,8 @@ export class NotesService {
       saveStaleReasons(store, report);
       // What the map has not looked at yet is read from the stored map (not from the change log this pass consumed), so a later Catch up on changes still sees it.
       const newFiles = newImportantFiles(store, importantFiles(store));
+      // Only the account's report of a run reads the count.
+      if (accountAvailable()) addFilesChanged(store, changedFiles);
       const found: RefreshReport = {
         changedFiles,
         stalePages: report.stale.length,
@@ -519,9 +754,20 @@ export class NotesService {
     } catch {
       // The record is a convenience.
     }
+    const kind = state.kind!;
+    const account = state.account ?? null;
+    // The pieces of history still unread as the run begins, kept with its report.
+    let unread: string[] = [];
+    // Only a catch-up's report says what was new when it began.
+    let news: { filesChanged: number | undefined; newPieces: number | undefined } | undefined;
+    // Everything that reads the index is inside: a damaged one ends the build, never leaves it running.
     try {
+      if (account) unread = episodePlan(store).episodes.map((e) => e.hash);
+      if (account && kind === 'catch_up')
+        news = { filesChanged: unreportedChanges(store), newPieces: newPieces(store, unread) };
       result = await buildNotes({
         store,
+        ...(account ? { account } : {}),
         projectName,
         llm: () => this.deps.llm(),
         currentProvider: () => this.deps.provider(),
@@ -529,17 +775,15 @@ export class NotesService {
         isIndexing: () => this.deps.isIndexing(id),
         meetingActive: () => this.deps.meetingActive(),
         run: this.deps.run,
-        pageRoom: async () => {
-          const c = (await this.deps.plan?.()) ?? { kind: 'none' as const };
-          return c.kind === 'room' ? c.room : null;
-        },
         redact: this.deps.redact,
         maxRetries: this.deps.maxRetries,
         embedder: this.deps.embedder,
         ...(this.deps.vectorSyncGuard ? { vectorSyncGuard: () => this.deps.vectorSyncGuard!(id) } : {}),
         signal: state.controller.signal,
+        ...(state.resumed ? { historyOnly: true as const } : {}),
         onProgress: (p) => {
           state.progress = p;
+          if (p.refresh) state.partsStale = p.refresh.total;
         },
       });
     } catch (err) {
@@ -549,7 +793,7 @@ export class NotesService {
         message: isDiskFull(err) ? NOTES_DISK_FULL : failureText('Preparing stopped', err, 'notes'),
         written: [],
         dropped: [],
-        spentUsd: readSpent(store),
+        spentUsd: attempt(() => readSpent(store), 0),
         steps: 0,
         pages: { written: 0, planned: 0 },
         coverage: null,
@@ -561,15 +805,33 @@ export class NotesService {
         pageConcurrencyUsed: { start: 0, end: 0 },
       };
     }
+    if (state.resumed) result = attempt(() => this.stillReady(store, result), result);
+    result = await this.dateHistoryStop(result);
+    if (account) {
+      account.refused(result.errorCategory);
+      account.refused(result.historyStop?.code);
+      // An index that cannot be counted leaves the report without sizes.
+      const sizes = attempt(() => {
+        const newCommits = reportedNow(store, unread);
+        const newsNow = news && {
+          ...news,
+          newCommits,
+          partsStale: state.partsStale ?? 0,
+          wholeGuide: result.wholeGuide ? 1 : 0,
+        };
+        return { ...preparationSizes(store, result, state.progress), ...newsNow };
+      }, {});
+      account.end({ outcome: outcomeOf(result), sizes });
+    }
     // A finished build leaves its figures in the index (numbers only), so later estimates can come from real builds.
-    if (result.reason === 'finished') {
+    if (result.reason === 'finished' && !state.resumed) {
       try {
         recordBuild(store, result, { priced: state.progress?.priced === true, now: Date.now() });
       } catch {
         // The record is a convenience; a build that finished stays finished.
       }
     }
-    const last = {
+    const own = {
       reason: result.reason,
       message: result.message,
       spentUsd: result.spentUsd,
@@ -578,20 +840,24 @@ export class NotesService {
       coverage: result.coverage,
       stages: result.stages,
       historyRemaining: result.historyRemaining,
+      ...(result.historyStop ? { historyStop: result.historyStop } : {}),
       ...(result.incomplete ? { incomplete: true } : {}),
     };
+    const last = state.before ? goneOn(state.before, own) : own;
     this.last.set(id, last);
     // Why a build stopped is kept with the project, so a restart still shows it; so is what a finished build left unwritten.
     // A build that finished whole, or had nothing to do, leaves no record.
     try {
-      if (result.reason === 'finished') {
+      if (last.reason === 'finished') {
         clearBuildState(store);
-        if (result.incomplete) writeStopRecord(store, last);
-      } else if (result.reason === 'nothing-to-do') clearStopRecord(store);
+        if (last.incomplete || last.historyStop) writeStopRecord(store, last);
+      } else if (last.reason === 'nothing-to-do') clearStopRecord(store);
       else writeStopRecord(store, last);
     } catch {
       // The record is a convenience; the in-memory result still stands.
     }
+    if (account && [result.errorCategory, result.historyStop?.code].includes('account:projects_used'))
+      await this.dropUnheldPlace(id);
     this.running.delete(id);
     this.pending.delete(id);
     try {
@@ -599,14 +865,22 @@ export class NotesService {
     } catch {
       // Already closed.
     }
+    if (result.historyStop?.code === 'meeting' && !state.controller.signal.aborted && !this.quit) {
+      this.paused.add(id);
+      this.pausedKind.set(id, kind);
+    }
     if (this.deferred.delete(id)) this.onIndexed(id, { autoStart: true });
     else if (this.deferredNoStart.delete(id)) this.onIndexed(id, { autoStart: false });
+    // The meeting may be over already, by the time the calls that were open have ended.
+    if (this.paused.has(id)) this.meetingEnded();
   }
 
   /** The project was removed: drop what this service remembers about it in memory. */
   forget(id: string): void {
+    this.pausedKind.delete(id);
     this.last.delete(id);
     this.pending.delete(id);
+    this.paused.delete(id);
     this.deferred.delete(id);
     this.deferredNoStart.delete(id);
   }
@@ -621,5 +895,6 @@ export class NotesService {
     });
     this.last.delete(id);
     this.pending.delete(id);
+    this.paused.delete(id);
   }
 }

@@ -1,6 +1,8 @@
 import { createServer, type ServerResponse } from 'node:http';
+import { knownResetsAt, noteResetsAt } from '../../../../src/main/services/account/reset-day';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { lastReadHadPlan } from '../../../../src/main/services/account/plan-gate';
 import {
   AccountService,
   REDEEM_TIMEOUT_MS,
@@ -14,8 +16,10 @@ const summary = (over: Record<string, unknown> = {}) => ({
   email: 'a@b.test',
   status: 'active',
   plan: { id: 'starter', name: 'Starter' },
-  limits: { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 },
-  used: { meetingMinutes: 80, typedQuestions: 3, newPages: 4, pageUpdates: 1 },
+  limits: { meetingMinutes: 240, typedQuestions: 30, projects: 2 },
+  used: { meetingMinutes: 80, typedQuestions: 4, projects: 1 },
+  projectWorkUsed: false,
+  answersUsedUp: false,
   resetsAt: '2027-01-01T00:00:00.000Z',
   ...over,
 });
@@ -140,6 +144,14 @@ describe('account sign-in', () => {
     }
   });
 
+  it('forgets at sign-out the day that account’s limits start again', async () => {
+    const t = setup();
+    await t.deps.writeToken('session-tok');
+    noteResetsAt('9999-01-01T00:00:00.000Z');
+    await t.svc.signOut();
+    expect(knownResetsAt()).toBeNull();
+  });
+
   it('signs out on the server and deletes the token even when the server is unreachable', async () => {
     const t = setup({
       fetch: (async () => {
@@ -155,6 +167,31 @@ describe('account sign-in', () => {
     const t = setup();
     expect(await t.svc.status()).toEqual({ signedIn: false });
     expect(t.calls).toHaveLength(0);
+  });
+});
+
+describe('whether the account was last read as having a plan', () => {
+  it('follows each read, keeps what it knew when a read fails, and forgets at sign-out', async () => {
+    let reply = async (): Promise<Response> => Response.json(summary());
+    const t = setup({
+      fetch: (async (input: RequestInfo | URL) =>
+        String(input).endsWith('/app/account') ? reply() : new Response(null, { status: 204 })) as typeof fetch,
+    });
+    await t.deps.writeToken('tok');
+    await t.svc.status();
+    expect(lastReadHadPlan()).toBe(true);
+    reply = async () => {
+      throw new TypeError('offline');
+    };
+    await t.svc.status();
+    expect(lastReadHadPlan()).toBe(true);
+    reply = async () => Response.json(summary({ status: 'pending', plan: null, limits: null }));
+    await t.svc.status();
+    expect(lastReadHadPlan()).toBe(false);
+    reply = async () => Response.json(summary());
+    await t.svc.status();
+    await t.svc.signOut();
+    expect(lastReadHadPlan()).toBe(false);
   });
 });
 
@@ -423,8 +460,10 @@ describe('an account read the server never answers', () => {
 
 describe('what the server may send back', () => {
   it.each([
-    summary({ used: { meetingMinutes: -1, typedQuestions: 0, newPages: 0, pageUpdates: 0 } }),
-    summary({ limits: { meetingMinutes: 1.5, typedQuestions: 1, newPages: 1, pageUpdates: 1, projects: 1 } }),
+    summary({ used: { meetingMinutes: -1, typedQuestions: 0, projects: 1 } }),
+    summary({ limits: { meetingMinutes: 1.5, typedQuestions: 1, projects: 1 } }),
+    summary({ limits: { meetingMinutes: 1, projects: 1 } }),
+    summary({ used: { meetingMinutes: 1, projects: 1 } }),
     summary({ resetsAt: '2027-01-01' }),
     summary({ status: 'active', plan: null, limits: null }),
     summary({ email: '' }),

@@ -55,6 +55,13 @@ describe('the account server address in the built app', () => {
     expect(mentions(fromRoot('out', 'renderer'), BAKED)).toBe(false);
   });
 
+  it('the GitHub build has nothing that names a run or reports one, which the Store build has', () => {
+    for (const needle of ['/app/run', '/app/project/remove', 'x-howdunnit-run']) {
+      expect(mentions(storeMain, needle), needle).toBe(true);
+      expect(mentions(githubMain, needle), needle).toBe(false);
+    }
+  });
+
   it('the checks can fail: the same scan finds the address in a GitHub bundle that is given one, and in the Store bundle', () => {
     const copy = join(tempDir('howdunnit-origin-'), 'main');
     mkdirSync(copy, { recursive: true });

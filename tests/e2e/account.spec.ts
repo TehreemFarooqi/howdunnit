@@ -25,7 +25,8 @@ import {
   storeMain,
   storeDummyKey,
 } from './helpers';
-import { ACCOUNT_SENTENCES, LISTEN_SENTENCES } from '../../src/shared/account-reasons';
+import { accountSentence, dayOf, LISTEN_SENTENCES } from '../../src/shared/account-reasons';
+import { billingLineOf } from '../../src/renderer/app/settings/plan-meters';
 
 test.describe('Howdunnit account', () => {
   test.skip(!built && !process.env.CI, 'run `npm run build` first');
@@ -61,7 +62,7 @@ test.describe('Howdunnit account', () => {
     page.evaluate(() => (document.activeElement as HTMLElement | null)?.textContent?.trim() ?? '');
 
   test('Store flavour: sign in with a pasted code, prepare a project, get one answer through the account', async () => {
-    test.setTimeout(180_000);
+    test.setTimeout(240_000);
     const server: FakeAccountServer = await startFakeAccountServer();
     const base = tempDir('howdunnit-account-');
     let app: ElectronApplication | undefined;
@@ -80,6 +81,10 @@ test.describe('Howdunnit account', () => {
           HOWDUNNIT_E2E_PICK_FOLDER: fx.project,
           HOWDUNNIT_SERVER_URL: server.url,
           CLAUDE_CONFIG_DIR: fx.claudeDir,
+          // A pause after silence short enough to wait for, and long enough not to fall into the other steps.
+          HOWDUNNIT_E2E_PAUSE_MS: '20000',
+          HOWDUNNIT_E2E_PAUSE_NO_MIC_MS: '20000',
+          HOWDUNNIT_E2E_PAUSE_END_MS: '600000',
         },
         storeMain,
       );
@@ -129,17 +134,17 @@ test.describe('Howdunnit account', () => {
 
       await test.step('Settings draws the plan meters for an active account, by role and name', async () => {
         const meters = main.getByRole('meter');
-        await expect(meters).toHaveCount(5);
-        for (const name of ['Meeting time', 'Typed questions', 'New pages', 'Page updates', 'Projects'])
+        await expect(meters).toHaveCount(3);
+        for (const name of ['Meeting time', 'Typed questions', 'Projects'])
           await expect(main.getByRole('meter', { name })).toBeVisible();
         await expect(main.getByRole('meter', { name: 'Projects' })).toHaveAttribute('aria-valuemax', '2');
-        server.setUsage({ typedQuestions: 500 });
+        server.setUsage({ meetingMinutes: 240 });
         await main.reload(); // the panel reads the status from the server on load
         await main.getByTestId('open-settings').click();
         await expect(main.getByTestId('settings-view')).toBeVisible();
-        await expect(main.getByRole('meter', { name: 'Typed questions' })).toHaveAttribute('aria-valuenow', '500');
+        await expect(main.getByRole('meter', { name: 'Meeting time' })).toHaveAttribute('aria-valuenow', '240');
         await expect(main.getByTestId('plan-meters').getByRole('alert')).toHaveCount(0); // a full meter is not an alarm
-        server.setUsage({ typedQuestions: 0 });
+        server.setUsage({ meetingMinutes: 0 });
       });
 
       await test.step('the project is connected and prepared through the account', async () => {
@@ -207,15 +212,39 @@ test.describe('Howdunnit account', () => {
       });
 
       await test.step('a typed question the account refuses for its plan shows that sentence', async () => {
-        server.setMessagesRefusal('typed_questions_used');
+        server.setMessagesRefusal('allowance_used');
         await main.getByTestId('go-home').click();
         await showAsk(main);
         await main.getByTestId('ask-input').fill('Where do we claim jobs from the queue?');
         await main.getByTestId('ask-submit').click();
-        await expect(main.getByTestId('ask-error')).toContainText(ACCOUNT_SENTENCES.typed_questions_used, {
+        await expect(main.getByTestId('ask-error')).toContainText(accountSentence('allowance_used', server.resetsAt), {
           timeout: 30_000,
         });
         server.setMessagesRefusal(null);
+      });
+
+      await test.step('the typed questions left are said once few are left, read again after each answer and refusal', async () => {
+        const note = main.getByTestId('ask-note');
+        const input = main.getByTestId('ask-input');
+        const ask = async (): Promise<void> => {
+          await input.fill('Where do we claim jobs from the queue?');
+          await input.press('Enter');
+        };
+        await expect(note).toHaveCount(0); // none of the month's questions are used
+        server.setUsage({ typedQuestions: 7 });
+        await ask();
+        await expect(note).toContainText('2 typed questions left', { timeout: 30_000 });
+        await expect(input).toBeFocused();
+        server.setUsage({ typedQuestions: 9 });
+        server.setMessagesRefusal('typed_used');
+        await ask();
+        await expect(main.getByTestId('ask-error')).toContainText(accountSentence('typed_used', server.resetsAt), {
+          timeout: 30_000,
+        });
+        await expect(note).toContainText(dayOf(server.resetsAt));
+        await expect(input).toBeFocused();
+        server.setMessagesRefusal(null);
+        server.setUsage({ typedQuestions: 0 });
       });
 
       await test.step('a meeting listens through the account: a pass for the PC audio, and the speech service opened with that pass', async () => {
@@ -251,6 +280,27 @@ test.describe('Howdunnit account', () => {
         await expectMeetingOver(running, main);
       });
 
+      await test.step('a paused meeting asks the account for nothing; going on takes a new pass, and a refused one ends it', async () => {
+        await main.getByTestId('go-home').click();
+        const before = server.to('/listen/token').length;
+        const bar = await startMeeting(running, main);
+        const goOn = bar.getByRole('button', { name: 'Go on listening' });
+        await expect(goOn).toBeVisible({ timeout: 60_000 });
+        await main.waitForTimeout(2_000);
+        expect(server.to('/listen/token')).toHaveLength(before + 1);
+        await goOn.click();
+        await expect(bar.getByTestId('meeting-status')).toHaveText('Listening');
+        await expect.poll(() => server.to('/listen/token').length).toBe(before + 2);
+        await expect(goOn).toBeVisible({ timeout: 60_000 });
+        server.setListenRefusal('listening_paused');
+        await goOn.click();
+        await expectMeetingOver(running, main, { withReason: true });
+        expect((await main.evaluate(() => window.howdunnit.meetingStatus())).message).toBe(
+          LISTEN_SENTENCES.listening_paused,
+        );
+        server.setListenRefusal(null);
+      });
+
       await test.step('listening paused on the server: the start ends with the sentence for that code', async () => {
         server.setListenRefusal('listening_paused');
         await openStartScreen(main);
@@ -260,6 +310,26 @@ test.describe('Howdunnit account', () => {
           LISTEN_SENTENCES.listening_paused,
         );
         await expect(main.getByText(LISTEN_SENTENCES.listening_paused).first()).toBeVisible();
+        server.setListenRefusal(null);
+      });
+
+      await test.step('a meeting that a newer one took over ends with that sentence and is reported as done', async () => {
+        await main.getByTestId('go-home').click();
+        const bar = await startMeeting(running, main);
+        const goOn = bar.getByRole('button', { name: 'Go on listening' });
+        await expect(goOn).toBeVisible({ timeout: 60_000 });
+        server.setListenRefusal('meeting_elsewhere');
+        await goOn.click(); // the next pass the old meeting asks for is refused
+        await expectMeetingOver(running, main, { withReason: true });
+        await expect(main.getByText(LISTEN_SENTENCES.meeting_elsewhere).first()).toBeVisible();
+        await expect
+          .poll(() =>
+            server
+              .to('/app/run')
+              .map((r) => JSON.parse(r.body) as { kind: string; outcome: string; reason: string | null })
+              .filter((r) => r.reason === 'meeting_elsewhere'),
+          )
+          .toMatchObject([{ kind: 'meeting', outcome: 'done' }]);
         server.setListenRefusal(null);
       });
 
@@ -275,6 +345,19 @@ test.describe('Howdunnit account', () => {
           ...server.to('/app/feedback'),
         ])
           expect(r.apiKey, `${r.method} ${r.path}`).toBe(server.token);
+        // Every model request names its run: its kind, the run's number and the project's.
+        const runs = calls.map((r) => r.run ?? '');
+        for (const run of runs) expect(run).toMatch(/^(preparation|typed|meeting):[0-9a-f-]{36}:[0-9a-f]{32}$/);
+        expect(new Set(runs.map((r) => r.split(':')[2]))).toHaveProperty('size', 1);
+        // (The notes of this launch are scripted, so the preparation sends no model request.)
+        expect(new Set(runs.map((r) => r.split(':')[0]))).toEqual(new Set(['typed', 'meeting']));
+        // The meeting's calls carry the number the listening was opened with.
+        const listened = JSON.parse(server.to('/listen/token')[0]!.body) as { meetingId: string };
+        expect(runs.filter((r) => r.startsWith('meeting:')).map((r) => r.split(':')[1])).toContain(listened.meetingId);
+        // A run is reported once it ends: the preparation, each typed question and the meeting.
+        const reported = (): string[] =>
+          server.to('/app/run').map((r) => (JSON.parse(r.body) as { kind: string }).kind);
+        await expect.poll(() => new Set(reported())).toEqual(new Set(['preparation', 'typed', 'meeting']));
         // The fake records every request it gets. The answer on screen is its own fixed text, so the provider call went to it and to no other
         // host. The limit: a request that went somewhere else would not show here, as the main process's own fetch is not watched.
         for (const r of server.requests)
@@ -287,6 +370,7 @@ test.describe('Howdunnit account', () => {
             '/listen/token',
             '/listen/minute',
             '/app/feedback',
+            '/app/run',
           ]).toContain(r.path);
       });
     } finally {
@@ -457,7 +541,8 @@ test.describe('Howdunnit account', () => {
         await main.getByTestId('open-settings').click();
         await expect(main.getByTestId('settings-view')).toBeVisible();
         await expect(main.getByTestId('plan-meters').getByRole('heading', { name: 'Pro' })).toBeVisible();
-        await expect(main.getByTestId('plan-billing')).toHaveText('Renews on 14 January 2027');
+        const renews = { period: 'year' as const, status: 'active' as const, renewsAt: server.renewsAt, endsAt: null };
+        await expect(main.getByTestId('plan-billing')).toHaveText(`Renews on ${billingLineOf(renews)!.date}`);
         await expect(main.getByRole('button', { name: 'Choose a plan' })).toHaveCount(0);
         //SHOT-SETTINGS-FUNDED
         await main.getByRole('button', { name: 'Manage account' }).click();

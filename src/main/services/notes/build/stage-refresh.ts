@@ -21,9 +21,7 @@ import {
   GUIDE_DECLINED_KEY,
   GUIDE_DUE_KEY,
   GUIDE_GONE_KEY,
-  GUIDE_KEYS_KEY,
   GUIDE_ROOM_KEY,
-  keptKeys,
 } from '../../../brain/understand/guide/kept';
 import * as guide from '../../../brain/understand/guide/notes';
 import { factSubject, factTexts, isFactKey } from '../../../brain/understand/guide/fact-anchors';
@@ -39,10 +37,10 @@ import type { Topic } from '../../../brain/model/topic';
 import { classifyAgentError } from '../../llm/errors';
 import { getLlmProvider } from '../../llm/registry';
 import { endOfRun, failRun, replyBegan, runStage, SYSTEM_FINAL_KEY } from './context';
-import type { PageCall } from './stage-guide';
 import { forgetImportant, newImportantFiles, seeImportant } from './stage-map';
 import { breathe } from './stage-files';
 import { runPool, type PoolJob } from './pool';
+import type { CallLimit } from '../../temporary';
 import { readMap } from './stored-notes';
 import type { BuildContext, PageOutcome, StopReason } from './types';
 
@@ -283,9 +281,6 @@ function dropPart(ctx: BuildContext, page: Page): void {
 
 /** Takes what has just been stored off the record of what is due. */
 export function noLongerDue(ctx: BuildContext, stored: Due): void {
-  const keys = keptKeys(ctx.store);
-  for (const id of stored.parts) delete keys[id];
-  ctx.store.meta.set(GUIDE_KEYS_KEY, JSON.stringify(keys));
   // A text that was stored is not the one that stood in for a declined one.
   const written = new Set([...stored.parts, ...stored.chapters]);
   ctx.store.meta.set(GUIDE_DECLINED_KEY, JSON.stringify(declinedIds(ctx.store).filter((id) => !written.has(id))));
@@ -1097,11 +1092,9 @@ export interface RefreshOptions {
   newFiles: readonly string[];
   facts: readonly Fact[];
   room: Room;
-  concurrency: { now: number };
+  concurrency: CallLimit;
   /** Takes the id of each page whose call, alone, stayed refused with no reason ('' for the new files): not sent again. */
   refused: Set<string>;
-  /** The header of a call that writes these parts. */
-  paged(parts: readonly GuidePart[]): PageCall;
   stored?(noteId: string): void;
 }
 
@@ -1161,13 +1154,6 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
       id: `refresh-${i}`,
       async run(): Promise<PageOutcome> {
         const { ask, numbers } = asking(ctx, group);
-        const page = o.paged(
-          group.units.flatMap((u) =>
-            u.noteId && u.noteId !== 'system' && u.noteId !== 'settings'
-              ? [{ id: u.noteId, title: u.title, says: [], inCode: [], files: [] }]
-              : [],
-          ),
-        );
         const instructions = refreshSystem(group.code, renderFacts(group.facts).text);
         /** What the call asked together is asked page by page; `single` deals with a page that was alone. */
         const onePageEach = (single: (unit: Unit) => void): PageOutcome => {
@@ -1183,7 +1169,6 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
           try {
             r = await runStage(ctx, {
               name: 'refresh',
-              ...(page.headers ? { headers: page.headers, onReply: page.replied } : {}),
               instructions,
               message: refreshMessage(ask),
               maxOutputTokens: OUTPUT_TOKENS,
@@ -1192,7 +1177,6 @@ export async function runRefresh(ctx: BuildContext, o: RefreshOptions): Promise<
             });
             break;
           } catch (err) {
-            page.failed(err);
             const end = endOfRun(ctx, err);
             if (end) return { result: end };
             if (classifyAgentError(err, ctx.llm.provider).category === 'declined')

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { chooseProject } from '../../../../src/renderer/app/ask/choose';
 import { AskView } from '../../../../src/renderer/app/ask/AskView';
+import { AskBox } from '../../../../src/renderer/common/AskBox';
 import { DEFAULT_SETTINGS } from '../../../../src/shared/constants';
 import type { NotesStatus, Settings } from '../../../../src/shared/types';
 
@@ -177,5 +178,26 @@ describe('AskView with no usable answers provider', () => {
     const two = { projects: [entry('a', 'one'), entry('b', 'two')], activeProjectId: 'b' };
     expect(withStatus({ a: noKey() }, two)).not.toContain('ask-key-missing');
     expect(withStatus({ b: noKey() }, two)).toContain('ask-key-missing');
+  });
+});
+
+describe('a line under the question field', () => {
+  const box = (props: { note?: string; describedBy?: string }): string =>
+    renderToStaticMarkup(React.createElement(AskBox, { projectId: 'a', ...props }));
+  const describedBy = (html: string): string[] =>
+    /<input[^>]*aria-describedby="([^"]*)"/.exec(html)?.[1]?.split(' ') ?? [];
+  const idOfLine = (html: string): string | undefined => /<p[^>]*\sid="([^"]*)"[^>]*>3 left</.exec(html)?.[1];
+
+  it('describes the field, beside what described it before', () => {
+    const alone = box({ note: '3 left' });
+    expect(idOfLine(alone)).toBeDefined();
+    expect(describedBy(alone)).toEqual([idOfLine(alone)]);
+    const both = box({ note: '3 left', describedBy: 'why' });
+    expect(describedBy(both)).toEqual(['why', idOfLine(both)]);
+  });
+
+  it('is not pointed at when there is none', () => {
+    expect(describedBy(box({}))).toEqual([]);
+    expect(describedBy(box({ describedBy: 'why' }))).toEqual(['why']);
   });
 });

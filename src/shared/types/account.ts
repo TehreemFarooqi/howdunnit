@@ -15,15 +15,12 @@ export interface AccountPlan {
 export interface AccountLimits {
   meetingMinutes: number;
   typedQuestions: number;
-  newPages: number;
-  pageUpdates: number;
   projects: number;
 }
 export interface AccountUsed {
   meetingMinutes: number;
   typedQuestions: number;
-  newPages: number;
-  pageUpdates: number;
+  projects: number;
 }
 /** The subscription behind a plan. `renewsAt` while it renews, `endsAt` once it is set to end; either may be null. */
 export interface AccountBilling {
@@ -39,8 +36,12 @@ export interface AccountSummary {
   plan: AccountPlan | null;
   limits: AccountLimits | null;
   used: AccountUsed;
-  /** When the counts start again, ISO 8601. */
-  resetsAt: string;
+  /** The month's project preparation is used up. */
+  projectWorkUsed: boolean;
+  /** The month's answers are used up. */
+  answersUsedUp: boolean;
+  /** When the counts start again, ISO 8601; null while the plan has not renewed. */
+  resetsAt: string | null;
   /** The subscription behind the plan; null (or absent) when the account has none. */
   billing?: AccountBilling | null;
 }
@@ -60,11 +61,8 @@ export type ServerAccountStatus =
   | { signedIn: true; unavailable: AccountUnavailable }
   | ({ signedIn: true; unavailable?: undefined } & AccountSummary);
 
-/** What the pages receive: a readable status also says how many projects are connected to the account. */
-export type AccountStatus =
-  | AccountSignedOut
-  | { signedIn: true; unavailable: AccountUnavailable }
-  | ({ signedIn: true; unavailable?: undefined; projectsConnected: number } & AccountSummary);
+/** What the pages receive. */
+export type AccountStatus = ServerAccountStatus;
 
 export type AccountResult =
   | { ok: true }

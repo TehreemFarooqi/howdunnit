@@ -137,6 +137,12 @@ export interface CatchUpResult {
 /** What stops the answers provider from being used: a stored key, a chosen model (an address, or a provider that cannot write notes), or a sign-in to the Howdunnit account. */
 export type NotesNeeds = 'key' | 'model' | 'sign-in';
 
+/** Why history is left unread in a project that is ready: a reason code, and main's sentence for it. */
+export interface HistoryStop {
+  code: string;
+  message: string;
+}
+
 export interface NotesStatus {
   /** True when the chosen answers provider cannot be used for lack of a stored key or a chosen model (the same test as the "Add an API key" and "Choose a model" sentences). Not about the project. */
   needsKey: boolean;
@@ -192,8 +198,10 @@ export interface NotesStatus {
       outputTokens: number;
       costUsd: number;
     }>;
-    /** Pieces of history the build left unread within its bounds; the next build reads them. */
+    /** Pieces of history the build left unread; the next build reads them. */
     historyRemaining?: number;
+    /** Set when the build was ready and then left history unread. */
+    historyStop?: HistoryStop;
     /** The build finished and left something its message names, such as pages that could not be written. */
     incomplete?: boolean;
   } | null;
@@ -202,6 +210,8 @@ export interface NotesStatus {
   missing: number;
   /** Pieces of history not yet read (what the next build's history passes would read), counted from the decision ledger. */
   pendingHistory: number;
+  /** Pieces of history left out for good, until they change, because reading them failed twice; absent when none are. */
+  historyLeftOut?: number;
   /** Why the build cannot start now, or null when it can. */
   blocked: string | null;
   /**

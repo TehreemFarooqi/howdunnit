@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildEpisodes, exchangeSignal } from '../../../../src/main/brain/understand/episodes';
 import type { Exchange } from '../../../../src/main/brain/index/sources/exchanges';
 import { Store } from '../../../../src/main/brain/index/store';
+import { commitHeadLine } from '../../../../src/main/brain/index/commit-branch';
 
 const SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const SHA2 = 'b2c3d4e5f60718293a4b5c6d7e8f901234567890';
@@ -338,5 +339,83 @@ describe('memory episodes and ordering', () => {
 
   it('is empty for an index with nothing in it', () => {
     expect(buildEpisodes(new Store(':memory:'))).toEqual([]);
+  });
+});
+
+describe('commits of update bots and releases', () => {
+  const long = ' The earlier setup needed a separate server process, which made local work slow.'.repeat(3);
+  /** The commit refs of every piece, for one commit with a short message (read in a pack) and one with a long one. */
+  function read(message: string): { refs: string[]; found: number } {
+    const store = new Store(':memory:');
+    const [subject, ...body] = message.split('\n');
+    store.docs.replaceSource(
+      'git',
+      [commitDoc(SHA, T, message), commitDoc(SHA2, T + MIN, `${subject}\n${body.join('\n')}${long}`)],
+      [],
+    );
+    // Both stay in the word search, read or not.
+    const found = new Set(store.docs.search('Commit', 10, ['commit']).map((h) => h.locator)).size;
+    return { refs: buildEpisodes(store).flatMap((e) => Object.keys(e.refs)), found };
+  }
+
+  it.each([
+    'Bump lodash from 4.17.20 to 4.17.21',
+    'Bumps actions/checkout from 4.1.0 to 4.2.0 (#12)',
+    'chore: bump vite from 5.0.1 to 5.0.2',
+    'build(deps): bump the npm group with 3 updates',
+    'chore(deps-dev): update vitest',
+    'chore(deps): bump the actions group across 1 directory with 4 updates',
+    'chore(deps): update dependency apple/swift-log to from: "1.6.4"',
+    'Update dependency typescript to v5',
+    'Update module golang.org/x/net to v0.30.0',
+    'Update docker tag postgres to v16 (#31)',
+    'Update dependency actions/checkout to 8f4b7f84864484a7bf31766abe9204da3cbe65b3',
+    'Update github/codeql-action action to v4.31.2\nrenovate[bot] opened this.',
+    'Update module golang.org/x/net to v0.40.0',
+    'Bump the pinned action\ndependabot[bot] opened this.',
+    'chore: update the lock file\nSigned-off-by: dependabot <support@example.invalid>',
+    'Release 1.2.3',
+    'chore: release v1.2.3',
+    'chore(release): 1.2.3 (#40)',
+    '[release] 2.0.0',
+  ])('are not pieces of history, alone or in a pack: %s', (message) => {
+    expect(read(message)).toEqual({ refs: [], found: 2 });
+  });
+
+  it('reads the subject after the branch label of a commit on another branch', () => {
+    const store = new Store(':memory:');
+    store.docs.replaceSource(
+      'git',
+      [
+        {
+          kind: 'commit',
+          source: 'git',
+          locator: SHA,
+          ts: T,
+          text: commitHeadLine(SHA, '2026-01-10', 'Release 1.2.3', 'next'),
+        },
+      ],
+      [],
+    );
+    expect(buildEpisodes(store)).toEqual([]);
+  });
+
+  it.each([
+    'Bump the retry limit from 3 to 5',
+    'Bump timeout from 3 to 5',
+    'Bump lodash from 4.17.20 to 4.17.21 because the old one loses dates',
+    'Prepare the export for the new format',
+    'chore: drop the old queue',
+    'Merge pull request #12 from x/y\nKeep one queue for both kinds of job.',
+    'Release the lock before the write',
+    'Update module loading to run in a worker',
+    'Update dependency injection to use constructors',
+    'fix(deps): pin the parser because 2.0 crashes on Windows',
+    'Keep the queue open while it drains\nCo-authored-by: renovate[bot] <bot@example.invalid>',
+    'Pin the action\ndependabot[bot] opened this.',
+    'Update github/codeql-action action to v4.31.2',
+    'build: switch to esbuild because the old step took a minute',
+  ])('leave a change a person made: %s', (message) => {
+    expect(read(message).refs.sort()).toEqual([`commit:${SHA.slice(0, 7)}`, `commit:${SHA2.slice(0, 7)}`]);
   });
 });

@@ -103,6 +103,14 @@ body {
 .bar-source .hd-iconbtn:disabled {
   color: var(--frame-ink);
 }
+/* The line of a paused meeting and its one button. */
+.bar-paused {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: 13px;
+}
 .bar-elapsed {
   font-family: var(--font-mono);
   font-size: 12px;

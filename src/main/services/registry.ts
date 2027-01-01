@@ -2,7 +2,7 @@ import type { BarWatch } from '../windows/open-overlay';
 import { setMaxRetries } from './config/provider-context';
 import { MeetingService } from './meeting/meeting';
 import { barWatchFor, overlayGoneFor, realMeetingDeps, type MeetingOverrides } from './meeting/meeting-wiring';
-import type { AccountReader } from '../../shared/plan-room';
+import type { AccountReader } from './account/plan-gate';
 import { NotesService } from './notes/notes';
 import { realNotesDeps, type NotesOverrides } from './notes/notes-wiring';
 
@@ -50,7 +50,7 @@ export function getMeeting(): MeetingService {
 }
 
 let accountReader: AccountReader | null = null;
-/** The account service, once the Store build has made it; the notes service reads the plan's room from it. */
+/** The account service, once the Store build has made it; the notes service reads the account's plan from it. */
 export const provideAccount = (r: AccountReader | null): void => {
   accountReader = r;
 };

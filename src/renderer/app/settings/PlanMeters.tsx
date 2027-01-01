@@ -1,6 +1,6 @@
 import { useId, type CSSProperties } from 'react';
 import type { AccountStatus } from '../../../shared/types';
-import { metersOf, resetOf } from './plan-meters';
+import { metersOf, resetOf, usedUpLines } from './plan-meters';
 
 type Readable = Extract<AccountStatus, { email: string }>;
 
@@ -8,7 +8,7 @@ export function PlanMeters({ status }: { status: Readable }) {
   const base = useId();
   const meters = metersOf(status);
   if (meters.length === 0 || status.plan === null) return null;
-  const reset = resetOf(status.resetsAt);
+  const reset = status.resetsAt === null ? null : resetOf(status.resetsAt);
   return (
     <section className="plan-meters" data-testid="plan-meters">
       <h3 className="plan-meters__title">{status.plan.name}</h3>
@@ -38,9 +38,22 @@ export function PlanMeters({ status }: { status: Readable }) {
           );
         })}
       </ul>
-      <p className="plan-meters__reset">
-        Starts again on <time dateTime={reset.iso}>{reset.label}</time>
-      </p>
+      {usedUpLines(status).map((line) => (
+        <p key={line} className="plan-meters__reset" data-testid="plan-used-up">
+          {line}
+        </p>
+      ))}
+      {reset || !status.billing?.endsAt ? (
+        <p className="plan-meters__reset">
+          {reset ? (
+            <>
+              Your next month starts on <time dateTime={reset.iso}>{reset.label}</time>.
+            </>
+          ) : (
+            'Your next month starts once your plan has renewed.'
+          )}
+        </p>
+      ) : null}
     </section>
   );
 }

@@ -9,8 +9,6 @@ import {
   GUIDE_DUE_KEY,
   GUIDE_GONE_KEY,
   GUIDE_HELD_KEY,
-  GUIDE_KEYS_KEY,
-  keptKeys,
 } from '../../../brain/understand/guide/kept';
 import { heldPath, type ProjectIndex } from '../../../brain/understand/guide/citations';
 import {
@@ -40,10 +38,10 @@ import { clipWords } from '../../../brain/index/sources/exchanges';
 import type { Fact } from '../../../brain/model/fact';
 import type { GuidePart } from '../../../brain/model/guide';
 import type { Topic } from '../../../brain/model/topic';
-import { accountReasonInChain, classifyAgentError } from '../../llm/errors';
+import { classifyAgentError } from '../../llm/errors';
 import { endOfRun, failRun, replyBegan, retryTemporary, runStage, SYSTEM_FINAL_KEY } from './context';
-import { PAGE_HEADER, hasLivePage } from './page-key';
 import { runPool, type PoolJob } from './pool';
+import { CallLimit } from '../../temporary';
 import { allFacts, breathe } from './stage-files';
 import {
   afterRefusal,
@@ -86,8 +84,8 @@ export interface GuideOptions {
   opened?(): void;
   /** Called after a part or the closing chapters are stored, with the note's id. */
   stored?(noteId: string): void;
-  /** How many of the calls after the opening go at once; a rate limit halves it. Three, when absent. */
-  concurrency?: { now: number };
+  /** How many of the calls after the opening go at once; a rate limit halves it for a while. Three, when absent. */
+  concurrency?: CallLimit;
 }
 
 /** What a guide does not hold yet; both lists are empty when it is whole. Parts by id, chapters by title. */
@@ -153,14 +151,10 @@ async function systemWithin(ctx: BuildContext, room: number, all: readonly Fact[
   return { system: guideSystem(await packCode(ctx.store, Math.max(0, room - frame), given), facts), given };
 }
 
-const call = (g: Pick<Guide, 'ctx' | 'system' | 'replied'>, message: string, name = 'guide', page?: PageCall) =>
+const call = (g: Pick<Guide, 'ctx' | 'system' | 'replied'>, message: string, name = 'guide') =>
   runStage(g.ctx, {
     name,
-    ...(page?.headers ? { headers: page.headers } : {}),
-    onReply: () => {
-      if (page?.headers) page.replied();
-      g.replied?.();
-    },
+    onReply: () => g.replied?.(),
     instructions: g.system,
     message,
     maxOutputTokens: OUTPUT_TOKENS,
@@ -192,54 +186,6 @@ function readHeld(ctx: BuildContext): Held | undefined {
 }
 
 const writeHeld = (ctx: BuildContext, held: Held): void => ctx.store.meta.set(GUIDE_HELD_KEY, JSON.stringify(held));
-
-/** The header of a call that writes these parts, with the keys on record, and the new ones put on record. */
-function pageHeaders(ctx: BuildContext, group: readonly GuidePart[]): Record<string, string> | undefined {
-  const keys = keptKeys(ctx.store);
-  const pages = group.map((p) => ({ id: p.id, stored: hasLivePage(ctx.tree, p.id) }));
-  for (const p of pages) if (keys[p.id]) ctx.pageKeys.keep(p.id, keys[p.id].key);
-  const headers = ctx.pageKeys.headersForAll(pages);
-  if (!headers) return undefined;
-  for (const p of pages) keys[p.id] = { ...keys[p.id], key: ctx.pageKeys.headersFor(p.id, p.stored)![PAGE_HEADER] };
-  ctx.store.meta.set(GUIDE_KEYS_KEY, JSON.stringify(keys));
-  return headers;
-}
-
-/** The header of one call, and what its reply or its failure says about the keys on record. */
-export interface PageCall {
-  headers?: Record<string, string>;
-  replied(): void;
-  failed(err: unknown): void;
-}
-
-/**
- * A call the account refused counted none of its pages: the keys made for it come off the record. A refusal for the
- * page limit shows that the record was wrong about a key of this call, so all of them come off.
- */
-function pageCall(ctx: BuildContext, group: readonly GuidePart[]): PageCall {
-  const before = keptKeys(ctx.store);
-  const replied = (): void => {
-    const keys = keptKeys(ctx.store);
-    for (const p of group) if (keys[p.id]) keys[p.id].counted = true;
-    ctx.store.meta.set(GUIDE_KEYS_KEY, JSON.stringify(keys));
-  };
-  return {
-    headers: pageHeaders(ctx, group),
-    replied,
-    failed(err) {
-      const reason = accountReasonInChain(err, ctx.llm.provider);
-      if (!reason) {
-        // An error with a status is the account's answer; without one the call may never have reached it.
-        if (classifyAgentError(err, ctx.llm.provider).status !== undefined) replied();
-        return;
-      }
-      const all = reason === 'new_pages_used' || reason === 'page_updates_used';
-      const keys = keptKeys(ctx.store);
-      for (const p of group) if (all || !before[p.id]) delete keys[p.id];
-      ctx.store.meta.set(GUIDE_KEYS_KEY, JSON.stringify(keys));
-    },
-  };
-}
 
 /**
  * The opening as the system page. Anchors and links are those of its first chapter: the list of parts names nearly every main
@@ -340,10 +286,6 @@ function storeOpening(
       putSystem(ctx, text, opening, title, rest);
       store.meta.delete(GUIDE_HELD_KEY);
     } else writeHeld(ctx, { opening: { text, rest } });
-    // A part that keeps its name keeps its key: the account may have counted the page under it.
-    const keys = keptKeys(store);
-    const keptKeyed = opening.parts.filter((p) => keys[p.id] && keptName(p));
-    store.meta.set(GUIDE_KEYS_KEY, JSON.stringify(Object.fromEntries(keptKeyed.map((p) => [p.id, keys[p.id]]))));
     store.meta.delete(GUIDE_GONE_KEY);
     store.meta.delete(GUIDE_DECLINED_KEY);
     store.meta.delete(GUIDE_UNREWRITTEN_KEY);
@@ -602,7 +544,6 @@ function job(
   tooLarge: () => void,
   declined: () => Promise<StopReason | null>,
   refused: () => void,
-  paged?: () => PageCall,
 ): PoolJob {
   const { ctx } = g;
   // Kept over a wait for the provider, so that the refused request goes out twice and no more.
@@ -611,13 +552,11 @@ function job(
     id,
     async run(): Promise<PageOutcome> {
       let r: Awaited<ReturnType<typeof runStage>>;
-      const page = paged?.();
       for (; ; again = true) {
         try {
-          r = await call(g, message, 'guide', page);
+          r = await call(g, message, 'guide');
           break;
         } catch (err) {
-          page?.failed(err);
           const end = endOfRun(ctx, err);
           if (end) return { result: end };
           if (classifyAgentError(err, ctx.llm.provider).category === 'declined')
@@ -661,6 +600,46 @@ export const hasOpening = (ctx: BuildContext): boolean => storedOpening(ctx) !==
 /** True when the next run writes the opening: there is none, or too much of the guide is out of date to mend. */
 export const writesOpening = (ctx: BuildContext): boolean => !hasOpening(ctx) || mostlyStale(ctx);
 
+/** The parts of the opening that have no page or are on record as due. */
+function missingParts(ctx: BuildContext, parts: readonly GuidePart[]): GuidePart[] {
+  const states = new Map(ctx.store.topics.all().map((t) => [t.id, t.status] as const));
+  const recorded = new Set(readDue(ctx).parts);
+  return parts.filter((p) => {
+    const state = states.get(p.id);
+    return (
+      recorded.has(p.id) ||
+      state === 'planned' ||
+      state === 'failed' ||
+      (state === 'written' && !ctx.tree.node(p.id)) ||
+      // Every file of it had left the project, and some are back.
+      (ctx.tree.node(p.id)?.status === 'dropped' && p.files.length > 0)
+    );
+  });
+}
+
+/** The closing chapters that are not stored or are on record as due. */
+function missingChapters(ctx: BuildContext): string[] {
+  const stored = storedChapters(ctx);
+  const recorded = new Set(readDue(ctx).chapters);
+  return CHAPTERS.filter((c) => recorded.has(c) || !stored.has(c));
+}
+
+/**
+ * True when the next run has an opening, a part or a chapter to write or to look at again. No model call, and nothing is
+ * stored.
+ */
+export function guideDue(ctx: BuildContext): boolean {
+  if (writesOpening(ctx)) return true;
+  const stale = staleParts(ctx);
+  return (
+    missingParts(ctx, storedOpening(ctx)!.parts).length > 0 ||
+    missingChapters(ctx).length > 0 ||
+    stale.parts.length > 0 ||
+    stale.chapters ||
+    asksOfOpening(ctx, stale.newFiles)
+  );
+}
+
 /** Writes what the guide is missing, and says what is still missing after it. */
 export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {}): Promise<GuideResult> {
   const stopped = ctx.checkStop();
@@ -679,28 +658,9 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
   await settle(ctx);
   const before = ctx.checkStop();
   if (before) return before;
-  const missing = (): GuidePart[] => {
-    const states = new Map(ctx.store.topics.all().map((t) => [t.id, t.status] as const));
-    const recorded = new Set(readDue(ctx).parts);
-    return parts.filter((p) => {
-      const state = states.get(p.id);
-      return (
-        recorded.has(p.id) ||
-        state === 'planned' ||
-        state === 'failed' ||
-        (state === 'written' && !ctx.tree.node(p.id)) ||
-        // Every file of it had left the project, and some are back.
-        (ctx.tree.node(p.id)?.status === 'dropped' && p.files.length > 0)
-      );
-    });
-  };
-  const chaptersMissing = (): string[] => {
-    const stored = storedChapters(ctx);
-    const recorded = new Set(readDue(ctx).chapters);
-    return CHAPTERS.filter((c) => recorded.has(c) || !stored.has(c));
-  };
-  // Parts with paragraphs that rest on changed files are written again in those paragraphs only; the plan's room counts
-  // them like the parts that are missing.
+  const missing = (): GuidePart[] => missingParts(ctx, parts);
+  const chaptersMissing = (): string[] => missingChapters(ctx);
+  // Parts with paragraphs that rest on changed files are written again in those paragraphs only.
   // A guide this run began holds nothing that changed under it.
   const stale = read === undefined ? staleParts(ctx) : { parts: [], chapters: false, newFiles: [] };
   const chosen = [...stale.parts, ...missing().filter((p) => !stale.parts.some((x) => x.id === p.id))];
@@ -711,7 +671,7 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
   );
   const due = (): GuidePart[] => missing().filter((p) => wanted.has(p.id));
 
-  const concurrency = options.concurrency ?? { now: 3 };
+  const concurrency = options.concurrency ?? new CallLimit(3);
   /** The parts, by id, and the chapters, by title, of a call that was declined or refused: asked for one by one from then on. */
   const alone = new Set<string>();
   /** The parts and chapters, and the pages to be written again, refused when asked for alone: not sent again in this run. */
@@ -723,7 +683,6 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
     room,
     concurrency,
     refused: stuck,
-    paged: (group) => pageCall(ctx, group),
     stored: (id) => {
       options.stored?.(id);
     },
@@ -744,7 +703,6 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
       };
     });
     const g: Guide = { ctx, ...read, stored: options.stored, replied };
-    const keyed = (group: readonly GuidePart[]) => () => pageCall(ctx, group);
     let refused = false;
     const tooLarge = (): void => {
       refused = true;
@@ -781,12 +739,11 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
           tooLarge,
           declinedGroup(group),
           () => (group.length === 1 ? stuck.add(group[0].id) : oneByOne(group.map((p) => p.id))),
-          keyed(group),
         ),
       );
-    const missingChapters = chaptersMissing().filter((c) => !stuck.has(c));
+    const unwritten = chaptersMissing().filter((c) => !stuck.has(c));
     // One call writes them all; where only some are missing, each is asked for by itself.
-    if (missingChapters.length === CHAPTERS.length && missingChapters.some((c) => !alone.has(c)))
+    if (unwritten.length === CHAPTERS.length && unwritten.some((c) => !alone.has(c)))
       jobs.push(
         job(
           g,
@@ -803,7 +760,7 @@ export async function runGuideStage(ctx: BuildContext, options: GuideOptions = {
         ),
       );
     else
-      for (const [i, c] of missingChapters.entries())
+      for (const [i, c] of unwritten.entries())
         jobs.push(
           job(
             g,

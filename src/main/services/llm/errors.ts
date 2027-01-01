@@ -25,7 +25,11 @@ export type AgentErrorCategory =
   | 'timeout'
   | 'aborted'
   | 'no-tools'
-  | 'provider error';
+  | 'provider error'
+  /** This computer's disk is full: the reply could not be saved. */
+  | 'disk full'
+  /** A fault of this app's own code: no provider was part of it. */
+  | 'app error';
 
 const NETWORK_CODES =
   /^(ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET)$/;
@@ -76,6 +80,7 @@ type Loose = {
   status?: unknown;
   statusCode?: unknown;
   code?: unknown;
+  errcode?: unknown;
   name?: unknown;
   message?: unknown;
   cause?: unknown;
@@ -231,6 +236,27 @@ export function retryAfterMs(err: unknown): number | undefined {
 /** Whether the server said this computer has too little memory for the request. */
 export const isOutOfMemory = (err: unknown): boolean => shows(saidBy(chain(err)), NO_MEMORY);
 
+/** A request that could not be built because the key holds a character no header may hold. */
+const BAD_HEADER = /invalid header value|to a ByteString/;
+
+/** What JavaScript itself throws for a mistake in a program. */
+const PROGRAM_ERRORS = new Set(['TypeError', 'RangeError', 'ReferenceError']);
+
+/**
+ * Whether an error is this app's own: a program error or one of the local database, with nothing on it that a provider's
+ * call leaves (a status, a reply, an error class of the AI SDK). Asked last, after every reading of a provider's failure:
+ * fetch throws a TypeError for a lost connection.
+ */
+function isOwnFault(links: readonly Loose[]): boolean {
+  const fromACall = links.some(
+    (e) =>
+      String(e.name).startsWith('AI_') ||
+      [e.data, e.responseBody, e.responseHeaders, e.headers].some((v) => v !== undefined),
+  );
+  if (fromACall) return false;
+  return PROGRAM_ERRORS.has(String(links[0]?.name)) || links.some((e) => e.code === 'ERR_SQLITE_ERROR');
+}
+
 /** `providerId` is the provider the failed call went to: an account refusal is read only from the account provider. */
 export function classifyAgentError(
   err: unknown,
@@ -269,6 +295,12 @@ export function classifyAgentError(
   )
     return withStatus('overloaded');
   if (status === 408 || status === 504 || links.some((e) => e.name === 'TimeoutError')) return withStatus('timeout');
+  // Nothing was sent: the key is what a header may not hold. Before the network check, since the sentence quotes the key.
+  if (status === undefined && links.some((e) => typeof e.message === 'string' && BAD_HEADER.test(e.message)))
+    return withStatus(account ? 'account:not_signed_in' : 'auth');
+  // ENOSPC, or SQLite's SQLITE_FULL (13) from the store the reply is saved in.
+  if (links.some((l) => l.code === 'ENOSPC' || (typeof l.errcode === 'number' && (l.errcode & 0xff) === 13)))
+    return withStatus('disk full');
   if (isNetworkFailure(err)) return withStatus('network');
   // After the status checks, and never for a 5xx: a rate limit or outage that mentions tools is not a model without tools.
   if (
@@ -281,7 +313,7 @@ export function classifyAgentError(
   if (!account && status === 404) return withStatus('model');
   if (status === 413 || shows(said, TOO_LARGE)) return withStatus('too large');
   if (status !== undefined && status >= 400 && status < 500) return withStatus('request refused');
-  return withStatus('provider error');
+  return withStatus(status === undefined && isOwnFault(links) ? 'app error' : 'provider error');
 }
 
 /** A stream that ended with no text. The answer runner tells it from other failures with `instanceof`. */

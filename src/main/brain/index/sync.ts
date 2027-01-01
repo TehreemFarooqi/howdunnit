@@ -16,6 +16,7 @@ import { pathVerdicts } from './path-policy';
 import { addSkipExample, CANNOT_OPEN, isBinary, listRepoFiles, userExcluder, type RepoFile } from './repo';
 import { readWindows, WindowStop } from './window-reader';
 import { ClaudeCodeSource } from './sources/claude-code';
+import { parseAhead, type ParseJob, type ParserThreads } from './sources/parse-ahead';
 import { CursorSource } from './sources/cursor';
 import { PARSER_VERSION } from './sources/constants';
 import { capExchange, type Exchange, type ExchangeDrops } from './sources/exchanges';
@@ -53,6 +54,8 @@ export interface SyncOptions {
   holdsNothing?: (store: Store) => Promise<boolean>;
   /** How every git call of the sync is made; starts the real git when absent. A test that is not about git gives one that answers itself. */
   git?: GitRunner;
+  /** The threads Claude Code session files are parsed on; without it the sync parses them itself. */
+  parser?: ParserThreads;
 }
 
 interface SessionInfo {
@@ -114,7 +117,8 @@ const unchanged = (row: { size: number; mtimeMs: number } | undefined, size: num
 export async function syncIndex(o: SyncOptions): Promise<Coverage> {
   const started = Date.now();
   const projectDir = resolve(o.projectDir);
-  const store = new Store(o.dbPath);
+  // With the default cache a large index is written through 2 MB, and the time of a first read swings widely.
+  const store = new Store(o.dbPath, { cacheMb: 64 });
   const git = o.git ?? runGit;
   try {
     // An index synced before this run (by any version) may hold an agreement given before Cursor chats were read.
@@ -364,12 +368,13 @@ export async function storeRepoFile(
   if (f.reincluded && (content === 'generated' || content === 'minified')) content = null;
   if (content) return skip(content);
   if (windowed) return storeWindowed(store, f, skip, put);
-  const hash = await indexRepoFile(store, f, buf.toString('utf8'));
+  const text = buf.toString('utf8');
+  const hash = await indexRepoFile(store, f, text);
   if (hash === null) {
     put('{"skipped":"blank"}');
     return 'blank';
   }
-  put('{}', hash);
+  put(JSON.stringify({ chars: text.length }), hash);
   return 'text';
 }
 
@@ -382,6 +387,7 @@ async function storeWindowed(
 ): Promise<'text' | 'blank' | 'binary' | PolicySkip> {
   const chunks: NewDoc[] = [];
   let lines = 0;
+  let chars = 0;
   const hasher = lineHasher();
   try {
     for await (const w of readWindows(f.abs, {
@@ -391,6 +397,7 @@ async function storeWindowed(
       if (w.lines.some((l) => l.includes('\0'))) return skip('binary');
       chunks.push(...chunkLines(f.rel, w.lines, w.firstLine, f.abs, f.mtimeMs));
       hasher.add(w.lines);
+      for (const line of w.lines) chars += line.length + 1;
       lines = w.firstLine + w.lines.length - 1;
     }
   } catch (e) {
@@ -417,7 +424,7 @@ async function storeWindowed(
     symbols: [],
     imports: [],
   });
-  put('{}', hasher.digest());
+  put(JSON.stringify({ chars }), hasher.digest());
   return 'text';
 }
 
@@ -569,71 +576,92 @@ async function syncSessions(
   }
   const excludedIds = new Set(o.excludeSessions ?? []);
   let unreadableChats = 0;
-  for (const { source, f } of found) {
-    const reclassify = reclassifyFor(source, f.path);
+  const excluded = (f: SessionFile): boolean => excludedIds.has(f.subagentOf ?? f.sessionId);
+  /** The stored row of a session, or 'current' when the file needs no reading. */
+  const stored = (source: HistorySource, f: SessionFile) => {
     const row = store.files.get(f.path);
-    if (row?.present && !reclassify && unchanged(row, f.size, f.mtimeMs)) continue;
-    // Exclusion is applied before the file is parsed. A parse that throws must not leave an excluded chat in the index.
-    if (excludedIds.has(f.subagentOf ?? f.sessionId)) {
-      store.docs.deleteSource(f.path);
+    const current = row?.present && !reclassifyFor(source, f.path) && unchanged(row, f.size, f.mtimeMs);
+    return current ? 'current' : row;
+  };
+  // A session of a live root's folder (or a subfolder of it) that was included before is judged against every root: it may
+  // have gone into a worktree that is retired now. Any other file (first seen now, or left out before) is judged against the
+  // live roots only: a retired root's path may belong to another project now.
+  const rootsFor = (row: Parameters<typeof storedAsIncluded>[0]): string[] =>
+    row && storedAsIncluded(row) ? scope.all : scope.live;
+  // What the loop below will parse, in its order, for the threads to work ahead on.
+  const jobs = o.parser
+    ? found.flatMap(({ source, f }): ParseJob[] => {
+        if (!(source instanceof ClaudeCodeSource) || excluded(f)) return [];
+        const row = stored(source, f);
+        return row === 'current' ? [] : [{ file: f, roots: rootsFor(row), sharedNames: shared }];
+      })
+    : [];
+  const ahead = o.parser ? parseAhead(jobs, o.parser) : null;
+  try {
+    for (const { source, f } of found) {
+      const row = stored(source, f);
+      if (row === 'current') continue;
+      // Exclusion is applied before the file is parsed. A parse that throws must not leave an excluded chat in the index.
+      if (excluded(f)) {
+        store.docs.deleteSource(f.path);
+        store.files.putFile({
+          path: f.path,
+          kind: 'session',
+          size: f.size,
+          mtimeMs: f.mtimeMs,
+          present: true,
+          info: JSON.stringify(excludedByUser(f)),
+        });
+        continue;
+      }
+      const roots = rootsFor(row);
+      let parsed;
+      try {
+        parsed = (await ahead?.take(f.path)) ?? (await source.parse(f, roots, { sharedNames: shared }));
+      } catch (err) {
+        // One chat that cannot be read must not abort the sync. Its stored documents stay as they are.
+        // Only that file stays on the retry list, so other chats of the same source do not re-parse every sync.
+        console.warn(historyReadWarning(err));
+        unfinishedFiles.add(f.path);
+        unreadableChats += 1;
+        continue;
+      }
+      const cls = classifySession(parsed.cwds, roots, isRepo, f.inProjectDir ? ownRoots(f.folderName, roots) : []);
+      const info: SessionInfo = {
+        source: source.id,
+        sessionId: parsed.sessionId,
+        subagentOf: f.subagentOf,
+        inProjectDir: f.inProjectDir,
+        folderName: f.folderName,
+        included: cls.included,
+        reason: cls.reason,
+        outsidePaths: cls.outsidePaths,
+        cwds: parsed.cwds,
+        firstTs: parsed.firstTs,
+        lastTs: parsed.lastTs,
+        unknownTypes: parsed.unknownTypes,
+        malformedLines: parsed.malformedLines,
+        dropped:
+          parsed.exchangeDrops && Object.values(parsed.exchangeDrops).some((n) => n > 0)
+            ? parsed.exchangeDrops
+            : undefined,
+      };
+      if (cls.included) {
+        const docs = await redactDocs(parsed.docs);
+        store.docs.replaceSource(f.path, docs);
+        store.history.replaceExchanges(f.path, parsed.sessionId, await redactExchanges(parsed.exchanges));
+      } else store.docs.deleteSource(f.path);
       store.files.putFile({
         path: f.path,
         kind: 'session',
         size: f.size,
         mtimeMs: f.mtimeMs,
         present: true,
-        info: JSON.stringify(excludedByUser(f)),
+        info: JSON.stringify(info),
       });
-      continue;
     }
-    // A session of a live root's folder (or a subfolder of it) that was included before is judged against every root: it may
-    // have gone into a worktree that is retired now. Any other file (first seen now, or left out before) is judged against the
-    // live roots only: a retired root's path may belong to another project now.
-    const roots = row && storedAsIncluded(row) ? scope.all : scope.live;
-    let parsed;
-    try {
-      parsed = await source.parse(f, roots, { sharedNames: shared });
-    } catch (err) {
-      // One chat that cannot be read must not abort the sync. Its stored documents stay as they are.
-      // Only that file stays on the retry list, so other chats of the same source do not re-parse every sync.
-      console.warn(historyReadWarning(err));
-      unfinishedFiles.add(f.path);
-      unreadableChats += 1;
-      continue;
-    }
-    const cls = classifySession(parsed.cwds, roots, isRepo, f.inProjectDir ? ownRoots(f.folderName, roots) : []);
-    const info: SessionInfo = {
-      source: source.id,
-      sessionId: parsed.sessionId,
-      subagentOf: f.subagentOf,
-      inProjectDir: f.inProjectDir,
-      folderName: f.folderName,
-      included: cls.included,
-      reason: cls.reason,
-      outsidePaths: cls.outsidePaths,
-      cwds: parsed.cwds,
-      firstTs: parsed.firstTs,
-      lastTs: parsed.lastTs,
-      unknownTypes: parsed.unknownTypes,
-      malformedLines: parsed.malformedLines,
-      dropped:
-        parsed.exchangeDrops && Object.values(parsed.exchangeDrops).some((n) => n > 0)
-          ? parsed.exchangeDrops
-          : undefined,
-    };
-    if (cls.included) {
-      const docs = await redactDocs(parsed.docs);
-      store.docs.replaceSource(f.path, docs);
-      store.history.replaceExchanges(f.path, parsed.sessionId, await redactExchanges(parsed.exchanges));
-    } else store.docs.deleteSource(f.path);
-    store.files.putFile({
-      path: f.path,
-      kind: 'session',
-      size: f.size,
-      mtimeMs: f.mtimeMs,
-      present: true,
-      info: JSON.stringify(info),
-    });
+  } finally {
+    await ahead?.close();
   }
 
   // Sessions Claude Code has deleted: keep their snippets (default) if they still belong to the project.

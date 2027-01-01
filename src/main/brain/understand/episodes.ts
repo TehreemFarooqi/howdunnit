@@ -131,6 +131,34 @@ function finish(
   };
 }
 
+// Commits no person wrote a decision into: a skipped commit is never read, so each rule is narrow. They stay in the word search.
+const BOT_MARK = /dependabot\[bot\]|renovate\[bot\]|Signed-off-by: dependabot/;
+/** A mark alone says nothing, as a person's change may name a bot: it counts with a subject that says what the bot did. */
+const BOT_VERB = /^(\w+(\([^)]*\))?!?: )?(bumps?|update) /i;
+/** A change to the dependencies, by its scope. The verb is what a fix a person made under the same scope does not have. */
+const DEPS_SUBJECT = /^\w+\((deps|deps-dev)\)!?: (bumps?|update) /i;
+/** "Update dependency <one word> to <version or digest>", as the update bots word it, with nothing after but their suffixes. */
+const UPDATE_SUBJECT =
+  /^Update (dependency|module|docker tag) \S+ to (["'`]?[\^~]?(v?\d+(\.\d+)*([-+][\w.]+)?|[0-9a-f]{7,64}|sha256:[0-9a-f]+)["'`]?)( \([^)]*\))*$/i;
+/** "Bump <one word> from <version> to <version>". A version has a dot, so "Bump retries from 3 to 5" is a person's change. */
+const DEPENDENCY_BUMP =
+  /^((chore|build)(\([^)]*\))?: )?bumps? \S+ from v?\d+(\.\d+)+\S* to v?\d+(\.\d+)+\S*( in \S+)?( \(#\d+\))?$/i;
+/** Only the word release and a version, with an optional chore prefix or brackets. */
+const RELEASE = /^(chore(\([^)]*\))?: )?[[(]?release[\])]? [[(]?v?\d+(\.\d+)+(-[\w.]+)?[\])]?( \(#\d+\))?$/i;
+const RELEASE_SCOPE = /^chore\(release\): v?\d+(\.\d+)+(-[\w.]+)?( \(#\d+\))?$/i;
+
+/** True for a commit of an update bot or of a release. */
+function isRoutineCommit({ subject, text }: CommitMessage): boolean {
+  return (
+    (BOT_MARK.test(text) && BOT_VERB.test(subject)) ||
+    DEPS_SUBJECT.test(subject) ||
+    UPDATE_SUBJECT.test(subject) ||
+    DEPENDENCY_BUMP.test(subject) ||
+    RELEASE.test(subject) ||
+    RELEASE_SCOPE.test(subject)
+  );
+}
+
 interface CommitMessage {
   subject: string;
   /** The whole message: subject, blank line, body. */
@@ -163,7 +191,7 @@ function commitEpisodes(store: Store): Episode[] {
   const short: Array<{ sha: string; ts: number; files: string[]; msg: CommitMessage }> = [];
   for (const c of store.history.commitsWithFiles()) {
     const msg = commitMessage(store, c.sha);
-    if (!msg) continue;
+    if (!msg || isRoutineCommit(msg)) continue;
     if (msg.body.length < SHORT_BODY_CHARS) {
       short.push({ ...c, msg });
       continue;
@@ -294,9 +322,8 @@ function memoryEpisodes(store: Store): Episode[] {
     );
 }
 
-/** The most characters of one code episode, and the most code episodes one build reads. */
+/** The most characters of one code episode. */
 export const CODE_EPISODE_CHARS = 12_000;
-export const MAX_CODE_EPISODES = 90;
 /** The most candidate comment blocks one code episode holds; a file with more gives several episodes. */
 export const CODE_EPISODE_COMMENTS = 5;
 /** A candidate comment is worth this much signal. */
@@ -440,21 +467,12 @@ function tierAll(store: Store, episodes: Episode[]): TieredEpisode[] {
 /** Failed tries (same text, same rules) after which an episode is left out of the pass. */
 export const MAX_EPISODE_FAILED_TRIES = 2;
 
-/** The kinds the first pass of a build reads (what explains the code now) and the kinds the pass after "ready" reads. Together they are every kind. */
-export const FIRST_PASS_KINDS: ReadonlyArray<Episode['kind']> = ['code', 'commit'];
-export const LATER_PASS_KINDS: ReadonlyArray<Episode['kind']> = ['discussion', 'memory'];
-
 /**
  * The pieces of history not yet mined, or mined under different text, in the order they are read: tier, then highest
  * signal, then newest, then id. An episode that failed once under its present text and the present rules comes after every
  * episode not yet tried; one that failed twice is left out (counted in `leftOut`). A new text or rules version makes it untried again.
- * With `kinds`, only pieces of those kinds are returned (and counted in `leftOut`): the filter is applied after the order and the
- * bound on code pieces, so the order inside a kind is the same as with no filter.
  */
-export function episodePlan(
-  store: Store,
-  kinds?: ReadonlyArray<Episode['kind']>,
-): { episodes: TieredEpisode[]; leftOut: number } {
+export function episodePlan(store: Store): { episodes: TieredEpisode[]; leftOut: number } {
   const mined = store.decisions.minedEpisodes();
   const rules = store.decisions.minedEpisodeRules();
   const failed = store.decisions.failedEpisodes();
@@ -466,8 +484,6 @@ export function episodePlan(
     const f = failed.get(e.id);
     return f && f.hash === e.hash && f.rules === DECISION_RULES_VERSION ? f.tries : 0;
   };
-  const wanted = (e: Episode): boolean => !kinds || kinds.includes(e.kind);
-  const left = unmined.filter((e) => triesOf(e) >= MAX_EPISODE_FAILED_TRIES && wanted(e));
   const candidates = unmined.filter((e) => triesOf(e) < MAX_EPISODE_FAILED_TRIES);
   const ordered = tierAll(store, candidates).sort(
     (a, b) =>
@@ -477,12 +493,7 @@ export function episodePlan(
       b.ts - a.ts ||
       a.id.localeCompare(b.id),
   );
-  // Code episodes are bounded on their own, and still take their place in the order above.
-  let code = 0;
-  return {
-    episodes: ordered.filter((e) => e.kind !== 'code' || ++code <= MAX_CODE_EPISODES).filter(wanted),
-    leftOut: left.length,
-  };
+  return { episodes: ordered, leftOut: unmined.length - candidates.length };
 }
 
 /** The pieces of history to read, in order (see `episodePlan`). */

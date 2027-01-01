@@ -550,6 +550,24 @@ test.describe('meeting path', () => {
     }
   });
 
+  test('a setting changed during a meeting leaves no card saying a meeting runs once it has ended', async () => {
+    test.setTimeout(180_000);
+    const { app, main, cleanup } = await bootMeetingApp('silent');
+    try {
+      const bar = await startMeeting(app, main);
+      await bar.getByTestId('bar-menu').click();
+      await bar.getByTestId('menu-auto-answer').click();
+      const catchUp = main.getByRole('button', { name: 'Catch up on changes' });
+      await expect(catchUp).toBeDisabled(); // the change had Home read the statuses during the meeting
+      await pressEnd(bar);
+      await expect(catchUp).toBeEnabled({ timeout: 2_000 });
+      await expect(main.getByTestId('project-card')).not.toContainText(MEETING_RUNNING);
+    } finally {
+      await app.close();
+      cleanup();
+    }
+  });
+
   // Modelled on "the before-you-start screen shows three switches ..." (protectedNow, openStartScreen) and on the refusal checks of the test above.
   test('changing the screen-share choice during a meeting is refused; the next meeting has the new choice', async () => {
     test.setTimeout(240_000);

@@ -262,6 +262,21 @@ export class FileTableRepo {
     yield* this.calls.callTexts();
   }
 
+  /**
+   * The lines of the repository's files that were read, and their characters as counted when each was read; no total of
+   * characters when the index lacks those of a file.
+   */
+  readTotals(): { lines: number; characters?: number } {
+    const r = this.core
+      .st(
+        `SELECT COALESCE(SUM(i.lines), 0) AS lines, COALESCE(SUM(json_extract(f.info, '$.chars')), 0) AS characters,
+           COUNT(*) - COUNT(json_extract(f.info, '$.chars')) AS uncounted
+         FROM file_index i JOIN files f ON f.path = i.path WHERE f.kind = 'repo'`,
+      )
+      .get() as { lines: number | bigint; characters: number | bigint; uncounted: number | bigint };
+    return { lines: Number(r.lines), ...(Number(r.uncounted) === 0 ? { characters: Number(r.characters) } : {}) };
+  }
+
   /** How many indexed files have this role. */
   countFilesWithRole(role: 'code' | 'config' | 'other'): number {
     const r = this.core.st('SELECT COUNT(*) AS n FROM file_index WHERE role = ?').get(role) as { n: number | bigint };

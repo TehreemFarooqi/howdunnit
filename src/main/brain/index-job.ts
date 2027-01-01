@@ -1,6 +1,7 @@
 import type { CoverageSummary, SyncProgress } from '../../shared/types';
 import { coverageSummary, INDEX_DAMAGED, OTHER_VERSION } from './index/coverage';
 import type { GitRunner } from './index/git';
+import type { ParserThreads } from './index/sources/parse-ahead';
 import { IndexSchemaError } from './index/store';
 import { errorCode, isDamaged, isDiskFull } from './model/errors';
 import { syncProject } from './sync-project';
@@ -13,6 +14,8 @@ export interface IndexJobInput {
   cursorDir?: string;
   /** How git is run; the real git when absent. Set by in-process callers only: a worker's data cannot carry a function. */
   git?: GitRunner;
+  /** The threads session files are parsed on. Set by the index worker, which knows where their entry is built. */
+  parser?: ParserThreads;
 }
 
 export type IndexJobMessage =

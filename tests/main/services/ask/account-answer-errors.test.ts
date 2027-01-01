@@ -1,3 +1,5 @@
+import { noteResetsAt } from '../../../../src/main/services/account/reset-day';
+import { dayOf } from '../../../../src/shared/account-reasons';
 import { APIError } from '@anthropic-ai/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LlmEvent, LlmRequest } from '../../../../src/shared/types';
@@ -83,6 +85,32 @@ describe('a failed answer through the Howdunnit account', () => {
     const text = await failureOf('howdunnit', fail);
     expect(text).toBe(expected);
     expect(text).not.toMatch(/howdunnit:|provider|API key|model|HTTP/i);
+  });
+
+  it('a used-up allowance names the day the account starts again, when that is known', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const until = new Date(Date.now() + 86_400_000).toISOString();
+    noteResetsAt(until);
+    const text = await failureOf('howdunnit', () => status(402, 'allowance_used'));
+    noteResetsAt(null);
+    expect(text).toContain(dayOf(until));
+  });
+
+  it.each(['allowance_used', 'answers_used', 'typed_used'] as const)(
+    'a refusal with %s reads as its own sentence',
+    async (code) => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      expect(await failureOf('howdunnit', () => status(402, code))).toBe(ACCOUNT_SENTENCES[code]);
+    },
+  );
+
+  it('typed questions used up name the day new ones arrive, when that is known', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const until = new Date(Date.now() + 86_400_000).toISOString();
+    noteResetsAt(until);
+    const text = await failureOf('howdunnit', () => status(402, 'typed_used'));
+    noteResetsAt(null);
+    expect(text).toContain(dayOf(until));
   });
 
   it("an answer the provider declined says it in the account's words too, and is still marked refused", async () => {

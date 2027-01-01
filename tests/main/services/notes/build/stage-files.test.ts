@@ -285,7 +285,7 @@ describe('going through the files', () => {
       },
     });
     expect(Math.max(...together.slice(0, 8))).toBe(8);
-    expect(Math.max(...together.slice(8))).toBeLessThanOrEqual(4);
+    expect(Math.max(...together.slice(8))).toBe(4);
     expect(out.waits.length).toBeGreaterThan(0);
     expect(out.hashes).toHaveLength(12);
     expect(out.stop).toBeNull();

@@ -17,6 +17,7 @@ import {
   stateWord,
   type CaptureFailed,
   type SourceState,
+  pausedLine,
 } from './status';
 
 /** What the page draws before its settings have arrived: the shipped defaults, in the narrow view the bar is given. */
@@ -114,6 +115,8 @@ export function sourceControl(
 export interface BarView {
   stateWord: string;
   listening: boolean;
+  /** Main switched the sources off because nothing was heard: the line the bar says, with its button to go on. Null otherwise. */
+  pausedLine: string | null;
   /** Audio is being captured now: the bar and the tile show the listening dot. */
   capturing: boolean;
   level: number;
@@ -149,6 +152,7 @@ export function barView(i: BarInput): BarView {
   return {
     stateWord: stateWord(i.meeting, i.ownMeetingSeen, i.failed),
     listening,
+    pausedLine: i.meeting.paused ? pausedLine(i.meeting.paused.minutes) : null,
     capturing: capturing(i.meeting, i.failed),
     level: listening ? Math.min(3, Math.max(0, Math.floor(i.level))) : 0,
     pc: sourceControl(i.meeting, i.failed, 'pc'),

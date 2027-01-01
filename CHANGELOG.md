@@ -4,16 +4,28 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- **A meeting nobody speaks in stops listening.** After 15 minutes without anyone speaking or a question from you (30 while the microphone is not listening), the sources that were on are switched off and the microphone is let go. **Go on listening** on the bar switches them on again, and typed questions work meanwhile. A meeting left paused for an hour ends.
+
 ### Changed
 
 - **Errors say what failed.** A failure Howdunnit did not expect now says what did not happen, the cause when it is known (a full disk, a file in use, no permission), and a code to report, in place of "Something went wrong".
 - **Shorter text throughout the app.** An agreement you already gave still counts.
 - **An earlier question no longer comes back by itself.** In a meeting, each new turn is judged on its own, with the turns before it as background. A turn that breaks off, such as "and what if", waits up to ten seconds and is normally joined to what the same side says next. Replies, questions about running the call and questions that have nothing to do with the team's work are meant to start no answer.
 - **Answers make fewer remarks about themselves.** The instructions no longer ask the model to say that it lacks the exact thing. It gives what it knows about the question.
+- **One press reads the whole history.** Preparing used to stop after 150 pieces of Git history and conversations, and asked for **Continue preparing** again and again. It now reads all of it in one go. The project is ready as soon as the project notes are written, and the history goes on being read while you use it. A project with a long history sends more in that one go than one press sent before.
+- **Commits of update bots and releases are no longer read for decisions.** They stay in the search.
+- **The card says why history is left.** A project you can use is shown as **Ready**, with the reason and a **Read the rest** button, where it said **Stopped** or **Ready, history left**. A fault of Howdunnit's own is no longer blamed on the AI provider.
+- **A meeting only pauses the reading of the history.** Once the project is ready, the reading goes on by itself when the meeting ends. Quitting the app or pressing **Stop** ends it until you press **Read the rest**.
+- **Long conversations are read faster on your computer.** Claude Code sessions are read up to four at a time. This uses more memory while it runs, and is left out on a computer that is short of it.
 
 ### Fixed
 
+- **A project card no longer stays on "A meeting is running" after the meeting.** It could keep that line, with **Catch up on changes** greyed, when a setting had been changed during the meeting.
+- **The line after a catch-up says what was done.** It no longer reports 0 changed files or 0 pages, and says when history was read.
 - **The finished "Reading the code" row stays on the project card.** While a project was being prepared, the row could vanish for about a second when the writing of the notes began.
+- **Preparing gets its speed back after the AI provider slows it down.** Howdunnit sends fewer requests at once when the provider asks it to. It stayed at the lower number until the end; now it climbs back.
 
 ## [0.6.0] - 2026-12-30 · Fewer unwanted answers, and Mac fixes
 

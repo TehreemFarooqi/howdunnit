@@ -285,6 +285,8 @@ describe('errors are sanitised', () => {
 
   it('maps errors to a short category plus the HTTP status where known', () => {
     const e = (message: string, extra: object = {}) => Object.assign(new Error(message), extra);
+    // A full disk is no category of an answer: it is told as any other failure.
+    expect(classifyError(e('x', { code: 'ENOSPC' }), 'anthropic')).toEqual({ category: 'provider error' });
     expect(classifyError(e('x', { status: 401 }), 'anthropic')).toEqual({ category: 'auth', status: 401 });
     expect(classifyError(e('x', { status: 403 }), 'anthropic')).toEqual({ category: 'auth', status: 403 });
     expect(classifyError(e('x', { status: 429 }), 'anthropic')).toEqual({ category: 'rate limit', status: 429 });

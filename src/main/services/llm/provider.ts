@@ -1,3 +1,4 @@
+import { FLAVOUR } from '../../../shared/flavour';
 import { renderDocumentsAsText } from '../../../shared/evidence';
 import type { ChatMessage, LlmEvent, LlmRequest, ModelInfo, VerifyResult } from '../../../shared/types';
 import { hostedSpec, type CloudProviderId } from '../../../shared/providers';
@@ -35,7 +36,22 @@ export interface ProviderContext {
   signal: AbortSignal;
   /** Called when the reply begins. Only Ollama's client calls it: the other providers' preparation calls go through the AI SDK. */
   onReply?: () => void;
+  /** The account run the call belongs to. Only the account provider sends it. */
+  run?: RunTag;
 }
+
+export type RunKind = 'preparation' | 'catch_up' | 'meeting' | 'typed';
+
+/** Names a run to the account server: its kind, its number and the project's number with the account. */
+export interface RunTag {
+  kind: RunKind;
+  id: string;
+  project: string;
+}
+
+/** The header that names a run to the account server. The GitHub build has no account, so its bundle does not carry the name. */
+export const runHeaders = (run: RunTag): Record<string, string> =>
+  FLAVOUR === 'store' ? { 'x-howdunnit-run': `${run.kind}:${run.id}:${run.project}` } : {};
 
 /** What a provider can do. The answer pipeline adapts to these flags; no provider fakes a feature. */
 export interface ProviderCapabilities {

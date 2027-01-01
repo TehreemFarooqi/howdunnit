@@ -23,6 +23,7 @@ import {
 const FIX_TESTID: Record<FixKind, string> = {
   'catch-up': 'catch-up',
   continue: 'continue-preparing',
+  history: 'read-rest',
   prepare: 'prepare-notes',
   read: 'read-project', // not 'prepare-project': that id is the sheet's primary button, and the sheet opens over this card
 };
@@ -108,6 +109,7 @@ export function ProjectCardView({ project: p, notes, view, ui, on, refs }: Proje
   const keyLineId = `card-key-${p.id}`;
   /** The three controls that are disabled for want of a key point at the line that says so. */
   const describedBy = view.keyMissing !== null ? keyLineId : undefined;
+  const whyLineId = view.fixSaysWhy ? `card-why-${p.id}` : undefined;
   const catchUpText = catchUpLine(ui.catchUp, notes, builtDateOf(view.facts), ui.click);
   const finished = catchUpText !== null && catchUpTick(ui.catchUp, notes, ui.click);
   const { fix } = view;
@@ -187,7 +189,7 @@ export function ProjectCardView({ project: p, notes, view, ui, on, refs }: Proje
             <span>{view.stoppedLine.text}</span>
           </p>
         ) : (
-          <p className="body-s hd-muted project-card__stopped" data-testid="card-stopped">
+          <p className="body-s hd-muted project-card__stopped" id={whyLineId} data-testid="card-stopped">
             {view.stoppedLine.text}
           </p>
         ))}
@@ -300,7 +302,8 @@ export function ProjectCardView({ project: p, notes, view, ui, on, refs }: Proje
             <button
               className="hd-btn hd-btn--secondary"
               data-testid={FIX_TESTID[fix.kind]}
-              aria-describedby={describedBy}
+              aria-label={fix.ariaLabel}
+              aria-describedby={describedBy ?? whyLineId}
               disabled={fix.disabled || ui.working}
               onClick={() => on.fix(fix.kind)}
             >

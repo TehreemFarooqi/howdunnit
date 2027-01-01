@@ -18,6 +18,7 @@ import { isReadable, readReply, type Place } from '../../../brain/understand/sen
 import { extractModelFor } from '../../../../shared/models';
 import { endOfRun, failRun, replyBegan, runStage } from './context';
 import { runPool, type PoolJob } from './pool';
+import { CallLimit } from '../../temporary';
 import type { BuildContext, PageOutcome, StopReason } from './types';
 
 // Going through every file: a small model writes, for each place that decides something, one sentence and the questions that
@@ -265,11 +266,19 @@ async function withoutVectors(ctx: BuildContext, model: string): Promise<string[
   return out;
 }
 
+/** Whether a piece, a sentence or one of the guide's passages has no vector yet. */
+async function vectorMissing(ctx: BuildContext, model: string): Promise<boolean> {
+  const passages = guidePassageTexts(ctx.store).map(textHash);
+  if (ctx.store.textVectors.missing(model, passages).length > 0) return true;
+  return (await withoutVectors(ctx, model)).length > 0;
+}
+
 /**
  * Writes the sentences of every file that has none for its present content, on the model that reads the history (the notes
  * model where a provider has no small one), and beside that makes the vectors: first of the files whose sentences are in,
  * then of the other pieces, then of the guide's passages. `onProgress` counts the files that had something to do; one is done
- * when its sentences and its vectors are in. `unread` is how many are still without sentences.
+ * when its sentences and its vectors are in. `unread` is how many are still without sentences, and `vectorsStopped` says
+ * that the build stopped with a vector still to make, of the guide's passages too; without a model that is never so.
  */
 export async function readFiles(
   ctx: BuildContext,
@@ -277,7 +286,7 @@ export async function readFiles(
   vectors?: FileVectors,
   /** Told the number of files with something to do, once it is known and there are any. */
   started?: (total: number) => void,
-): Promise<{ stop: StopReason | null; fatal?: unknown; unread: number }> {
+): Promise<{ stop: StopReason | null; fatal?: unknown; unread: number; vectorsStopped: boolean }> {
   const { store, llm } = ctx;
   store.entries.replaceProgram(await programEntries(ctx));
   dropSentencesWithoutText(ctx);
@@ -287,7 +296,8 @@ export async function readFiles(
   let step = steps.next();
   for (; !step.done; step = steps.next()) await breathe();
   const { batches, passed } = step.value;
-  const embedder = vectors && !ctx.checkStop() ? await vectors.embedder().catch(() => null) : null;
+  // Asked for also after a stop: only the model can say whether a vector is missing.
+  const embedder = vectors ? await vectors.embedder().catch(() => null) : null;
   const unvectored = embedder ? await withoutVectors(ctx, embedder.model) : [];
   /** The files with something to do, and of those the ones whose sentences and whose vectors are still to come. */
   const counted = new Set([...files.map((f) => f.rel), ...unvectored]);
@@ -409,7 +419,7 @@ export async function readFiles(
       proven: store.meta.get(USABLE_KEY) === used,
       failed: new Set(),
     };
-    const concurrency = { now: FILE_CALLS };
+    const concurrency = new CallLimit(FILE_CALLS);
     /** The files of the batches that could not be had, one to a batch. */
     const alone: Batch[] = [];
     /** Batches of one file that failed: left out, or not, once the run shows how it ends. */
@@ -470,5 +480,12 @@ export async function readFiles(
     wake();
     failed = await made;
   }
-  return { stop, fatal: pool.fatal ?? failed?.err, unread: sentencesDue.size };
+  // The guide's passages are all there once it has settled, which the vector side may not have waited for after a stop. An error
+  // of this stage is not kept back until then: files are left unread, so the build ends whatever the vectors are.
+  let vectorsStopped = false;
+  if (embedder && modelWorks && stop !== 'error' && stop !== 'no-tools' && ctx.checkStop() !== null) {
+    await vectors!.guide.catch(() => {});
+    vectorsStopped = await vectorMissing(ctx, embedder.model);
+  }
+  return { stop, fatal: pool.fatal ?? failed?.err, unread: sentencesDue.size, vectorsStopped };
 }

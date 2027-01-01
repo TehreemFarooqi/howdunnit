@@ -12,7 +12,6 @@ import { MEETING_RUNNING } from '../../../src/main/services/project/consent-text
 const h = vi.hoisted(() => ({
   handle: new Map<string, (e: unknown, ...a: unknown[]) => Promise<unknown>>(),
   dir: '',
-  agreed: new Set<string>(),
 }));
 
 // The account is the Store build's one answers provider.
@@ -33,9 +32,9 @@ vi.mock('electron', () => ({
   clipboard: {},
   safeStorage: {},
 }));
-// Which projects are prepared is the notes service's answer; the rest of the registry is not needed here.
+// The rest of the registry is not needed here.
 vi.mock('../../../src/main/services/registry', () => ({
-  getNotes: () => ({ agreed: (id: string) => h.agreed.has(id) }),
+  getNotes: () => ({}),
 }));
 
 const MAIN = 2;
@@ -65,7 +64,6 @@ const invoke = (channel: string, e: unknown, ...args: unknown[]) => h.handle.get
 beforeEach(async () => {
   h.dir = tempDir('account-ipc-');
   h.handle.clear();
-  h.agreed = new Set();
   state = { meeting: false };
   vi.resetModules();
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -91,15 +89,6 @@ const ARGS_OK: Record<string, unknown[]> = {
   [IPC.accountSignOut]: [],
   [IPC.accountOpenWeb]: ['pricing'],
 };
-
-const summaryBody = (status: 'pending' | 'active' | 'stopped') => ({
-  email: 'a@b.test',
-  status,
-  plan: null,
-  limits: null,
-  used: { meetingMinutes: 0, typedQuestions: 0, newPages: 0, pageUpdates: 0 },
-  resetsAt: '2027-01-01T00:00:00.000Z',
-});
 
 describe('the account channels: who may call and with what', () => {
   it('are for the main window only', () => {
@@ -175,7 +164,6 @@ describe('a meeting running (T26)', () => {
     '%s is refused and the service is not called',
     async (channel) => {
       await registerReal([{ id: 'p1', name: 'one' }]);
-      h.agreed.add('p1');
       state.meeting = true;
       await expect(invoke(channel, event(MAIN), ...ARGS_OK[channel])).rejects.toThrow(MEETING_RUNNING);
       for (const fn of Object.values(svc)) expect(fn).not.toHaveBeenCalled();
@@ -235,30 +223,5 @@ describe('a page cannot choose the account provider through settings', () => {
       VALUE_REFUSED,
     );
     expect(settings().get().llm.provider).toBe(before);
-  });
-});
-
-describe('the status carries the connected-project count', () => {
-  it('adds the number to a readable status, and leaves other results alone', () => {
-    const readable = { signedIn: true as const, ...summaryBody('active') };
-    expect(mod.withProjects(readable, 2)).toEqual({ ...readable, projectsConnected: 2 });
-    expect(mod.withProjects({ signedIn: false }, 2)).toEqual({ signedIn: false });
-    expect(mod.withProjects({ signedIn: true, unavailable: 'unreadable' }, 2)).toEqual({
-      signedIn: true,
-      unavailable: 'unreadable',
-    });
-  });
-
-  it('the status channel counts only projects whose notes agreement is on', async () => {
-    svc.status.mockResolvedValue({ signedIn: true as const, ...summaryBody('active') } as never);
-    await registerReal([
-      { id: 'a', name: 'a' },
-      { id: 'b', name: 'b' },
-      { id: 'c', name: 'c' },
-    ]);
-    h.agreed.add('a');
-    h.agreed.add('c');
-    const res = await invoke(IPC.accountStatus, event(MAIN));
-    expect((res as { projectsConnected: number }).projectsConnected).toBe(2);
   });
 });
