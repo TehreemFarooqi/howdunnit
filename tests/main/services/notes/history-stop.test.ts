@@ -385,6 +385,19 @@ describe('a meeting that stops the history of a ready project', () => {
     expect(unread()).toBe(0);
   });
 
+  it('says the person stopped it when Stop is pressed while the check is open and Windows asks', async () => {
+    const { r, release } = await resumingSlowly();
+    const asked = r.mining.length;
+    r.svc.sessionEndAsked();
+    r.svc.stop('p1');
+    release();
+    await settled(r.svc);
+    expect(new NotesService(r.deps).status('p1').last?.historyStop?.code).toBe('cancelled');
+    r.svc.sessionStays();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(r.mining).toHaveLength(asked);
+  });
+
   it('starts nothing when the session ends after it was asked', async () => {
     const r = interrupted();
     await build(r);

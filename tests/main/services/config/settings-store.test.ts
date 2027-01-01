@@ -138,6 +138,15 @@ describe('settings store', () => {
     expect(store.get().projects).toHaveLength(45);
   });
 
+  it('logs the kind of the error for a settings file it cannot read, never the file’s text', async () => {
+    writeFileSync(join(h.dir, 'settings.json'), 'MY-PRIVATE-WORDS');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { settings } = await import('../../../../src/main/services/config/settings');
+    settings().get();
+    expect(log.mock.calls).toEqual([['[settings] settings.json could not be read, using defaults: SyntaxError']]);
+    log.mockRestore();
+  });
+
   it('keeps a model id its provider has since shut down, and loads without error', async () => {
     writeFileSync(join(h.dir, 'settings.json'), JSON.stringify({ llm: { provider: 'openai', model: 'gpt-5' } }));
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);

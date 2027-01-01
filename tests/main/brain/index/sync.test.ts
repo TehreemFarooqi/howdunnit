@@ -1,7 +1,7 @@
 import { tempDir } from '../../../helpers/temp';
 import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { syncProject as syncWithGit, type SyncOptions } from '../../../../src/main/brain/sync-project';
 import { syncIndex } from '../../../../src/main/brain/index/sync';
@@ -520,6 +520,27 @@ describe('syncProject', () => {
       (await syncProject({ git, projectDir: t.project, dbPath: t.db, claudeDir: t.claude })).sessions.included,
     ).toBe(2);
     expect(find(t.db, 'laterworktreenote')).toHaveLength(1);
+  });
+
+  it('keeps a worktree it remembers as it was written, not as where a link there leads now', async () => {
+    const t = setup();
+    const wt = join(t.base, 'wt', 'feature');
+    const other = join(t.base, 'other');
+    mkdirSync(wt, { recursive: true });
+    mkdirSync(other, { recursive: true });
+    let listed = `worktree ${t.project}${nl}${nl}worktree ${wt}${nl}`;
+    const git = fakeGit({ files: () => filesUnder(t.project), worktrees: () => listed });
+    const sync = () => syncProject({ git, projectDir: t.project, dbPath: t.db, claudeDir: t.claude });
+    await sync();
+    rmSync(wt, { recursive: true });
+    symlinkSync(other, wt, 'junction');
+    listed = `worktree ${t.project}${nl}`;
+    await sync();
+    const store = new Store(t.db);
+    const remembered = store.meta.get('worktrees') ?? '';
+    store.close();
+    expect(remembered).toContain('feature');
+    expect(remembered).not.toContain(JSON.stringify(realpathSync(other)).slice(1, -1));
   });
 
   // A history folder's name does not tell a retired worktree from a live root's own subfolder: `.`, `-` and `\` all encode

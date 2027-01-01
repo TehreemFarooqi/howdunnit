@@ -348,6 +348,60 @@ describe('Windows asking whether the session may end', () => {
   });
 });
 
+describe('after Windows asked whether the session may end and the answer was no', () => {
+  const WM_ENDSESSION = 0x0016;
+  const refused = (): void => void win().fire(`message:${WM_ENDSESSION}`, Buffer.alloc(8), Buffer.alloc(8));
+  const bar = {
+    isDestroyed: () => false,
+    isVisible: () => true,
+    isMinimized: () => false,
+    destroy: vi.fn(),
+  };
+  const close = () => {
+    const event = { preventDefault: vi.fn() };
+    win().fire('close', event);
+    return event;
+  };
+
+  it('the app is not quitting: ending a meeting brings the main window back, and closing it hides it', () => {
+    m.openMainWindow();
+    h.state.overlay = bar;
+    win().fire('query-session-end');
+    expect(m.isQuitting()).toBe(true);
+    refused();
+    expect(m.isQuitting()).toBe(false);
+    expect(close().preventDefault).toHaveBeenCalled();
+    expect(win().hide).toHaveBeenCalledOnce();
+  });
+
+  it('a main window hidden for a meeting that ended meanwhile comes back', () => {
+    m.openMainWindow();
+    m.hideMainWindow();
+    win().fire('query-session-end');
+    refused();
+    expect(win().show).toHaveBeenCalledOnce();
+  });
+
+  it('a main window hidden for a meeting that goes on stays hidden', () => {
+    m.openMainWindow();
+    m.hideMainWindow();
+    h.state.overlay = bar;
+    win().fire('query-session-end');
+    refused();
+    expect(win().show).not.toHaveBeenCalled();
+  });
+
+  it('an app that was quitting all along still is', () => {
+    m.openMainWindow();
+    m.markQuitting();
+    win().fire('query-session-end');
+    refused();
+    expect(m.isQuitting()).toBe(true);
+    h.state.overlay = bar;
+    expect(close().preventDefault).not.toHaveBeenCalled();
+  });
+});
+
 describe('telling the overlay whether the main window is visible', () => {
   it('reports visible and not minimized on show, hide, minimize and restore', () => {
     m.openMainWindow();

@@ -13,6 +13,7 @@ function makeWc() {
   const listeners = new Map<string, (event: { preventDefault: () => void }, url?: string) => void>();
   const wc = {
     listeners,
+    setWebRTCIPHandlingPolicy: vi.fn(),
     openHandler: null as null | (() => { action: string }),
     on: vi.fn((name: string, fn: never) => listeners.set(name, fn)),
     setWindowOpenHandler: vi.fn((fn: never) => {
@@ -80,6 +81,12 @@ describe('secureWebPreferences', () => {
   });
 
   // The Mac packages carry no Bluetooth usage text, and macOS stops an app that opens Bluetooth without one.
+  it('gives a page of the packed app no developer tools', () => {
+    expect(mod.secureWebPreferences('/p/preload.js').devTools).toBe(true);
+    h.packaged = true;
+    expect(mod.secureWebPreferences('/p/preload.js').devTools).toBe(false);
+  });
+
   it('gives no page the Web Bluetooth API', () => {
     expect(mod.secureWebPreferences('/p/preload.js').disableBlinkFeatures?.split(',')).toContain('WebBluetooth');
   });
@@ -102,6 +109,11 @@ describe('createSecureWindow', () => {
       expect(wc.listeners.has(name), name).toBe(true);
     }
     expect(wc.openHandler!()).toEqual({ action: 'deny' });
+  });
+
+  it('tells WebRTC to use no UDP outside a proxy', () => {
+    const win = mod.createSecureWindow('overlay', {}) as unknown as { webContents: ReturnType<typeof makeWc> };
+    expect(win.webContents.setWebRTCIPHandlingPolicy).toHaveBeenCalledWith('disable_non_proxied_udp');
   });
 
   it('runs beforeLoad before the page is loaded', () => {
@@ -217,6 +229,12 @@ describe('navigation and window policy', () => {
     expect(mod.isSamePage('http://localhost:5173/app/index.html?theme=dark', page + '?theme=dark')).toBe(false);
     expect(mod.isSamePage('https://evil.example/overlay/index.html?theme=dark', page + '?theme=dark')).toBe(false);
     expect(mod.isSamePage('not a url', page)).toBe(false);
+  });
+
+  it('isSamePage compares the host of a file address', () => {
+    const own = 'file:///D:/app/out/renderer/app/index.html';
+    expect(mod.isSamePage(own.replace('file://', 'file://host.invalid'), own)).toBe(false);
+    expect(mod.isSamePage('file://localhost/D:/app/out/renderer/app/index.html', own)).toBe(true);
   });
 
   it('isSamePage treats a file address the same whatever the case of its drive letter', () => {

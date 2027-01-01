@@ -1,3 +1,4 @@
+import './platform/no-cwd-programs';
 import { spawn } from 'node:child_process';
 import { app, dialog, nativeTheme, session, shell } from 'electron';
 import { isE2eRun } from './test-loader';
@@ -23,6 +24,7 @@ import {
 } from './services/registry';
 import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { registerLlmProvider } from './services/llm/registry';
 import { registerSttProvider } from './services/stt/registry';
 import { loadTestBuild, type TestBuild } from './test-loader';
@@ -36,6 +38,7 @@ import { installDisplayMediaHandler, electronDisplayMedia } from './windows/disp
 import { configureWindows } from './windows/open-overlay';
 import { audioTest, captureGate } from './windows/audio-test';
 import { installPermissionPolicy } from './windows/permissions';
+import { refuseNameLookups, sealPageSession } from './windows/page-network';
 import {
   getMainWindow,
   isQuitting,
@@ -181,6 +184,14 @@ const updates = new MacUpdates({
 // The taskbar groups the windows under the product's icon only when the app has its own id; set it before any window is made.
 if (primary) applyAppIdentity();
 
+const pageNetwork = {
+  pagesDir: join(__dirname, '../renderer'),
+  development: !app.isPackaged,
+  devUrl: app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL,
+};
+// Chromium's switches only count before the app is ready.
+if (primary) refuseNameLookups(app.commandLine, pageNetwork);
+
 // The end-to-end test build (never packaged) registers its fakes and adds Chromium's fake-audio switches, which only count before the app
 // is ready, and hands back what the services use in place of the real thing; a normal run loads nothing and configures nothing.
 if (primary) {
@@ -202,6 +213,8 @@ app
   .then(async () => {
     if (!primary) return;
     loadDevEnvFile(app.isPackaged);
+    // Before any window: a page has no network.
+    await sealPageSession(session.defaultSession, pageNetwork);
     await initSecrets();
     account = wireAccount({
       flavourOn: accountAvailable(),

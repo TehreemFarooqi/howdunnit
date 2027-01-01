@@ -22,7 +22,7 @@ vi.mock('electron', () => ({
     setAppUserModelId: (id: string) => void h.modelIds.push(id),
   },
   BrowserWindow: class {
-    webContents = { on: vi.fn(), setWindowOpenHandler: vi.fn() };
+    webContents = { on: vi.fn(), setWebRTCIPHandlingPolicy: () => undefined, setWindowOpenHandler: vi.fn() };
     constructor(options: Record<string, unknown>) {
       h.created.push(options);
     }

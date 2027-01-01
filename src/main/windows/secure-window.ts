@@ -13,6 +13,7 @@ export function secureWebPreferences(preloadPath: string): Electron.WebPreferenc
   return {
     preload: preloadPath,
     sandbox: true,
+    devTools: !app.isPackaged,
     contextIsolation: true,
     nodeIntegration: false,
     webSecurity: true,
@@ -58,12 +59,13 @@ export function titleBarColors(theme: ThemeSetting, systemDark: boolean): { colo
 const pathKey = (u: URL): string =>
   u.protocol === 'file:' ? u.pathname.replace(/^\/([a-zA-Z]):/, (_m, d: string) => `/${d.toUpperCase()}:`) : u.pathname;
 
-/** True when `target` is the same page as `current`: same origin and path, where a file address's drive letter may differ in case. The query (the theme) and the #hash may differ. */
+/** True when `target` is the same page as `current`: same origin, host and path, where a file address's drive letter may differ in case. The query (the theme) and the #hash may differ. */
 export function isSamePage(target: string, current: string): boolean {
   try {
     const a = new URL(target);
     const b = new URL(current);
-    return a.origin === b.origin && pathKey(a) === pathKey(b);
+    // A file address has no origin to compare: its host says which computer.
+    return a.origin === b.origin && a.host === b.host && pathKey(a) === pathKey(b);
   } catch {
     return false;
   }
@@ -112,6 +114,8 @@ export function createSecureWindow(
   });
   const url = pageUrl(page, undefined, theme);
   try {
+    // A peer connection sends no UDP except through a proxy, and the pages' session has none that leads anywhere.
+    win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     guardNavigation(win.webContents, url);
     beforeLoad?.(win); // e.g. content protection must be set before the page is shown
   } catch (err) {

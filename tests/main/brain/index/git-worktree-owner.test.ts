@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { gitWorktrees } from '../../../../src/main/brain/index/git';
@@ -64,13 +64,46 @@ describe('the worktrees of a repository', { timeout: REAL_GIT_LIMIT }, () => {
     expect((await listed(other)).sort()).toEqual([pathKey(main), pathKey(third)].sort());
   });
 
+  describe('for a project below the top of its repository', () => {
+    function below(): { base: string; project: string; folder: string } {
+      const base = realTemp();
+      const main = join(base, 'app');
+      mkdirSync(join(main, 'pkg'), { recursive: true });
+      writeFileSync(join(main, 'pkg', 'b.ts'), 'export const b = 1;\n');
+      repository(main);
+      const other = join(base, 'app-feature');
+      git(main, 'worktree', 'add', '-q', other);
+      return { base, project: join(main, 'pkg'), folder: join(other, 'pkg') };
+    }
+
+    it('are the same folder of each other one, there or not', async () => {
+      const { project, folder } = below();
+      expect(await listed(project)).toEqual([pathKey(folder)]);
+      rmSync(folder, { recursive: true });
+      expect(await listed(project)).toEqual([pathKey(folder)]);
+    });
+
+    it.each<[string, (base: string) => string]>([
+      ['another folder', (base) => repository(join(base, 'else'))],
+      ['another folder of the same worktree', (base) => join(base, 'app-feature')],
+    ])('are not that folder where it is a link to %s', async (_name, target) => {
+      const { base, project, folder } = below();
+      const to = target(base);
+      rmSync(folder, { recursive: true });
+      symlinkSync(to, folder, 'junction');
+      expect(await listed(project)).toEqual([]);
+    });
+  });
+
   it('include the git folder git lists for a main one that has none inside it, or is bare', async () => {
     const base = realTemp();
     const main = repository(join(base, 'app'), '--separate-git-dir', join(base, 'app.git'));
     const other = join(base, 'app-feature');
     git(main, 'worktree', 'add', '-q', other);
     // git names the git folder, not the folder of its files.
-    expect((await listed(main)).sort()).toEqual([pathKey(join(base, 'app.git')), pathKey(other)].sort());
+    expect(await listed(other)).toEqual([pathKey(join(base, 'app.git'))]);
+    // The folder of its files is not read: its git folder lies outside it and does not point back.
+    expect(await listed(main)).toEqual([]);
 
     const bare = join(base, 'bare.git');
     git(base, 'clone', '-q', '--bare', repository(join(base, 'source')), bare);

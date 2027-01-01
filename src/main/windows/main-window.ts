@@ -7,10 +7,12 @@ import { settings } from '../services/config/settings';
 import { audioTest } from './audio-test';
 import { getOverlay, overlayPresence, setMainWindowVisible } from './overlay';
 import { createSecureWindow, titleBarColors, windowBackground } from './secure-window';
-import { closePlan } from './window-rules';
+import { afterOverlayClosed, closePlan } from './window-rules';
 
 let win: BrowserWindow | null = null;
 let quitting = false;
+/** Set while Windows asks whether the session may end: a close goes through, as when quitting, until the answer is no. */
+let asked = false;
 /** The latest view request that arrived before the page finished loading. It is sent once, on did-finish-load. */
 let pending: ShowViewRequest | null = null;
 
@@ -82,7 +84,7 @@ export function markQuitting(): void {
 }
 
 export function isQuitting(): boolean {
-  return quitting;
+  return quitting || asked;
 }
 
 function titleBarOverlay(theme: ThemeSetting): { color: string; symbolColor: string; height: number } {
@@ -142,7 +144,7 @@ function createMainWindow(onFirstLoad?: () => void): BrowserWindow {
   w.on('close', (event: { preventDefault(): void }) => {
     const overlay = getOverlay();
     const { onScreen, opening } = overlayPresence();
-    const plan = closePlan({ overlayOnScreen: onScreen, overlayOpening: opening, quitting });
+    const plan = closePlan({ overlayOnScreen: onScreen, overlayOpening: opening, quitting: isQuitting() });
     if (plan.endTest) audioTest().end('closed');
     if (plan.decision === 'hide') {
       event.preventDefault();
@@ -159,13 +161,19 @@ function createMainWindow(onFirstLoad?: () => void): BrowserWindow {
   // Windows shutdown, restart and log-off do not emit the app's before-quit: without this the close handler would refuse them.
   // Asked is not yet quitting: only `session-end` says the session ends.
   w.on('query-session-end', () => {
-    quitting = true;
-    for (const { asked } of sessionAskedListeners) asked();
+    asked = true;
+    for (const listener of sessionAskedListeners) listener.asked();
   });
   w.on('session-end', markQuitting);
   // Electron has no event for a "no": the message itself says it, with zero. Only Windows has the method.
   w.hookWindowMessage?.(WM_ENDSESSION, (wParam: Buffer) => {
-    if (wParam.every((byte) => byte === 0)) for (const { stays } of sessionAskedListeners) stays();
+    if (!wParam.every((byte) => byte === 0)) return;
+    asked = false;
+    for (const { stays } of sessionAskedListeners) stays();
+    // A meeting that ended while Windows asked did not bring the window back.
+    const { onScreen, opening } = overlayPresence();
+    const back = afterOverlayClosed({ mainExists: !w.isDestroyed(), mainVisible: w.isVisible(), quitting });
+    if (!onScreen && !opening && back === 'show-main') showMainWindow();
   });
   const report = (): void => setMainWindowVisible(!w.isDestroyed() && w.isVisible() && !w.isMinimized());
   w.on('show', report);

@@ -183,6 +183,13 @@ export function checkPackage(dir, arch, platform) {
   const foreign = { win32: ['darwin', 'linux'], linux: ['darwin', 'win32'], darwin: ['linux', 'win32'] };
   const onnx = join(dir, onnxDir(osName));
   if (existsSync(onnx)) {
+    // Code stays in the archive, which is checked before it is loaded; only what the system loads itself is outside it.
+    for (const name of readdirSync(onnx)) {
+      if (name !== 'bin')
+        problems.push(
+          `${posix(join(onnxDir(osName), name))} is unpacked from the archive: only the binaries belong outside it`,
+        );
+    }
     const otherArch =
       resolved == null || osName === 'darwin' ? null : ARCHS.find((candidate) => candidate !== resolved);
     for (const e of walk(onnx)) {

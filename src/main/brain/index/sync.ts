@@ -127,11 +127,13 @@ export async function syncIndex(o: SyncOptions): Promise<Coverage> {
     // They are only remembered so that what was indexed from them stays: sessions and notes are found under the worktrees git lists now.
     const known = readJson(store.meta.get('worktrees') ?? '[]', isStringArray, 'meta.worktrees');
     const listedNow = await spellings(await gitWorktrees(projectDir, git));
-    const worktrees = await spellings([...known, ...listedNow]);
+    // A remembered one stays as it was written: a link that has since taken its place names another folder.
+    const worktrees = [...new Map([...known, ...listedNow].map((w) => [pathKey(w), w])).values()];
     store.meta.set('worktrees', JSON.stringify(worktrees));
     // Never an ancestor of the project: it would take in every sibling folder's history.
     const notAncestor = (r: string): boolean => !(isInside(projectDir, r) && pathKey(r) !== pathKey(projectDir));
-    const roots = (await spellings([projectDir, ...worktrees, ...(o.previousLocations ?? [])])).filter(notAncestor);
+    const named = await spellings([projectDir, ...(o.previousLocations ?? [])]);
+    const roots = [...new Map([...named, ...worktrees].map((r) => [pathKey(r), r])).values()].filter(notAncestor);
     const liveKeys = new Set(
       (await spellings([projectDir, ...listedNow, ...(o.previousLocations ?? [])])).filter(notAncestor).map(pathKey),
     );

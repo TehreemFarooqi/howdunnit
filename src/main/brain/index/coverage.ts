@@ -36,6 +36,8 @@ const CODE_UNREAD: Record<RepoProblem, string> = {
     'The code was not read: Git does not trust this folder, because it belongs to another user. Make yourself its owner, or add {folder} to Git’s safe.directory setting (git config --global --add safe.directory), then try again.',
   remote:
     'The code was not read, because the folder’s Git settings point to a folder on another computer. Change those settings, or use a copy of the project that is all on this computer, then try again.',
+  'not-own':
+    'The code was not read, because the folder’s Git data belongs to another folder, so Howdunnit does not read it. If a worktree or its main folder was moved, run git worktree repair in the folder that was moved, then try again. Otherwise make a plain clone of the project with git clone and connect that folder.',
   other:
     'The code was not read, because Git could not read this folder. Run git status in the folder to see what Git says, then try again.',
   'nothing-read':

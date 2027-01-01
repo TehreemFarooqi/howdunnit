@@ -232,7 +232,7 @@ function secretTarget(input: Record<string, unknown>): string | undefined {
  */
 // Every never-indexed name contains one of these: lines without any skip the per-position path checks.
 const SECRET_HINT =
-  /\.env|\.pem|\.key|\.p12|\.pfx|keystore|\.jks|\.tf(?:vars|state)|settings\.json|id_(?:rsa|dsa|ecdsa|ed25519)|credentials|secrets|passw|logins|api[-_]?keys|rc\b|pgpass|dockercfg|truststore|\.ppk|\.secret|\.token|auth\.json|\.(?:ssh|aws|gnupg|kube|docker|gcp|azure|gpg)/i;
+  /\.env|\.pem|\.key|\.p12|\.pfx|keystore|\.jks|\.tf(?:vars|state)|settings\.json|id_(?:rsa|dsa|ecdsa|ed25519)|credentials|secrets|passw|logins|api[-_]?keys|rc\b|pgpass|dockercfg|truststore|\.ppk|\.secret|\.token|auth\.json|kubeconfig|service-?account|client_secret|gcp-key|\.dev\.vars|vault-token|_netrc|\.my\.cnf|\.p8|\.kdbx|\.ovpn|wp-config|\.(?:ssh|aws|gnupg|kube|docker|gcp|azure|gpg)/i;
 
 function quotesSecretFile(line: string): boolean {
   const head = line.slice(0, 300);

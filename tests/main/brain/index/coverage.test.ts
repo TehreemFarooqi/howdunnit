@@ -271,3 +271,10 @@ describe('files git tracks that are not in the folder: only what is known is sai
     expect(coverageSummary(base).filesNotOnDisk).toBe(0);
   });
 });
+
+describe('coverageSummary for a git folder that is not the project’s own', () => {
+  it('says which command mends a moved folder', () => {
+    const repo = { files: 0, skipped: {}, problem: 'x', problemReason: 'not-own' as const };
+    expect(coverageSummary({ ...base, repo }).problems?.join('\n')).toContain('git worktree repair');
+  });
+});
