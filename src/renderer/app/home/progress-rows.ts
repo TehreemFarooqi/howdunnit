@@ -133,7 +133,7 @@ export function progressView(
   index: IndexProgress | null,
   now: number,
 ): ProgressView | null {
-  // A build that runs wins over a reading flag from an older list: the status is read in a separate call.
+  // A build that runs wins over a reading flag.
   if (p.indexing && n?.running !== true) {
     const build = index?.thenBuild === true;
     const rows: RowView[] = [

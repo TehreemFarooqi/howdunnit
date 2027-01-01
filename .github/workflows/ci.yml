@@ -21,6 +21,12 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # The default temp folder is on C:, a network disk whose writes stall under the tests' many small files. This one is on the machine's own disk.
+      - name: Temp folder on the local disk
+        shell: pwsh
+        run: |
+          $dir = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'tests')
+          "TEMP=$dir", "TMP=$dir" | Add-Content $env:GITHUB_ENV
       # The committed stylesheets must be what the sources generate.
       - run: npm run design:tokens
       - run: git diff --exit-code -- src/renderer/common/design
@@ -48,6 +54,12 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # The default temp folder is on C:, a network disk whose writes stall under the tests' many small files. This one is on the machine's own disk.
+      - name: Temp folder on the local disk
+        shell: pwsh
+        run: |
+          $dir = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'tests')
+          "TEMP=$dir", "TMP=$dir" | Add-Content $env:GITHUB_ENV
       - name: Node architecture
         run: node -p "process.arch"
       - run: npm test

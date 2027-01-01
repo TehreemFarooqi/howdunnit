@@ -11,6 +11,10 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 - **An earlier question no longer comes back by itself.** In a meeting, each new turn is judged on its own, with the turns before it as background. A turn that breaks off, such as "and what if", waits up to ten seconds and is normally joined to what the same side says next. Replies, questions about running the call and questions that have nothing to do with the team's work are meant to start no answer.
 - **Answers make fewer remarks about themselves.** The instructions no longer ask the model to say that it lacks the exact thing. It gives what it knows about the question.
 
+### Fixed
+
+- **The finished "Reading the code" row stays on the project card.** While a project was being prepared, the row could vanish for about a second when the writing of the notes began.
+
 ## [0.6.0] - 2026-12-30 · Fewer unwanted answers, and Mac fixes
 
 Howdunnit gives fewer automatic answers nobody asked for, and fixes problems found by using it on a real Mac. Projects prepared with 0.5.0 stay ready.

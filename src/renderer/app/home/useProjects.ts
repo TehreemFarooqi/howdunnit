@@ -196,16 +196,12 @@ export function useProjects(syncKey = ''): ProjectsState {
         again.current = false;
         try {
           const list = await window.howdunnit.projectList();
-          const entries = await Promise.all(
-            list.map((p) =>
-              window.howdunnit.notesStatus(p.id).then(
-                (s): NotesStatus | null => s,
-                () => null,
-              ),
-            ),
-          );
           if (!alive.current) return;
-          const step = readStep(memory.current, list, entries);
+          const step = readStep(
+            memory.current,
+            list,
+            list.map((p) => p.notes),
+          );
           memory.current = { notes: step.notes, failures: step.failures, busy: step.busy };
           for (const id of step.ended) forgetPhase.current(id);
           setProjects(list);

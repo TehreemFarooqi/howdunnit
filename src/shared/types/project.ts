@@ -80,6 +80,11 @@ export interface ProjectInfo {
   indexing: boolean;
 }
 
+/** A project with its notes status, both read at the same moment. `notes` is null when the status could not be read. */
+export interface ListedProject extends ProjectInfo {
+  notes: NotesStatus | null;
+}
+
 /** What the user agreed to for one project's notes. Lives in the project index, never in settings. The agreement always covers the project's history. */
 export interface NotesConsent {
   on: boolean;
