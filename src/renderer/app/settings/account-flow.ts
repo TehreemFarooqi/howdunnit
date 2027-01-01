@@ -45,8 +45,7 @@ export function codeErrorSentence(reason: string, label: string = SIGN_IN_LABEL)
 }
 
 /** The sentence for a stored session whose state could not be read: the server's own for a code it sent, and one for any other failure. */
-export const UNREADABLE_SENTENCE =
-  'The state of your account could not be read. Check your connection, then press Try again.';
+export const UNREADABLE_SENTENCE = 'Could not read your account. Check your connection, then press Try again.';
 
 export function unavailableSentence(why: AccountUnavailable): string {
   return why === 'unreadable' ? UNREADABLE_SENTENCE : ACCOUNT_SENTENCES[why];

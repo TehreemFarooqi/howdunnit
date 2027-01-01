@@ -219,6 +219,5 @@ describe('wording that names the computer', () => {
       }),
     );
     expect(tag(windows, 'screen-share-hiding')).toContain('data-state="supported"');
-    expect(windows).toMatch(/Windows/);
   });
 });

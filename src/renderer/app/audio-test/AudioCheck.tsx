@@ -40,7 +40,7 @@ type AudioCheckWords = { [K in keyof typeof AUDIO_CHECK_WORDS]: string };
 
 /** macOS never asks for a refused permission again, and uses one turned on again only after the app is reopened. */
 const macTurnOn = (list: string): string =>
-  `If you did not allow it, turn Howdunnit on in System Settings, Privacy & Security, ${list}, then quit and reopen Howdunnit.`;
+  `Turn Howdunnit on in System Settings, Privacy & Security, ${list}, then reopen it.`;
 
 /** macOS names Mac audio and the Mac default, and says where a refused permission is turned on. Every other host keeps the Windows sentences. */
 function audioCheckWords(platform: string): AudioCheckWords {

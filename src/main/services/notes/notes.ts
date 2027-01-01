@@ -11,6 +11,7 @@ import { episodePlan } from '../../brain/understand/episodes';
 import { markStaleNotes, saveStaleReasons } from '../../brain/understand/refresh';
 import { errorTag, isDiskFull } from '../../brain/model/errors';
 import { CONSENT_KEY, consentRecord, notesInUse, readConsent } from './notes-usable';
+import { failureText } from '../../failure-text';
 import { PlanRefusedError, UserFacingError } from '../../ipc/user-facing-error';
 import { buildNotes } from './build/orchestrator';
 import { pageWorkOf } from './build/plan-fit';
@@ -70,7 +71,7 @@ export const BUILD_RUNNING = 'The project notes are already being written.';
 
 /** What a prepare is refused with when the plan's projects are all connected. Names only controls that exist. */
 export const projectsFullSentence = (limit: number): string =>
-  `Your Howdunnit account covers ${limit} ${limit === 1 ? 'project' : 'projects'} at a time. Open the Project menu on a project card and choose Remove project to make room.`;
+  `Your Howdunnit account covers ${limit} ${limit === 1 ? 'project' : 'projects'} at a time. To make room, choose Remove project in a project card's menu.`;
 
 export const OUT_OF_DATE = 'Some pages are out of date. Prepare the project to update them.';
 export const STILL_OUT_OF_DATE = 'Some pages are still out of date. Press Catch up on changes to finish.';
@@ -437,9 +438,9 @@ export class NotesService {
   /**
    * An index job for the project finished. A build starts only when the caller passes `{ autoStart: true }`. Always run the free, local staleness pass so the labels are right. Then, only
    * with consent on, no meeting and a code change in this index (a note newly stale or dropped), rewrite the stale and missing notes in the background. Never throws.
-   * Returns what the pass found, or null when it was deferred behind a running build, the project or its index is missing, or it failed.
+   * Returns what the pass found, or null when it was deferred behind a running build, the project or its index is missing, or it failed (`failed` is told why).
    */
-  onIndexed(id: string, opts: { autoStart?: boolean } = {}): RefreshReport | null {
+  onIndexed(id: string, opts: { autoStart?: boolean; failed?: (err: unknown) => void } = {}): RefreshReport | null {
     const autoStart = opts.autoStart === true;
     this.pending.delete(id); // the index changed what is left to read
     if (this.running.has(id)) {
@@ -497,6 +498,7 @@ export class NotesService {
       return found;
     } catch (err) {
       console.error(`[notes] refresh after indexing failed: ${errorTag(err)}`);
+      opts.failed?.(err);
       return null;
     } finally {
       if (store) {
@@ -544,7 +546,7 @@ export class NotesService {
       console.error(`[notes] build failed unexpectedly: ${errorTag(err)}`);
       result = {
         reason: 'error',
-        message: isDiskFull(err) ? NOTES_DISK_FULL : 'The build failed. Try again.',
+        message: isDiskFull(err) ? NOTES_DISK_FULL : failureText('Preparing stopped', err, 'notes'),
         written: [],
         dropped: [],
         spentUsd: readSpent(store),

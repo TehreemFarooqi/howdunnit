@@ -202,7 +202,7 @@ const SENTENCES: Record<ErrorCategory, (name: string, ownAddress: boolean, after
       ? `${name}: the model was not found, or the address is wrong. Check both in Settings${after}.`
       : `This key may not use the chosen model at ${name}. Choose another model in Settings${after} or check your account there.`,
   'too large': (name, _, after) =>
-    `This question came with more text than the model at ${name} takes. Choose another model or provider in Settings${after}.`,
+    `The model at ${name} cannot take this much text. Choose another model or provider in Settings${after}.`,
   'request refused': (name, ownAddress, after) =>
     ownAddress
       ? `${name}: the server did not accept the request. Check the model and the address in Settings${after}.`

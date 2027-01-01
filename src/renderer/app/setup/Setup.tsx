@@ -18,7 +18,7 @@ import {
   nextHint,
   previousStep,
   WELCOME_HEADING,
-  welcomeLead,
+  WELCOME_LEAD,
   type SetupStep,
 } from './setup-steps';
 
@@ -120,12 +120,12 @@ export function Setup({
 
   const transcriptionBody = (
     <div className="app-setup__body">
-      <p className="body hd-muted">Turns what is said in a meeting into text.</p>
+      <p className="body hd-muted">Turns speech into text.</p>
       <SttSection settings={settings} update={update} onVerify={setSttVerify} />
       <p className="body-s hd-muted">
-        In a meeting, everything your {computerWord(rendererPlatform())} plays, including other apps and notifications,
-        goes to {sttName} only while the meeting is on and only after you agree. When you ask about what was said, the
-        recent heard turns go with the question to your AI provider. Nothing heard is saved.
+        Only during a meeting you agree to, everything your {computerWord(rendererPlatform())} plays, including other
+        apps and notifications, goes to {sttName}. Asking about what was said sends the recent turns to your AI
+        provider. Nothing heard is saved.
       </p>
       {doneHint && (
         <p id="setup-finish-hint" className="hd-muted body-s" data-testid="setup-finish-hint">
@@ -163,7 +163,7 @@ export function Setup({
         <h1 className="display-l" tabIndex={-1} data-view-heading>
           {WELCOME_HEADING}
         </h1>
-        <p className="body hd-muted">{welcomeLead(rendererPlatform())}</p>
+        <p className="body hd-muted">{WELCOME_LEAD}</p>
         {stepList}
         {step === 1 ? keysBody : transcriptionBody}
       </div>

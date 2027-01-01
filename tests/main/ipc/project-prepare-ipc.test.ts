@@ -278,9 +278,7 @@ describe('project:prepare and project:disclosure handlers', () => {
       await expect(invoke(IPC.projectDisclosure, event(MAIN), '../x')).rejects.toThrow('invalid arguments');
     });
     it('an unknown project gives the plain sentence', async () => {
-      await expect(invoke(IPC.projectDisclosure, event(MAIN), 'nope')).rejects.toThrow(
-        'Something went wrong. Try again.',
-      );
+      await expect(invoke(IPC.projectDisclosure, event(MAIN), 'nope')).rejects.toThrow(/project:disclosure Error\.$/);
     });
   });
 });

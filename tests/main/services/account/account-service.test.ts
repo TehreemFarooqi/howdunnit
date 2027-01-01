@@ -480,6 +480,13 @@ describe('the billing of an account with a plan', () => {
 });
 
 describe('opening the website', () => {
+  it('opens the privacy page on the account host for a signed-out person, with no request and no token', async () => {
+    const t = setup({ readToken: () => null });
+    await t.svc.openWeb('privacy');
+    expect(t.opened).toEqual(['https://api.howdunnit.com/privacy']);
+    expect(t.calls).toHaveLength(0);
+  });
+
   it('opens the pricing page and the account page on the account host, and nothing else', async () => {
     const t = setup();
     await t.svc.openWeb('pricing');

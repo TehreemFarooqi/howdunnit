@@ -7,8 +7,7 @@ import { getProject } from '../project/projects';
 import { UserFacingError } from '../../ipc/user-facing-error';
 
 /** One fixed message for every refusal, so the window learns nothing about which check failed. */
-const NOT_IN_PROJECT =
-  'That file is not in the project folder. It may have moved, been deleted, or be outside the project.';
+const NOT_IN_PROJECT = 'That file is not in the project folder. It may have been moved or deleted.';
 
 /**
  * The real path of an existing regular file inside `root`, or null. The path is a project-relative string

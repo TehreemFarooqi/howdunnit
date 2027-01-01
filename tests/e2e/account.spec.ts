@@ -438,9 +438,7 @@ test.describe('Howdunnit account', () => {
         await dialog.getByRole('button', { name: 'Open the pricing page' }).click();
         const waiting = main.getByRole('dialog', { name: 'Waiting for your payment' });
         await expect(waiting).toBeVisible();
-        await expect(
-          waiting.getByText('Finish paying in your browser. Howdunnit carries on when the payment arrives.'),
-        ).toBeVisible();
+        await expect(waiting.getByText('Finish paying in your browser.')).toBeVisible();
         await expect(waiting.getByRole('button', { name: 'Cancel' })).toBeVisible();
         //SHOT-WAITING
         const [, pricing] = await openedPages(running, 2);
@@ -467,6 +465,16 @@ test.describe('Howdunnit account', () => {
         expect(pages[2]!.origin).toBe(new URL(server.url).origin);
         expect(pages[2]!.pathname).toBe('/account');
         expect(server.to('/app/billing')).toHaveLength(0);
+      });
+
+      await test.step('Privacy in About opens the privacy page, reached and pressed by keyboard', async () => {
+        await main.getByTestId('settings-nav-about').click();
+        await main.getByRole('button', { name: 'Privacy', exact: true }).focus();
+        await main.keyboard.press('Enter');
+        const pages = await openedPages(running, 4);
+        expect(pages[3]!.origin).toBe(new URL(server.url).origin);
+        expect(pages[3]!.pathname).toBe('/privacy');
+        expect(pages[3]!.search).toBe('');
       });
     } finally {
       await Promise.allSettled([server.close(), app?.close()]);

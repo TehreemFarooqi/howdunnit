@@ -2,12 +2,7 @@ import React from 'react';
 import { screenShareHiding } from '../../../shared/platform';
 import { rendererPlatform } from '../../common/host-platform';
 import { SettingSwitch } from './controls';
-import {
-  SCREEN_SHARE_PARTIAL,
-  SCREEN_SHARE_SWITCH,
-  SCREEN_SHARE_UNAVAILABLE,
-  screenShareTip,
-} from './meeting-switch-words';
+import { SCREEN_SHARE_PARTIAL, SCREEN_SHARE_SWITCH, SCREEN_SHARE_UNAVAILABLE } from './meeting-switch-words';
 
 /** The hide-from-screen-share control, in the same state on the start screen and in Settings. */
 export function ScreenShareSwitch({
@@ -33,7 +28,7 @@ export function ScreenShareSwitch({
     <div data-testid="screen-share-hiding" data-state={hiding}>
       <SettingSwitch
         label={SCREEN_SHARE_SWITCH.label}
-        tip={screenShareTip(rendererPlatform())}
+        tip={SCREEN_SHARE_SWITCH.tip}
         checked={checked}
         onChange={onChange}
         disabled={disabled}

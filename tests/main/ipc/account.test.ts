@@ -198,6 +198,13 @@ describe('opening the website', () => {
     expect(svc.openWeb).toHaveBeenLastCalledWith('account');
   });
 
+  it('account:open-web accepts the privacy page, also during a meeting', async () => {
+    await registerReal([]);
+    state.meeting = true;
+    await expect(invoke(IPC.accountOpenWeb, event(MAIN), 'privacy')).resolves.toBeUndefined();
+    expect(svc.openWeb).toHaveBeenLastCalledWith('privacy');
+  });
+
   it('the account page may be opened during a meeting; the pricing page may not', async () => {
     await registerReal([]);
     state.meeting = true;

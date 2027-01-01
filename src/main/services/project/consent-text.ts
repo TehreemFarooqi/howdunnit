@@ -7,6 +7,7 @@ import { clean } from '../../brain/model/text';
 import { accountAvailable } from '../../../shared/flavour';
 import { computerWord } from '../../../shared/platform';
 import { isAccountProviderId } from '../../../shared/providers';
+import { anthropicSpec } from '../../../shared/provider-specs/anthropic';
 
 // The words of the prepare sheet. They are written here, in the main process, and reach the window through one IPC channel:
 // the renderer never supplies the text of what a person agrees to. Keep it in step with docs/privacy-and-consent.md.
@@ -46,9 +47,9 @@ export function providerFingerprint(i: { providerId: string; model: string; base
     .slice(0, 16);
 }
 
-/** The words the sheets insert for the Howdunnit account: who is billed, and the one name the data goes to. No service underneath is named. */
+/** The words the sheets insert for the Howdunnit account: who is billed, and who receives the data. */
 export const ACCOUNT_BILLER = 'Howdunnit';
-export const ACCOUNT_NAME = 'your Howdunnit account';
+export const ACCOUNT_DESTINATION = `${anthropicSpec.displayName}, through ${ACCOUNT_BILLER}`;
 
 /** True when the Howdunnit account is the provider: the data goes through Howdunnit's server and no per-call cost is shown to the person. Decided by the provider id, never by a sentence. */
 export const billedByOf = (providerId: string): boolean => isAccountProviderId(providerId);
@@ -112,20 +113,6 @@ export interface Estimate {
   note: string;
 }
 
-/** The added line about decision records. Reading history can run on a later build. */
-function decisionsLine(platform?: string): string {
-  return `Decisions are also looked for in that history, and a short record of each decision found is stored on this ${computerWord(platform ?? 'win32')}. Reading history can run again on a later build when new history exists.`;
-}
-
-/** The project notes are a map of the functionalities of the project. They send no new kind of data; their size, and so their cost, grows with the project. */
-function mapLine(i: DisclosureInfo): string {
-  const size =
-    i.pricing === 'known'
-      ? 'Their size, and so their cost, grows with the project.'
-      : 'Their size grows with the project.';
-  return `The project notes are a map of the functionalities of this project, with a page for each, a page on its settings and a page on how the whole system works. ${size} They send no new kind of data: the same redacted files and history, read in more steps.`;
-}
-
 /** "Anthropic (Claude)" is shown as "Anthropic" where the sentence names who bills. */
 function apiName(providerName: string): string {
   return providerName.replace(/\s*\([^)]*\)\s*$/, '');
@@ -138,17 +125,16 @@ function apiName(providerName: string): string {
 function costItem(i: DisclosureInfo): string {
   if (billedByOf(i.providerId)) return `Cost: included in your ${ACCOUNT_BILLER} account`;
   const other = otherMachine(i);
-  if (other)
-    return `Cost: none tracked, the model runs at ${other}, which is not this ${computerWord(i.platform ?? 'win32')}`;
+  if (other) return `Cost: none tracked, the model runs at ${other}`;
   if (i.pricing === 'free') return `Cost: none, the model runs on this ${computerWord(i.platform ?? 'win32')}`;
-  if (i.pricing === 'unknown') return 'Cost: unknown, there is no price list for this provider';
-  return `Cost: billed by ${apiName(i.providerName)} for what the build uses. It grows with the amount of code in the project`;
+  if (i.pricing === 'unknown') return 'Cost: unknown, no price list for this provider';
+  return `Cost: billed by ${apiName(i.providerName)}. More code costs more`;
 }
 
 /** The measured time, with the files it was measured on; the card's time left follows the project's own (`estimate.ts`). */
 function timeItem(i: DisclosureInfo): string {
   const { min, max, filesMin, filesMax } = TYPICAL_PREPARE_MINUTES;
-  const base = `Time to be ready for answering: ${rangeText(min, max)} minutes for the projects we measured, which had ${rangeText(filesMin, filesMax)} files of code and configuration; more files take longer, and the card shows the time left once they are counted`;
+  const base = `Time: about ${rangeText(min, max)} minutes for ${rangeText(filesMin, filesMax)} files`;
   if (billedByOf(i.providerId) || (i.providerId === MEASURED_ON_PROVIDER && i.pricing === 'known')) return base;
   return i.pricing === 'free'
     ? `${base} (measured on Claude); a local model can take longer`
@@ -156,16 +142,10 @@ function timeItem(i: DisclosureInfo): string {
 }
 
 function estimate(i: DisclosureInfo): Estimate {
-  if (billedByOf(i.providerId))
-    return {
-      lead: 'What preparing takes:',
-      items: [costItem(i), timeItem(i)],
-      note: 'A build runs until it is done or you press Stop.',
-    };
   return {
     lead: 'What preparing takes:',
     items: [costItem(i), timeItem(i)],
-    note: "A build runs until it is done or you press Stop. Your provider's bill is the real figure.",
+    note: 'You can press Stop at any time.',
   };
 }
 
@@ -176,44 +156,35 @@ function estimate(i: DisclosureInfo): Estimate {
 function changeOfProviderLines(): string[] {
   return accountAvailable()
     ? []
-    : [
-        'If you change the AI provider in Settings, the new one is used from then on, for builds and for answers, without asking again.',
-      ];
+    : ['If you change the AI provider in Settings, the new one is used without asking again.'];
 }
 
 /** What the person agrees to when they press "Prepare project". */
 export function disclosure(i: DisclosureInfo): Disclosure {
   const account = billedByOf(i.providerId);
-  // The account has no provider name to show: the data goes to the person's Howdunnit account.
-  const provider = account ? ACCOUNT_NAME : i.providerName;
   const local = runsHere(i);
   const other = otherMachine(i);
   const word = computerWord(i.platform ?? 'win32');
+  // Who receives the data: for the account the service underneath and Howdunnit, else the provider, with its host on another machine.
+  const to = account ? ACCOUNT_DESTINATION : other ? `${i.providerName} at ${other}` : i.providerName;
   return {
     summary: [
-      `Read on this ${word}: the code, the git history and the Claude Code and Cursor history of this folder.`,
-      account
-        ? `Sent to ${ACCOUNT_NAME}: redacted code and that history, to write the project notes.`
-        : other
-          ? `Sent to your AI provider, now ${provider} at ${other}: redacted code and that history, to write the project notes.`
-          : local
-            ? `Used by your AI provider, now ${provider}, on this ${word}: redacted code and that history, to write the project notes.`
-            : `Sent to your AI provider, now ${provider}: redacted code and that history, to write the project notes.`,
-      `Kept on this ${word}: the project notes and the index. Questions you ask later ${account ? `send redacted excerpts the same way, to ${ACCOUNT_NAME}` : other ? 'send redacted excerpts to that address' : local ? 'use the same local model' : 'send redacted excerpts to your provider'}.`,
-      'Secrets are removed in common key and password formats.',
+      `Read on this ${word}: this folder's code, Git history, and Claude Code and Cursor chats.`,
+      local
+        ? `Used by ${to} on this ${word}: the code and that history, to write the project notes. Each question uses the parts it needs.`
+        : `Sent to ${to}: the code and that history, to write the project notes. Each question sends the parts it needs.`,
+      `Kept on this ${word}: the project notes and the index.`,
+      `Common key and password formats are removed from the code and history first. Unusual ones can be missed. Questions ${local ? 'are used' : 'go'} as you type them.`,
     ],
     lines: [
-      `This folder is read on this ${word}: its code, its git history and the Claude Code and Cursor history for this folder.`,
-      `Its redacted code and its Claude Code and Cursor history are sent to ${provider} to write the project notes: how it is built, run and deployed, and how each feature works.`,
-      `Copies of this project's files, with secrets removed, go to ${provider} while the project notes are written.`,
-      `This folder's Claude Code and Cursor history (conversations and commit messages) is also sent to ${provider}, so the project notes can say why things were built a certain way.`,
-      decisionsLine(i.platform),
-      mapLine(i),
-      `The project notes are kept on this ${word}, in the project index. Nothing else is sent while they are written.`,
-      `Once written, each question goes to ${provider} with the overview of the project notes and what fits the question: redacted lines of the project's code and settings, passages of the notes, and redacted history excerpts, a few with any question and more with a question about why something was built.`,
+      `To write the notes, ${to} gets this project's code, settings, commit messages, and Claude Code and Cursor chats.`,
+      `With each question, ${to} gets the question, matching lines of code and settings, and parts of the notes and history.`,
+      local
+        ? 'Catching up on changes uses the changed files, files related to them, and new history. After large changes it uses all the code and settings again.'
+        : 'Catching up on changes sends the changed files, files related to them, and new history. After large changes it sends all the code and settings again.',
+      `Short records of decisions found in the history are kept on this ${word} with the notes.`,
       ...changeOfProviderLines(),
-      'Secret removal covers common key and password formats. It can miss others.',
-      'Remove project, on the project card, deletes the project notes together with the project index.',
+      'Remove project deletes the notes and the index.',
     ],
     estimate: estimate(i),
   };
@@ -229,7 +200,7 @@ export const MEETING_RUNNING = 'A meeting is running. Try again when it ends.';
 export const PROVIDER_CHANGED_ON_SHEET = 'The AI provider changed. Cancel, then prepare the project again.';
 /** The provider, model or address changed in Settings while the folder was read, so nothing was agreed or sent. */
 export const PROVIDER_CHANGED_WHILE_READING =
-  'The AI provider changed while this project was read, so nothing was sent. Press Prepare project to see where it would go.';
+  'The AI provider changed, so nothing was sent. Press Prepare project again.';
 
 /**
  * Everything the sheet shows, from what main knows: the project, the configured provider, the pricing and the project's notes status.

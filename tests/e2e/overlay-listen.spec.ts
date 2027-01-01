@@ -13,12 +13,12 @@ import {
 
 function heardWithMicrophone(): string {
   const audio = process.platform === 'darwin' ? 'Mac audio' : 'PC audio';
-  return `Your ${audio} and your microphone, to transcribe them.`;
+  return `Your ${audio} and your microphone, to turn speech into text.`;
 }
 
 function heardWithoutMicrophone(): string {
   const audio = process.platform === 'darwin' ? 'Mac audio' : 'PC audio';
-  return `Your ${audio}, to transcribe it. Your microphone too, if you switch it on during the meeting.`;
+  return `Your ${audio}, to turn speech into text. Your microphone too, if you turn it on.`;
 }
 
 test.describe('meeting bar listening', () => {

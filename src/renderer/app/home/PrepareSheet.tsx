@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef } from 'react';
 import type { PrepareDisclosure } from '../../../shared/types';
 import { Icon, Mark } from '../../common/design/Icon';
+import { PrivacyLink } from '../../common/PrivacyLink';
 import { cycleIndex } from './prepare-flow';
 
 export interface PrepareSheetProps {
@@ -91,6 +92,7 @@ export function PrepareSheet({
               ))}
             </ul>
           </details>
+          <PrivacyLink />
         </div>
 
         <div className="prepare-sheet__footer" data-testid="prepare-footer">

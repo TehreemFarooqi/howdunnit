@@ -11,7 +11,7 @@ import { MEETING_RUNNING } from '../../project/consent-text';
 import { live } from './stored-notes';
 import { BuildRun } from './build-run';
 import { stageScope, SYSTEM_FINAL_KEY } from './context';
-import { MAP_FAILED, finishedMessage, HISTORY_BUSY, planPagesMessage } from './messages';
+import { finishedMessage, HISTORY_BUSY, planPagesMessage } from './messages';
 import { clampConcurrency, type PageJob } from './page-pool';
 import { fitQueue } from './plan-fit';
 import { readHistory } from './stage-history';
@@ -272,7 +272,10 @@ export async function buildNotes(deps: NotesBuildDeps): Promise<BuildResult> {
       return run.ended(files.stop);
     }
     // Only an opening can fail: with fewer than three parts in it there is nothing to write.
-    if (guide === 'failed') return run.result('error', MAP_FAILED);
+    if (guide === 'failed') {
+      bc.errorCategory = 'unreadable';
+      return run.ended('error');
+    }
     for (const id of failedParts) run.failed.add(id);
     /** What a build that ran to its end says it wrote. */
     const wrote = (): string =>

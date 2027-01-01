@@ -21,9 +21,19 @@ export function isDamaged(err: unknown): boolean {
   return errcode !== undefined && SQLITE_DAMAGED.has(errcode & 0xff);
 }
 
-/** What a log may say about an error: its name, and its code when it is a short constant. Never its message, which can hold paths or text. */
+/** SQLite's result codes for a file another connection holds: SQLITE_BUSY and SQLITE_LOCKED. */
+const SQLITE_HELD: ReadonlySet<number> = new Set([5, 6]);
+
+/** Whether a file could not be used because another program has it open. */
+export function isBusy(err: unknown): boolean {
+  const { errcode } = (err ?? {}) as { errcode?: number };
+  return errorCode(err) === 'EBUSY' || (errcode !== undefined && SQLITE_HELD.has(errcode & 0xff));
+}
+
+/** What a log or a screen may say about an error: its name, and its code when it is a short constant. Never its message, which can hold paths or text. */
 export function errorTag(err: unknown): string {
   if (!(err instanceof Error)) return typeof err;
   const code = errorCode(err);
-  return code === undefined ? err.name : `${err.name} (${code})`;
+  const name = /^[\w.]{1,60}$/.test(err.name) ? err.name : 'Error';
+  return code === undefined ? name : `${name} (${code})`;
 }

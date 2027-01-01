@@ -5,8 +5,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { MAX_REFERENCE_PATH_CHARS } from '../../../../src/shared/constants';
 import { resolveInsideProject, revealReference } from '../../../../src/main/services/ask/reference';
 
-const NOT_IN_PROJECT =
-  'That file is not in the project folder. It may have moved, been deleted, or be outside the project.';
+const NOT_IN_PROJECT = 'That file is not in the project folder. It may have been moved or deleted.';
 
 vi.mock('electron', () => ({
   app: { getPath: () => '', isPackaged: false },

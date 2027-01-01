@@ -55,7 +55,6 @@ export function EmptyHome({
   connectError = null,
   inert = false,
   notice = null,
-  account = false,
 }: {
   onConnect: () => void;
   connecting: boolean;
@@ -63,8 +62,6 @@ export function EmptyHome({
   inert?: boolean;
   /** The account banner, when the account cannot be used: above the button that would start a project. */
   notice?: React.ReactNode;
-  /** Answers use the Howdunnit account: the time estimate then names no model. */
-  account?: boolean;
 }): React.JSX.Element {
   return (
     <div className="home-empty" data-testid="home-empty" tabIndex={-1} inert={inert}>
@@ -73,8 +70,7 @@ export function EmptyHome({
           You haven&apos;t dunnit yet.
         </h1>
         <p className="body hd-muted">
-          Connect a project folder. Howdunnit reads the code and your Claude Code and Cursor history for it, and writes
-          project notes and an index of the project, ready for your meetings.
+          Connect a project folder. Howdunnit reads its code and history and writes notes, ready for your meetings.
         </p>
         {notice}
         {/* Picks the folder, then opens the prepare sheet: the person agrees there, not here. */}
@@ -90,7 +86,7 @@ export function EmptyHome({
         {connectError && <ConnectError message={connectError} />}
         {/* An estimate from the builds measured so far, not a promise. */}
         <p className="hd-label">
-          {`Takes about ${rangeText(TYPICAL_PREPARE_MINUTES.min, TYPICAL_PREPARE_MINUTES.max)} minutes for a project of ${rangeText(TYPICAL_PREPARE_MINUTES.filesMin, TYPICAL_PREPARE_MINUTES.filesMax)} files of code and configuration (an estimate from ${TYPICAL_PREPARE_MINUTES.n} builds${account ? '' : ' on Claude'}).`}
+          {`Takes about ${rangeText(TYPICAL_PREPARE_MINUTES.min, TYPICAL_PREPARE_MINUTES.max)} minutes for ${rangeText(TYPICAL_PREPARE_MINUTES.filesMin, TYPICAL_PREPARE_MINUTES.filesMax)} files.`}
         </p>
       </div>
       <Strip />

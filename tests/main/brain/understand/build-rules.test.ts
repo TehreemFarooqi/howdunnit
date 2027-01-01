@@ -4,7 +4,7 @@ import type { Store } from '../../../../src/main/brain/index/store';
 import { buildNotes } from '../../../../src/main/services/notes/build/orchestrator';
 import { buildDeps, newStore } from '../../../helpers/staged-agent';
 import type { NotesBuildDeps } from '../../../../src/main/services/notes/build/types';
-import { MAP_FAILED } from '../../../../src/main/services/notes/build/messages';
+import { ERROR_TEXT } from '../../../../src/main/services/notes/build/messages';
 import { MEETING_RUNNING, PREPARE_FIRST } from '../../../../src/main/services/project/consent-text';
 
 // The rules of the build job that hold before and at the start of a preparation.
@@ -94,7 +94,7 @@ describe('buildNotes', () => {
           }),
         }),
       );
-      expect([r.reason, r.message]).toEqual(['error', MAP_FAILED]);
+      expect([r.reason, r.message]).toEqual(['error', ERROR_TEXT.unreadable]);
     });
   });
 });

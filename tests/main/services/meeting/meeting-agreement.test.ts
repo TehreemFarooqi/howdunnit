@@ -1,7 +1,7 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { answerDestination } from '../../../../src/main/services/llm/destination';
 import { ollamaSpec } from '../../../../src/shared/provider-specs/ollama';
-import { servicesNamedIn } from '../../../helpers/account-wording';
 import {
   AGREEMENT_TTL_MS,
   MEETING_NOTE,
@@ -31,27 +31,21 @@ describe('meetingDisclosure', () => {
 
   it('maps what goes where: audio to the speech provider, questions and project to the answers provider', () => {
     const d = meetingDisclosure(base);
-    expect(d.map).toHaveLength(4);
+    expect(d.map).toHaveLength(3);
     expect(d.map[0]!.label).toContain('Deepgram');
     expect(d.map[0]!.text).toMatch(/microphone/i);
     // Row 0: the audio goes to the transcription provider.
     expect(d.map[0]!.text).toMatch(/audio/i);
-    expect(d.map[0]!.text).toMatch(/transcribe/i);
-    // Row 1: the project notes and the recent words of the meeting go to the answers provider, with each question.
+    expect(d.map[0]!.text).toMatch(/into text/i);
+    // Row 1: each question, the conversation and the project go to the answers provider, and what is said if auto-answer is on.
     expect(d.map[1]!.label).toContain('Anthropic (Claude)');
     expect(d.map[1]!.text).toMatch(/question/i);
-    expect(d.map[1]!.text).toMatch(/project notes/i);
-    expect(d.map[1]!.text).toMatch(/meeting/i);
-    // Row 2: what others say goes to the same provider, as it is heard, to find questions.
-    expect(d.map[2]!.label).toContain('Anthropic (Claude)');
-    expect(d.map[2]!.text).toMatch(/others say|what is heard|heard/i);
-    expect(d.map[2]!.text).toMatch(/questions/i);
-    // Row 3: what Howdunnit keeps is said to be no transcript, never that it is sent, stored, saved or uploaded.
-    expect(d.map[3]!.label).toMatch(/kept/i);
-    expect(d.map[3]!.text).toMatch(/\bno\b[^.]*transcript/i);
-    expect(d.map[3]!.text).not.toMatch(
-      /(sent|stored|saved|uploaded)[^.]*transcript|transcript[^.]*(is|are) (sent|stored|saved|uploaded|kept)/i,
-    );
+    expect(d.map[1]!.text).toMatch(/project/i);
+    expect(d.map[1]!.text).toMatch(/conversation/i);
+    expect(d.map[1]!.text).toMatch(/what is said/i);
+    // Row 2: what is kept is said to be no audio and no transcript.
+    expect(d.map[2]!.label).toMatch(/kept/i);
+    expect(d.map[2]!.text).toMatch(/\bno audio\b.*\bno transcript\b/i);
     expect(d.note).toBe(MEETING_NOTE);
   });
 
@@ -64,48 +58,32 @@ describe('meetingDisclosure', () => {
   });
 
   it('the live switches are disclosed: off, a row still says what switching on during the meeting would send', () => {
-    // Microphone off: the audio row says PC audio now, and the microphone if it is switched on.
     const micOff = rows({ microphone: false })[0]!.text;
     expect(micOff).toMatch(/PC audio/i);
-    expect(micOff).toMatch(/microphone/i);
-    expect(micOff).toMatch(/switch/i);
-    expect(micOff).toMatch(/during the meeting/i);
-    expect(rows()[0]!.text).not.toMatch(/switch/i);
-    // Automatic answers off: their row says what is sent if they are switched on during the meeting; on, it is said without a condition.
-    const autoOff = rows({ autoAnswer: false })[2]!.text;
-    expect(autoOff).toMatch(/switch/i);
-    expect(autoOff).toMatch(/during the meeting/i);
-    expect(autoOff).toMatch(/others say/i);
-    expect(autoOff).toMatch(/question/i);
-    expect(rows({ autoAnswer: true })[2]!.text).not.toMatch(/switch/i);
+    expect(micOff).toMatch(/microphone.*if you turn it on/i);
+    expect(rows()[0]!.text).not.toMatch(/turn it on/i);
+    expect(rows({ autoAnswer: false })[1]!.text).toMatch(/if you turn on auto-answer.*what is said/i);
+    expect(rows({ autoAnswer: true })[1]!.text).not.toMatch(/if you turn on/i);
   });
 
-  it('automatic answers on change the row of what is heard, from sent if switched on later to sent from the start', () => {
-    const off = rows()[2]!;
-    const on = rows({ autoAnswer: true })[2]!;
-    expect(on.text).not.toBe(off.text);
-    expect(on.label).toContain('Anthropic (Claude)');
-    // The other rows do not depend on the switch.
-    expect(rows({ autoAnswer: true })[0]).toEqual(rows()[0]);
-    expect(rows({ autoAnswer: true })[1]).toEqual(rows()[1]);
+  it('automatic answers change only the answers row', () => {
+    const off = rows();
+    const on = rows({ autoAnswer: true });
+    expect(on[1]!.text).not.toBe(off[1]!.text);
+    expect(on[1]!.label).toBe(off[1]!.label);
+    expect(on[0]).toEqual(off[0]);
+    expect(on[2]).toEqual(off[2]);
   });
 
-  it('names the one answers provider for the questions and for what is heard', () => {
-    const d = meetingDisclosure({
-      ...base,
-      autoAnswer: true,
-      providerName: 'Google (Gemini)',
-      destination: '["gemini","","g1"]',
-    });
+  it('names the one answers provider', () => {
+    const d = meetingDisclosure({ ...base, providerName: 'Google (Gemini)', destination: '["gemini","","g1"]' });
     expect(d.map[1]!.label).toContain('Google (Gemini)');
-    expect(d.map[2]!.label).toContain('Google (Gemini)');
     expect(d.map[1]!.label).not.toContain('Anthropic');
   });
 
-  it('names the host the answers go to when it is not this PC, in both rows that name the provider', () => {
+  it('names the host the answers go to when it is not this PC', () => {
     const remote = rows({ answersHost: 'gpu-box.example:8080' });
     expect(remote[1]!.label).toContain('gpu-box.example:8080');
-    expect(remote[2]!.label).toContain('gpu-box.example:8080');
     expect(remote[0]!.label).not.toContain('gpu-box');
     for (const label of rows().map((r) => r.label)) expect(label).not.toContain(':');
   });
@@ -113,31 +91,23 @@ describe('meetingDisclosure', () => {
   it('a provider at another machine is never called local, and one on this PC says it runs here', () => {
     const ollama = { providerName: ollamaSpec.displayName };
     const remote = rows({ ...ollama, answersHost: 'gpu-box.example:8080' });
-    for (const row of [remote[1]!, remote[2]!]) {
-      expect(row.label).toContain('gpu-box.example:8080');
-      expect(row.label).not.toMatch(/local/i);
-    }
+    expect(remote[1]!.label).toContain('gpu-box.example:8080');
+    expect(remote[1]!.label).not.toMatch(/local/i);
     const here = rows({ ...ollama, answersHere: true });
     const hosted = rows({ ...ollama });
-    for (const i of [1, 2]) {
-      expect(here[i]!.label).not.toBe(hosted[i]!.label);
-      expect(here[i]!.label).toContain(ollamaSpec.displayName);
-      expect(here[i]!.label).not.toContain('gpu-box');
-    }
-  });
-
-  it('the row of what is heard says the turns before a question go too, with the microphone whether it starts on or off', () => {
-    for (const microphone of [true, false])
-      for (const autoAnswer of [true, false]) expect(rows({ microphone, autoAnswer })[2]!.text).toMatch(/microphone/i);
+    expect(here[1]!.label).not.toBe(hosted[1]!.label);
+    expect(here[1]!.label).toContain(ollamaSpec.displayName);
+    expect(here[1]!.label).not.toContain('gpu-box');
   });
 
   it('the cache request is in the answers row only when it will be made', () => {
-    const on = rows({ warmsCache: true })[1]!;
-    const off = rows({ warmsCache: false })[1]!;
-    expect(on.text).not.toBe(off.text);
-    expect(on.text.startsWith(off.text)).toBe(true);
-    expect(on.label).toBe(off.label);
-    expect(rows({ warmsCache: true })[2]).toEqual(rows({ warmsCache: false })[2]);
+    const on = rows({ warmsCache: true });
+    const off = rows({ warmsCache: false });
+    expect(on[1]!.text).not.toBe(off[1]!.text);
+    expect(on[1]!.text.startsWith(off[1]!.text)).toBe(true);
+    expect(on[1]!.label).toBe(off[1]!.label);
+    expect(on[0]).toEqual(off[0]);
+    expect(on[2]).toEqual(off[2]);
   });
 
   it('carries the three switches and whether a key is needed', () => {
@@ -163,6 +133,13 @@ describe('meetingDisclosure', () => {
     expect(meetingDisclosure({ ...base, blocked: 'Choose a model for Ollama first.' }).fingerprint).toBe(
       meetingDisclosure(base).fingerprint,
     );
+  });
+
+  it('keeps the fingerprint to what it covered before, so new wording asks nobody to agree again', () => {
+    const covered = ['p1', true, false, false, 'deepgram', '["anthropic","","m1"]'];
+    const expected = createHash('sha256').update(JSON.stringify(covered)).digest('hex').slice(0, 16);
+    for (const billedByHowdunnit of [false, true])
+      expect(meetingDisclosure({ ...base, billedByHowdunnit }).fingerprint).toBe(expected);
   });
 
   it('the fingerprint is 16 hex characters, stable, and changes with each thing it covers', () => {
@@ -266,44 +243,32 @@ describe('the agreement note', () => {
 });
 
 describe('account mode on the meeting sheet', () => {
+  const account = (o: Partial<typeof base> = {}) =>
+    meetingDisclosure({ ...base, providerName: 'Howdunnit account', billedByHowdunnit: true, ...o }).map;
   const text = (rows: { label: string; text: string }[]): string => rows.map((r) => `${r.label}\n${r.text}`).join('\n');
-  it('says Howdunnit account, and names no service underneath or billing, only when the account is the answers provider', () => {
-    const account = meetingDisclosure({ ...base, providerName: 'Howdunnit account', billedByHowdunnit: true }).map;
-    expect(text(account)).toContain('Howdunnit account');
-    expect(servicesNamedIn(text(account))).toEqual([]);
-    expect(text(account)).not.toMatch(/plan|billed/i);
-    for (const o of [base, { ...base, providerName: 'OpenAI' }, { ...base, answersHost: 'box.test:1234' }]) {
-      const t = text(meetingDisclosure(o).map);
-      expect(t).not.toContain('Howdunnit account');
-      expect(t).not.toMatch(/billed/i);
-    }
+
+  it('the audio row names Deepgram and the answers row names Anthropic, through Howdunnit', () => {
+    // The speech service of the account is named whatever the settings hold.
+    const r = account({ sttName: 'Another speech service' });
+    expect(r[0]!.label).toContain('Deepgram');
+    expect(r[0]!.label).not.toContain('Another');
+    expect(r[1]!.label).toContain('Anthropic (Claude), through Howdunnit');
+    expect(text(r)).not.toMatch(/plan|billed/i);
+  });
+  it('says "through Howdunnit" only when the account is the answers provider', () => {
+    for (const o of [base, { ...base, providerName: 'OpenAI' }, { ...base, answersHost: 'box.test:1234' }])
+      expect(text(meetingDisclosure(o).map)).not.toContain('through Howdunnit');
   });
   it('an agreement made for another provider does not carry over to the account', () => {
     const llm = { provider: 'anthropic', model: 'claude-sonnet-5-5', maxTokens: 1 } as never;
     const own = meetingFingerprint({ ...base, destination: answerDestination(llm) });
-    const account = meetingFingerprint({
+    const through = meetingFingerprint({
       ...base,
       destination: answerDestination({ ...(llm as object), provider: 'howdunnit' } as never),
     });
-    expect(account).not.toBe(own);
+    expect(through).not.toBe(own);
   });
-});
-
-describe('the speech row through the account', () => {
-  const rows = (billedByHowdunnit: boolean) =>
-    meetingDisclosure({ ...base, sttName: 'Deepgram', billedByHowdunnit }).map;
-  it('is labelled with the account, names no speech service and has only the audio sentence', () => {
-    const r = rows(true)[0]!;
-    expect(r.label).toContain('Howdunnit account');
-    expect(servicesNamedIn(`${r.label} ${r.text}`)).toEqual([]);
-    expect(r.text).not.toMatch(/pass|minute/i);
-  });
-  it('has a label of its own, different from the questions row', () => {
-    const labels = rows(true).map((r) => r.label);
-    expect(new Set(labels).size).toBe(labels.length);
-    expect(labels[0]).toContain('Howdunnit account');
-  });
-  it('with own keys the row is labelled with the speech service', () => {
-    expect(rows(false)[0]!.label).toBe('To Deepgram');
+  it('with own keys the audio row is labelled with the speech service', () => {
+    expect(meetingDisclosure(base).map[0]!.label).toBe('To Deepgram');
   });
 });

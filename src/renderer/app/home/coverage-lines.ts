@@ -23,9 +23,7 @@ export function summaryLines(s: CoverageSummary): string[] {
   if (s.tooLarge > 0) lines.push(`Not indexed (too large): ${plural(s.tooLarge, 'file')}`);
   lines.push(`Git: ${plural(s.commits, 'commit')}`);
   if (!s.historyAvailable) {
-    lines.push(
-      'Claude Code and Cursor history: none found for this folder. Code questions still work; answers will not include development history.',
-    );
+    lines.push('Claude Code and Cursor history: none found for this folder. Code questions still work.');
   } else {
     const range = s.oldestSession && s.newestSession ? ` (${s.oldestSession} to ${s.newestSession})` : '';
     const kept = s.sessionsKeptFromDeleted

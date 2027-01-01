@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { rendererPlatform } from '../../common/host-platform';
 import { afterSetupMove } from '../focus';
 import { Strip } from '../home/EmptyHome';
 import { AccountPanel } from '../settings/AccountPanel';
 import { setupAccountStatus, type SetupAccountStatus } from '../settings/account-flow';
-import { PANEL_CLOSED, WELCOME_HEADING, finishesSetup, welcomeLead } from '../setup/setup-steps';
+import { PANEL_CLOSED, WELCOME_HEADING, finishesSetup, WELCOME_LEAD } from '../setup/setup-steps';
 import { ACCOUNT_BANNERS } from './account-view';
 
 /** Focuses the first control inside `root` once it is drawn (the panel reads the account first), trying again for a short while. */
@@ -90,7 +89,7 @@ export function Welcome({
         <h1 className="display-l" tabIndex={-1} data-view-heading>
           {WELCOME_HEADING}
         </h1>
-        <p className="body hd-muted">{welcomeLead(rendererPlatform())}</p>
+        <p className="body hd-muted">{WELCOME_LEAD}</p>
         {intent === undefined ? (
           <>
             <div className="app-setup__welcome">

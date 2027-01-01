@@ -112,8 +112,6 @@ export function errorText(category: string, provider: string, model: string): st
 export const NOTES_DISK_FULL =
   'The project notes could not be saved, because the disk is full. Free some space, then press Continue preparing.';
 
-export const MAP_FAILED = 'The map of the project could not be made. Try again.';
-
 export const SETTINGS_NOT_WRITTEN = 'The settings page could not be written.';
 export const SETTINGS_PARTLY_WRITTEN = 'Part of the settings page could not be written.';
 

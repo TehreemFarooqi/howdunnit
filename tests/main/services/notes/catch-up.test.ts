@@ -1,6 +1,6 @@
 import type { CoverageSummary } from '../../../../src/shared/types';
 import { describe, expect, it, vi } from 'vitest';
-import { CatchUp, CHECK_FAILED, type CatchUpDeps } from '../../../../src/main/services/notes/catch-up';
+import { CatchUp, type CatchUpDeps } from '../../../../src/main/services/notes/catch-up';
 import { IndexCancelledError, PlanRefusedError, UserFacingError } from '../../../../src/main/ipc/user-facing-error';
 import type { NotesStatus } from '../../../../src/shared/types';
 import { BUILD_RUNNING } from '../../../../src/main/services/notes/notes';
@@ -202,8 +202,17 @@ describe('CatchUp', () => {
   });
   it('a staleness pass that did not run is an error, not "nothing changed"', async () => {
     const t = setup({}, { notes: notes(), report: null, building: false });
-    await expect(t.svc.run('p1', noop)).rejects.toThrow(CHECK_FAILED);
+    await expect(t.svc.run('p1', noop)).rejects.toThrow(UserFacingError);
     expect(t.svc.inFlight).toBe(false);
+  });
+  it('a staleness pass that failed passes on why, by the error name and never its text', async () => {
+    const t = setup({
+      onIndexed: (_id, o) => (o.failed?.(new TypeError('C:/secret/path')), null),
+    });
+    const err = (await t.svc.run('p1', noop).catch((e: unknown) => e)) as Error;
+    expect(err).toBeInstanceOf(UserFacingError);
+    expect(err.message).toContain('TypeError');
+    expect(err.message).not.toContain('secret');
   });
   it('a build that cannot start passes its message on and frees the service', async () => {
     const t = setup(
@@ -219,7 +228,7 @@ describe('CatchUp', () => {
       { notes: notes({ notes: stale }), report: { changedFiles: 1, stalePages: 1, droppedPages: 0 }, building: false },
     );
     await t.svc.run('p1', noop);
-    expect(t.deps.onIndexed).toHaveBeenCalledWith('p1', { autoStart: false });
+    expect(t.deps.onIndexed).toHaveBeenCalledWith('p1', expect.objectContaining({ autoStart: false }));
   });
   it('hands the progress callback to the index', async () => {
     const onProgress = vi.fn();

@@ -100,16 +100,14 @@ export const ACCOUNT_SENTENCES: Record<AccountReason, string> = {
   // Until billing exists a pending account is told what a pause is told: nothing it can fix, and nothing about being "not open yet".
   account_pending: ACCOUNT_TRY_AGAIN_SENTENCE,
   account_stopped: 'Your Howdunnit account has been stopped.',
-  hosted_paused: 'Answers through the Howdunnit account are paused for now. Try again later.',
-  allowance_used: 'The allowance of your Howdunnit account for this month is used up. It starts again next month.',
-  rate_limited: 'Too many requests in one minute through your Howdunnit account. Wait a moment, then try again.',
+  hosted_paused: 'Answers are paused for now. Try again later.',
+  allowance_used: "This month's allowance is used up. It resets next month.",
+  rate_limited: 'Too many requests. Wait a minute, then try again.',
   model_not_allowed: 'The Howdunnit account does not serve the model this request asked for.',
   request_not_allowed: 'Howdunnit did not accept this request.',
-  typed_questions_used: 'Your Howdunnit account has no typed questions left this month. They start again next month.',
-  new_pages_used:
-    'Your Howdunnit account has no new project-note pages left this month. Pages already written still work, and new ones start again next month.',
-  page_updates_used:
-    'Your Howdunnit account has no page updates left this month. The notes you have still work, and updates start again next month.',
+  typed_questions_used: 'No typed questions left this month. They reset next month.',
+  new_pages_used: 'No new pages left this month. They reset next month; the notes you have still work.',
+  page_updates_used: 'No page updates left this month. They reset next month; the notes you have still work.',
 };
 
 /** What an answer says when the account server cannot be reached at all (no refusal, no code): decided by the error's kind, not its text. */
@@ -148,10 +146,10 @@ export const LISTEN_SENTENCES: Record<ListenReason, string> = {
   not_signed_in: "Howdunnit can't listen while you're signed out.",
   account_pending: "Howdunnit couldn't listen just now. Try again in a moment.",
   account_stopped: "Your Howdunnit account has been stopped, so Howdunnit can't listen.",
-  hosted_paused: "Your Howdunnit account is paused for now, so Howdunnit can't listen. Try again later.",
-  listening_paused: 'Listening through the Howdunnit account is paused for now. Try again later.',
-  allowance_used: "Your Howdunnit account's meeting minutes for this month are used up. They start again next month.",
-  rate_limited: 'Listening was started too many times recently. Wait a while, then start the meeting again.',
+  hosted_paused: "Howdunnit is paused for now, so it can't listen. Try again later.",
+  listening_paused: 'Listening is paused for now. Try again later.',
+  allowance_used: "This month's meeting minutes are used up. They reset next month.",
+  rate_limited: 'Listening was started too often. Wait a while, then start the meeting again.',
   request_not_allowed: "Howdunnit didn't accept the request to listen.",
 };
 

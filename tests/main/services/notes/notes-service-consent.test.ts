@@ -134,7 +134,11 @@ describe('consent', () => {
       svc.grantConsent('p1');
       await svc.build('p1');
       await settled(svc);
-      expect(svc.status('p1').last).toMatchObject({ reason: 'error', message: 'The build failed. Try again.' });
+      expect(svc.status('p1').last).toMatchObject({
+        reason: 'error',
+        message: expect.stringContaining('notes TypeError'),
+      });
+      expect(svc.status('p1').last?.message).not.toContain('secret');
       expect(error).toHaveBeenCalledWith('[notes] build failed unexpectedly: TypeError');
     } finally {
       error.mockRestore();

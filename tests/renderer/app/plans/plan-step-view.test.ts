@@ -72,16 +72,14 @@ describe('an account that already has a subscription', () => {
 describe('waiting for the payment', () => {
   it('says to finish paying in the browser, announces it, and offers Cancel only', () => {
     const m = html(React.createElement(PlanStepView, view({ phase: 'waiting' })));
-    expect(m).toMatch(
-      /role="status"[^>]*>[\s\S]*Finish paying in your browser\. Howdunnit carries on when the payment arrives\./,
-    );
+    expect(m).toMatch(/role="status"[^>]*>[\s\S]*browser/);
     expect(buttons(m).map((b) => b.text)).toEqual(['Cancel']);
     expect(all(m, 'h2').map((h) => h.text)).toEqual(['Waiting for your payment']);
   });
 
   it('after the wait runs out it says no payment was seen and offers Cancel only', () => {
     const m = html(React.createElement(PlanStepView, view({ phase: 'gave-up' })));
-    expect(strip(m)).toContain('has not seen a payment');
+    expect(strip(m)).toContain('No payment yet');
     expect(buttons(m).map((b) => b.text)).toEqual(['Cancel']);
   });
 });

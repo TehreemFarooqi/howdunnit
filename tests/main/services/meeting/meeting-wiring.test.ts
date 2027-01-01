@@ -388,12 +388,7 @@ describe('the real meeting wiring (getMeeting)', () => {
     registerMeetingIpc();
     const d = (await h.handle.get(IPC.meetingDisclosure)!(mainEvent(), 'p-one')) as { map: { label: string }[] };
     const here = `on this ${computerWord(process.platform)}`;
-    expect(d.map.map((r) => r.label)).toEqual([
-      'To Deepgram',
-      `To Ollama ${here}`,
-      `Also to Ollama ${here}`,
-      'Kept by Howdunnit',
-    ]);
+    expect(d.map.map((r) => r.label)).toEqual(['To Deepgram', `To Ollama ${here}`, 'Kept by Howdunnit']);
     await agree();
     await getMeeting().start(OVERLAY);
     expect(getMeeting().autoDestinationHolds()).toBe(true);

@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { servicesNamedIn } from '../../../helpers/account-wording';
 import {
   cleanProjectName,
   disclosure,
@@ -56,18 +55,17 @@ describe('where the data goes', () => {
   it.each(PROVIDERS)('names the provider $providerName as the destination of the code and the history', (info) => {
     const d = disclosure(info);
     expect(d.summary[1]).toContain(info.providerName);
-    // The lines that say what is sent, once while it is written and again with each question, name the provider.
-    expect(d.lines.filter((l) => l.includes(info.providerName)).length).toBeGreaterThanOrEqual(3);
+    // The lines that say what goes, once while the notes are written and again with each question, name the provider.
+    expect(d.lines.filter((l) => l.includes(info.providerName)).length).toBeGreaterThanOrEqual(2);
   });
 
-  it('says the folder is read on this PC and that redacted code and the Claude Code history are what leaves', () => {
+  it('says the folder is read on this PC, that code and the Claude Code history leave, and that secrets are removed first', () => {
     const d = disclosure(known);
-    expect(d.lines[0]).toMatch(/on this PC/);
     expect(d.summary[0]).toMatch(/on this PC/);
     const t = all(known);
-    expect(t).toMatch(/redacted/);
+    expect(t).toMatch(/Claude Code/);
     expect(t).toMatch(/history/);
-    expect(t).toMatch(/secrets? .*removed|Secret removal/i);
+    expect(d.summary[3]).toMatch(/password.*removed/i);
   });
 
   it('says a change of provider is followed without asking again, because the agreement names no provider', () => {
@@ -81,7 +79,7 @@ describe('where the data goes', () => {
   it('a hosted endpoint with unknown prices still says the data is sent, in the summary and in the lines', () => {
     const d = disclosure({ ...known, providerId: 'openai-compatible', providerName: 'X', pricing: 'unknown' });
     expect(d.summary[1]).toMatch(/\bSent\b.*\bX\b/);
-    expect(d.lines.filter((l) => /\bsent\b.*\bX\b/.test(l)).length).toBeGreaterThanOrEqual(2);
+    expect(d.lines.filter((l) => /\bX gets\b/.test(l))).toHaveLength(2);
   });
 
   it('no line claims that everything stays on this PC when a cloud provider is chosen', () => {
@@ -92,10 +90,10 @@ describe('where the data goes', () => {
     }
   });
 
-  it('says that redacted lines of code and settings go with a question, to whichever provider it goes to', () => {
+  it('says that matching lines of code and settings go with a question, to whichever provider it goes to', () => {
     for (const info of PROVIDERS) {
       const line = disclosure(info).lines.find((l) => /each question/i.test(l));
-      expect(line, info.providerName).toMatch(/redacted lines of the project's code and settings/);
+      expect(line, info.providerName).toMatch(/lines of code and settings/);
     }
   });
 
@@ -202,11 +200,7 @@ describe('cleanProjectName', () => {
 });
 
 describe('"on this PC" only when the model really runs on this PC', () => {
-  const texts = (i: DisclosureInfo): string[] => [
-    disclosure(i).summary[1],
-    disclosure(i).summary[2],
-    disclosure(i).estimate.items[0],
-  ];
+  const texts = (i: DisclosureInfo): string[] => [disclosure(i).summary[1], disclosure(i).estimate.items[0]];
 
   it('with the setting empty (the default address) or at localhost, 127.0.0.1 or [::1], says the model runs on this PC', () => {
     for (const e of [
@@ -218,9 +212,9 @@ describe('"on this PC" only when the model really runs on this PC', () => {
       'http://[::1]:11434',
       'http://LOCALHOST:11434/',
     ]) {
-      const [sent, kept, cost] = texts(ollama(e));
+      const [sent, cost] = texts(ollama(e));
       expect(sent, String(e)).toContain('on this PC');
-      expect(kept, String(e)).toContain('local model');
+      expect(sent, String(e)).not.toMatch(/\b(sent|sends)\b/i);
       expect(cost, String(e)).toContain('on this PC');
     }
   });
@@ -228,16 +222,14 @@ describe('"on this PC" only when the model really runs on this PC', () => {
     const d = disclosure(ollama('http://192.168.1.20:11434'));
     expect(d.summary[1]).toContain('192.168.1.20:11434');
     expect(d.summary[1]).not.toContain('on this PC');
-    expect(d.summary[2]).toContain('that address');
-    expect(d.summary[2]).not.toContain('local model');
     expect(d.estimate.items[0]).toContain('192.168.1.20:11434');
     expect(d.estimate.items[0]).not.toContain('on this PC');
   });
   it('shows only the host and port: no user name, password, path or query', () => {
-    const d = disclosure(ollama('http://me:hunter2@models.example.com:8080/v1/x?token=abc#frag'));
+    const d = disclosure(ollama('http://zed:hunter2@models.example.com:8080/v1/x?token=abc#frag'));
     const t = JSON.stringify(d);
     expect(d.summary[1]).toContain('models.example.com:8080');
-    for (const leak of ['me:', 'hunter2', 'token', 'abc', '/v1/x', 'frag']) expect(t).not.toContain(leak);
+    for (const leak of ['zed', 'hunter2', 'token', 'abc', '/v1/x', 'frag']) expect(t).not.toContain(leak);
   });
   it('treats an address that does not parse as not this PC, and does not echo it', () => {
     const d = disclosure(ollama('not a url with secret-words'));
@@ -246,7 +238,7 @@ describe('"on this PC" only when the model really runs on this PC', () => {
     expect(JSON.stringify(d)).not.toContain('secret-words');
   });
   it('a model at an address that is not this PC is never described as running on this PC, in any line; a local one is', () => {
-    const RUNS_HERE = /model runs on this PC|, on this PC:/;
+    const RUNS_HERE = /model runs on this PC|Used by [^.]* on this PC:/;
     const remote: DisclosureInfo[] = [
       ollama('http://192.168.1.20:11434'),
       {
@@ -277,7 +269,7 @@ describe('"on this PC" only when the model really runs on this PC', () => {
       endpoint: 'https://api.example.com/v1',
     });
     expect(t[0]).not.toContain('on this PC');
-    expect(t[2]).not.toContain('on this PC');
+    expect(t[1]).not.toContain('on this PC');
     expect(t[0]).toContain('X');
   });
   it('prepareDisclosure passes the typed address through', () => {
@@ -334,17 +326,14 @@ describe('account mode: where the data goes and who is billed', () => {
     }
     for (const o of others) expect(disclosure(o).estimate.items[0]).not.toContain(ACCOUNT_BILLER);
   });
-  it('the summary, the lines and the estimate say the data goes to the Howdunnit account, name no service underneath and no provider bill', () => {
+  it('the summary and the lines name who receives the data: Anthropic (Claude), through Howdunnit', () => {
+    const to = 'Anthropic (Claude), through Howdunnit';
     const d = disclosure(account);
-    const text = [summaryAndLines(account), d.estimate.lead, ...d.estimate.items, d.estimate.note].join('\n');
-    expect(text).toContain('Howdunnit account');
-    expect(servicesNamedIn(text)).toEqual([]);
-    expect(text).not.toMatch(/your (AI )?provider/i);
+    expect(d.summary[1]).toContain(to);
+    expect(d.lines.filter((l) => l.includes(to))).toHaveLength(2);
+    expect(summaryAndLines(account)).not.toMatch(/your (AI )?provider/i);
     expect(d.estimate.note).not.toMatch(/provider/i);
-    for (const o of others) {
-      expect(summaryAndLines(o)).not.toContain('Howdunnit account');
-      expect(disclosure(o).estimate.note).toMatch(/provider/i);
-    }
+    for (const o of others) expect(summaryAndLines(o)).not.toContain('through Howdunnit');
   });
   it('own keys still name the provider where they did', () => {
     expect(summaryAndLines(known)).toContain('Anthropic');

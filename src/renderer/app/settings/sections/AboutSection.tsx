@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { AppInfo, UpdateStatus } from '../../../../shared/types';
 import { updateSentence, useUpdateStatus } from '../../home/UpdateBanner';
+import { PrivacyLink } from '../../../common/PrivacyLink';
 
 /** The one line about updates, in the build that updates itself. */
 export function AboutUpdateLine({ status }: { status: UpdateStatus | null }): React.JSX.Element | null {
@@ -25,9 +26,9 @@ export function AboutSection(): React.JSX.Element {
       <AboutUpdateLine status={update} />
       <p className="body">You dunnit. Now for the how.</p>
       <p className="app-setting__help body-s hd-muted">
-        Howdunnit is open source under the MIT licence. The licences of the software and typefaces it includes are in
-        its third-party notices.
+        Open source under the MIT licence. Other licences are in the third-party notices.
       </p>
+      <PrivacyLink />
     </section>
   );
 }

@@ -1,4 +1,5 @@
 import type { CatchUpResult, CoverageSummary, IndexProgress, NotesStatus } from '../../../shared/types';
+import { failureText } from '../../failure-text';
 import { IndexCancelledError, PlanRefusedError, UserFacingError } from '../../ipc/user-facing-error';
 import { BUILD_RUNNING, type NotesService, type RefreshReport } from './notes';
 
@@ -13,7 +14,7 @@ export interface CatchUpDeps {
   /** Index the project; resolves with what was read when the job is done and rejects when it fails. */
   index(id: string, onProgress: (p: IndexProgress) => void): Promise<CoverageSummary | void>;
   /** The staleness pass. `autoStart: false` is always passed: this service is the one place that decides whether to build. */
-  onIndexed(id: string, opts: { autoStart: boolean }): RefreshReport | null;
+  onIndexed(id: string, opts: { autoStart: boolean; failed?: (err: unknown) => void }): RefreshReport | null;
   status(id: string): NotesStatus;
   /** Start the build in the background (it returns once the job has started). It checks the plan first and rejects with PlanRefusedError when there is no room. */
   build(id: string): Promise<void>;
@@ -39,7 +40,7 @@ export function notesCatchUpDeps(
 
 export type { CatchUpResult };
 
-export const CHECK_FAILED = 'Could not check the project notes for changes. Try again.';
+const NOT_CHECKED = 'The code was read, but the project notes were not checked for changes';
 
 export class CatchUp {
   /**
@@ -78,8 +79,10 @@ export class CatchUp {
         const blocked = summary.codeProblem;
         return { changedFiles: 0, stalePages: 0, started: false, off: false, blocked, codeUnread: true };
       }
-      const report = this.deps.onIndexed(id, { autoStart: false });
-      if (!report) throw new UserFacingError(CHECK_FAILED);
+      let why: unknown;
+      const report = this.deps.onIndexed(id, { autoStart: false, failed: (err) => (why = err) });
+      if (!report)
+        throw new UserFacingError(why === undefined ? `${NOT_CHECKED}.` : failureText(NOT_CHECKED, why, 'notes'));
       const base = { changedFiles: report.changedFiles, stalePages: report.stalePages };
       const notes = this.deps.status(id);
       if (notes.consent?.on !== true) return { ...base, started: false, off: true, blocked: null };
