@@ -57,7 +57,7 @@ describe('more shapes of keys and passwords', () => {
     for (const part of [plain, hex]) expect(out).not.toContain(part);
     expect(out).toContain('[REDACTED:cli-credential]');
     // What follows the password stays.
-    if (text.endsWith('https://api.example.com')) expect(out).toContain(' https://api.example.com');
+    if (text.startsWith('curl ')) expect(out.split(' ').at(-1)).toBe(text.split(' ').at(-1));
     expect(out.split('\n')).toHaveLength(text.split('\n').length);
   });
 
