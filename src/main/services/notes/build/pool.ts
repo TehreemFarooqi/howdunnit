@@ -1,4 +1,4 @@
-import { mayWait, TemporaryTrouble } from '../../temporary';
+import { mayWait, TemporaryTrouble, type CallLimit } from '../../temporary';
 import type { BuildContext, PageOutcome, StopReason } from './types';
 
 // The runs of a stage that go side by side, and what happens to them when the provider has trouble. The pages and the
@@ -11,8 +11,8 @@ export interface PoolJob {
 
 export interface PoolOptions<J extends PoolJob> {
   ctx: BuildContext;
-  /** How many go at once. A rate limit or an overload halves it. */
-  concurrency: { now: number };
+  /** How many go at once. A rate limit or an overload halves it; answered runs bring it back up. */
+  concurrency: CallLimit;
   /**
    * Given while the provider's cache is cold, and settles when the first reply begins. Until then one job runs: what it
    * writes to the cache the others read from it, at a tenth of the price or less.
@@ -34,7 +34,8 @@ export interface PoolOptions<J extends PoolJob> {
 /**
  * Up to `concurrency` runs at once (one while cold), each started from the front of the queue as a slot frees. Any stop from one run stops the
  * pool: nothing new starts, the others are aborted, and the pool waits until every run has settled. A job that hits a rate
- * limit or an overload goes back to the front of the queue; the pool halves (once per burst), waits for the runs in flight,
+ * limit or an overload goes back to the front of the queue; the pool halves (once per burst, and climbs back as runs are
+ * answered), waits for the runs in flight,
  * then pauses (the provider's retry-after, or 5 s doubling to 60 s) before it starts anything. It ends the build with that
  * reason only when no run has been answered for TEMPORARY_GIVE_UP_MS. The pause ends at once on a stop.
  */
@@ -59,22 +60,21 @@ export async function runPool<J extends PoolJob>(
     if (category !== undefined) bc.errorCategory = category;
     if (!bc.stopped()) bc.stopWith(reason);
   };
-  const finish = (job: J, outcome: PageOutcome): void => {
+  const finish = (job: J, outcome: PageOutcome, round: number): void => {
     const r = outcome.result;
     // A run that ended with an answer (work stored, or none) ends a spell of trouble; a stop or a temporary error does not.
     if (r === 'written') cold = false;
     if (r === 'written' || r === 'failed') {
       trouble.progress();
+      o.concurrency.answered(round);
       o.ended(job, r);
     } else if (!stop && r === 'error' && mayWait(outcome.category, job.id, tries, outcome.replyBegan)) {
       const wait = trouble.failed(outcome.retryAfterMs);
       if (wait === null) haltWith(r, outcome.category);
       else {
         pending.unshift(job);
-        if (wait.first) {
-          o.concurrency.now = Math.max(1, Math.floor(o.concurrency.now / 2));
-          o.halved?.(o.concurrency.now);
-        }
+        o.concurrency.troubled(wait.first, round);
+        if (wait.first) o.halved?.(o.concurrency.now);
         draining = true;
       }
     } else haltWith(r, r === 'error' ? (outcome.category ?? 'provider error') : undefined);
@@ -90,9 +90,10 @@ export async function runPool<J extends PoolJob>(
     }
     while (!stop && !draining && !o.closed?.() && pending.length > 0 && running.size < (cold ? 1 : o.concurrency.now)) {
       const job = pending.shift()!;
+      const round = o.concurrency.round;
       const p: Promise<void> = job
         .run()
-        .then((outcome) => finish(job, outcome))
+        .then((outcome) => finish(job, outcome, round))
         .catch((err: unknown) => {
           // A failure outside the model call stops the pool like any other stop and is thrown once the runs have settled.
           fatal ??= err;

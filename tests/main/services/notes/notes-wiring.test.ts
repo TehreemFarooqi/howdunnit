@@ -32,23 +32,39 @@ describe('the plan check of the notes service', () => {
     email: 'a@b.test',
     status: 'active' as const,
     plan: { id: 'starter', name: 'Starter' },
-    limits: { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 },
-    used: { meetingMinutes: 0, typedQuestions: 0, newPages: 4, pageUpdates: 10 },
+    limits: { meetingMinutes: 240, typedQuestions: 0, projects: 2 },
+    used: { meetingMinutes: 0, typedQuestions: 0, projects: 1 },
+    projectWorkUsed: false,
+    answersUsedUp: false,
     resetsAt: '2027-01-01T00:00:00.000Z',
   };
   const chosen = (provider: string): void => {
     vi.mocked(settings).mockReturnValue({ get: () => ({ llm: { provider }, projects: [] }) } as never);
   };
 
-  it('with the account provider, is the room the account reports', async () => {
+  it('with the account provider, is the account’s own count of projects', async () => {
     chosen('howdunnit');
     const reader = { status: vi.fn(async () => active) };
     const deps = realNotesDeps({ meeting, account: () => reader });
     expect(await deps.plan!()).toEqual({
-      kind: 'room',
-      room: { newPages: 26, pageUpdates: 50 },
-      projects: { limit: 2 },
+      kind: 'plan',
+      projects: { limit: 2, used: 1 },
     });
+  });
+
+  it('takes a project to hold a place only when it has its number with the account', () => {
+    vi.mocked(settings).mockReturnValue({
+      get: () => ({
+        llm: { provider: 'howdunnit' },
+        projects: [
+          { id: 'numbered', name: 'a', path: '/a', accountProject: 'a'.repeat(32) },
+          { id: 'new', name: 'b', path: '/b' },
+        ],
+      }),
+    } as never);
+    const { hasProjectPlace } = realNotesDeps({ meeting });
+    expect(hasProjectPlace!('numbered')).toBe(true);
+    expect(hasProjectPlace!('new')).toBe(false);
   });
 
   it('with any other provider, is no check and the account is never asked', async () => {

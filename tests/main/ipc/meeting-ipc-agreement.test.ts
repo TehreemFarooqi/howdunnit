@@ -555,18 +555,19 @@ describe('the agreement to listen and the ends of a meeting (main window, bar, n
     expect(closeBar).not.toHaveBeenCalled();
   });
 
-  it('End from the user sends no meeting:ended, and closes the bar', async () => {
+  it('End from the user tells the main window of the end, with no message, and closes the bar', async () => {
     await agree();
     await invoke(IPC.meetingStart, fromBar());
     await invoke(IPC.meetingStop, fromBar());
     expect(meeting.status()).toEqual({ state: 'idle' });
-    expect(mainEvents).toEqual([]);
+    expect(mainEvents).toEqual([[IPC.evMeetingEnded, { message: null }]]);
     expect(closeBar).toHaveBeenCalledOnce();
-    // Stop from the main window is the same: nothing sent, the bar closed.
+    // Stop from the main window is the same.
+    mainEvents.length = 0;
     await agree();
     await invoke(IPC.meetingStart, fromBar());
     await invoke(IPC.meetingStop, fromMain());
-    expect(mainEvents).toEqual([]);
+    expect(mainEvents).toEqual([[IPC.evMeetingEnded, { message: null }]]);
     expect(closeBar).toHaveBeenCalledTimes(2);
   });
 
@@ -624,12 +625,12 @@ describe('the agreement to listen and the ends of a meeting (main window, bar, n
     expect(closeBar).toHaveBeenCalledTimes(3);
   });
 
-  it('the bar going away (crash, blocked navigation, close) ends the meeting through stop and shows nothing', async () => {
+  it('the bar going away (crash, blocked navigation, close) ends the meeting through stop, with no message', async () => {
     await agree();
     await invoke(IPC.meetingStart, fromBar());
     meeting.stop(); // what onOverlayGone does
     expect(closeBar).toHaveBeenCalledOnce();
-    expect(mainEvents).toEqual([]);
+    expect(mainEvents).toEqual([[IPC.evMeetingEnded, { message: null }]]);
     meeting.stop(); // a second stop of an idle meeting does nothing more
     expect(closeBar).toHaveBeenCalledOnce();
   });
@@ -644,11 +645,11 @@ describe('the agreement to listen and the ends of a meeting (main window, bar, n
     expect(closeBar).toHaveBeenCalledOnce();
   });
 
-  it('a stop pressed by the user in the middle of a start tells the main window nothing', async () => {
+  it('a stop pressed by the user in the middle of a start gives the main window no message', async () => {
     await agree();
     duringOpen = () => meeting.stop();
     await expect(invoke(IPC.meetingStart, fromBar())).rejects.toThrow();
-    expect(mainEvents).toEqual([]);
+    expect(mainEvents).toEqual([[IPC.evMeetingEnded, { message: null }]]);
     expect(closeBar).toHaveBeenCalledOnce();
   });
 

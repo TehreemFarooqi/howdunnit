@@ -4,7 +4,8 @@ import { NoteTree } from '../../../brain/understand/tree';
 import { extractModelFor } from '../../../../shared/models';
 import { createStageRows, STAGE_ORDER, type StageRows } from '../stage-rows';
 import { readSpent, saveSpent } from '../build-record';
-import { combineMining, type MiningResult } from '../decision-mining';
+import type { KindCounts, MiningResult } from '../decision-mining';
+import { CallLimit } from '../../temporary';
 import { coverageOf, hasPage, live } from './stored-notes';
 import { SYSTEM_FINAL_KEY, createBuildContext } from './context';
 import { errorText, stopMessage, withPages } from './messages';
@@ -52,24 +53,31 @@ function foldStages(
   });
 }
 
-/** What the history passes have read and found so far in this build; `decisions` and `history` are the stages' numbers. */
+/** What the history pass has read and found so far in this build; `decisions` and `history` are its numbers before and after ready. */
 export interface HistoryTally {
-  /** Pieces of history the passes left unread because of their bounds. */
+  /** Pieces of history the pass left unread: it was stopped, gave up or was refused. */
   remaining: number;
   /** Pieces left out because they keep failing. */
   leftOut: number;
-  /** Set when a history pass gave up on a rate limit or an overload: the rest of the history is left for the next build. */
-  busy: boolean;
-  /** Set when a history pass was refused by the account server for a reason waiting does not cure: the build ends with that reason. */
+  /** Why the pass left pieces unread: the stop of the build, or what `MiningResult.why` says. */
+  why?: string;
+  /** Set as soon as a call is refused for a reason waiting does not cure: the build ends with that reason. */
   refused?: string;
-  /** Pieces the passes have read so far, counted as each pass last reported them, so a pass that throws still counts against the 150. */
-  piecesRead: number;
-  /** The result of each pass; `historyPass` in the result is the two added together. */
-  first?: MiningResult;
-  later?: MiningResult;
+  /** Set while the pass runs: the pieces done and in all. */
+  underWay?: { done: number; total: number };
+  /** The pieces done when the why sections were last built from the records of the running pass, from ready on. */
+  whyAt?: number;
+  /** When they were last built, on the build's clock. */
+  whyEndedAt?: number;
+  /** Pieces read by kind, as of the pass's last report; absent when no pass ran. */
+  byKind?: KindCounts;
+  pass?: MiningResult;
   decisions: StageStats | null;
   history: StageStats | null;
 }
+
+/** In a project's index: it has been ready once. */
+export const WAS_READY_KEY = 'was-ready';
 
 /** The state of one build, from the preconditions to the result: what it wrote, how far it got and what it reports. */
 export class BuildRun {
@@ -84,24 +92,27 @@ export class BuildRun {
   readonly reading: HistoryTally = {
     remaining: 0,
     leftOut: 0,
-    busy: false,
-    piecesRead: 0,
     decisions: null,
     history: null,
   };
   atReady: BuildResult['atReady'];
+  /** Aborted once the build can no longer become ready: no further history call starts. */
+  readonly noMoreHistory = new AbortController();
   /** When the project became ready, as time since the build started; null until then. */
   readyMs: number | null = null;
+  /** The same moment as a time of day. */
+  readyAt: number | null = null;
   /** Time from entering a stage to leaving it, once it has been left; for the stages whose runs go side by side. */
   readonly wallMs: Partial<Record<StageName, number>> = {};
   /** The background vector sync started when the project became ready. */
   readyVectors: Promise<void> | undefined;
-  /** Topic pages written side by side: at the start of the build, and now (a rate limit halves it). */
-  readonly concurrency: { start: number; now: number };
+  /** Topic pages written side by side; a rate limit halves it and answered calls bring it back. */
+  readonly concurrency: CallLimit;
+  private readonly concurrencyStart: number;
   stage: StageName = 'map';
   refresh: { done: number; total: number; files: string[] } | null = null;
-  /** Topic pages left out of this build because the plan had no room for them. */
-  pagesCut = 0;
+  /** The opening is written, and with it the whole guide. */
+  wholeGuide = false;
   ready = false;
   /** Replaced when the build begins, by the rows it expects. */
   rows: StageRows = createStageRows([]);
@@ -118,7 +129,8 @@ export class BuildRun {
     this.tree = new NoteTree(this.store);
     this.textAtStart = new Map(this.tree.catalogue().map((c) => [c.id, this.tree.node(c.id)!.text]));
     this.buildStart = Date.now();
-    this.concurrency = { start: opts.pageConcurrency, now: opts.pageConcurrency };
+    this.concurrencyStart = opts.pageConcurrency;
+    this.concurrency = new CallLimit(opts.pageConcurrency);
   }
 
   /** The context of a build that passed its preconditions; the stored spend, the expected rows and the progress hook. */
@@ -173,22 +185,26 @@ export class BuildRun {
     }
   }
 
+  /** At most every 15 seconds, so a crash loses little of the spend line. */
+  private keepSpentNowAndThen(): void {
+    if (Date.now() - this.lastSpentSave < SPEND_SAVE_EVERY_MS) return;
+    this.lastSpentSave = Date.now();
+    this.keepSpent();
+  }
+
   progress(): void {
     const bc = this.ctx!;
-    // At most every 15 seconds, so a crash loses little of the spend line.
-    if (Date.now() - this.lastSpentSave >= SPEND_SAVE_EVERY_MS) {
-      this.lastSpentSave = Date.now();
-      this.keepSpent();
-    }
+    this.keepSpentNowAndThen();
     this.emit(this.stage, {
       steps: bc.stages.reduce((n, st) => n + st.steps, 0),
       ...(this.refresh ? { refresh: this.refresh } : {}),
     });
   }
 
-  /** The progress of a history pass: its own stage and pieces, with no steps and no refresh, and no spend saved. */
+  /** The progress of the history pass: its stage and pieces, with no steps and no refresh. */
   readingProgress(name: 'decisions' | 'history', done: number, total: number): void {
-    // The first pass runs beside the pages being written again, which the card goes on naming.
+    this.keepSpentNowAndThen();
+    // Before ready the pass runs beside the pages being written again, which the card goes on naming.
     const updating = name === 'decisions' && this.refresh ? { refresh: this.refresh } : {};
     this.emit(name, { steps: 0, reading: { done, total }, ...updating });
   }
@@ -245,16 +261,8 @@ export class BuildRun {
     const pages = this.counts();
     // A stop in the middle of a build says how far the notes got.
     const base =
-      message ??
-      (reason === 'finished' || reason === 'error' || reason === 'plan-pages'
-        ? ''
-        : stopMessage(reason, this.deps.currentProvider()));
-    const progressed =
-      ctx !== null &&
-      pages.planned > 0 &&
-      reason !== 'nothing-to-do' &&
-      reason !== 'finished' &&
-      reason !== 'history-busy';
+      message ?? (reason === 'finished' || reason === 'error' ? '' : stopMessage(reason, this.deps.currentProvider()));
+    const progressed = ctx !== null && pages.planned > 0 && reason !== 'nothing-to-do' && reason !== 'finished';
     const total = Date.now() - this.buildStart;
     return {
       reason,
@@ -268,18 +276,12 @@ export class BuildRun {
       stages: foldStages(ctx?.stages ?? [], reading.decisions, reading.history, this.wallMs),
       historyRemaining: reading.remaining,
       historyLeftOut: reading.leftOut,
-      ...(reading.first || reading.later
-        ? {
-            historyPass:
-              reading.first && reading.later
-                ? combineMining(reading.first, reading.later)
-                : (reading.first ?? reading.later)!,
-          }
-        : {}),
+      ...(reading.pass ? { historyPass: reading.pass } : {}),
+      ...(this.wholeGuide ? { wholeGuide: true as const } : {}),
       msUntilReady: this.readyMs ?? total,
       msTotal: total,
       ...(this.atReady ? { atReady: this.atReady } : {}),
-      pageConcurrencyUsed: { start: this.concurrency.start, end: this.concurrency.now },
+      pageConcurrencyUsed: { start: this.concurrencyStart, end: this.concurrency.now },
     };
   }
 
@@ -287,7 +289,7 @@ export class BuildRun {
   ended(reason: StopReason): BuildResult {
     if (reason === 'error') {
       const { errorCategory = 'provider error', llm } = this.ctx!;
-      return this.result('error', errorText(errorCategory, llm.provider, llm.model));
+      return { ...this.result('error', errorText(errorCategory, llm.provider, llm.model)), errorCategory };
     }
     return this.result(reason);
   }
@@ -295,20 +297,33 @@ export class BuildRun {
   /** The ready point: rows ended, vectors started in the background, the history figures at that moment. */
   reachReady(): void {
     // The project is ready: the guide is written and the files are gone through. What is read from here on reaches answers through the ledger.
-    this.readyMs = Date.now() - this.buildStart;
+    this.readyAt = Date.now();
+    // The sections were built just before, so the next build of them waits its time from here.
+    this.reading.whyEndedAt = this.ctx!.clock.now();
+    this.readyMs = this.readyAt - this.buildStart;
+    // From here on the project has been ready once, which tells a later run of the account that it is a catch-up.
+    this.store.meta.set(WAS_READY_KEY, '1');
     if (!this.ready) {
       // The rows are ended here, and the event that says so is sent.
       this.markReady();
       this.progress();
     }
+    // History still to be read goes on in a row of its own, with the same numbers.
+    const { underWay, byKind } = this.reading;
+    this.reading.whyAt = underWay?.done ?? 0;
+    if (underWay && underWay.done < underWay.total) {
+      this.stage = 'history';
+      this.rows.start('history', underWay.total);
+      this.rows.count('history', underWay.done);
+      this.readingProgress('history', underWay.done, underWay.total);
+    }
     // The vectors of the pages written so far, in the background: this is not awaited, so it adds nothing to the time until ready.
     this.readyVectors = this.syncVectors();
-    const first = this.reading.first;
-    if (first) {
+    if (byKind) {
       const byStatus: Record<string, number> = {};
       const allDecisions = this.store.decisions.all();
       for (const d of allDecisions) byStatus[d.status] = (byStatus[d.status] ?? 0) + 1;
-      this.atReady = { decisions: { total: allDecisions.length, byStatus }, piecesReadByKind: { ...first.byKind } };
+      this.atReady = { decisions: { total: allDecisions.length, byStatus }, piecesReadByKind: { ...byKind } };
     }
   }
 

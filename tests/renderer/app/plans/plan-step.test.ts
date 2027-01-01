@@ -9,18 +9,19 @@ import {
 } from '../../../../src/renderer/app/plans/plan-step';
 import type { AccountStatus } from '../../../../src/shared/types';
 
-const limits = { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 };
+const limits = { meetingMinutes: 240, typedQuestions: 0, projects: 2 };
 
 describe('when an account counts as funded', () => {
   const readable = (over: Record<string, unknown>): AccountStatus =>
     ({
       signedIn: true,
-      projectsConnected: 0,
       email: 'a@b.test',
       status: 'active',
       plan: { id: 'starter', name: 'Starter' },
       limits,
-      used: { meetingMinutes: 0, typedQuestions: 0, newPages: 0, pageUpdates: 0 },
+      used: { meetingMinutes: 0, typedQuestions: 0, projects: 1 },
+      projectWorkUsed: false,
+      answersUsedUp: false,
       resetsAt: '2027-01-01T00:00:00.000Z',
       ...over,
     }) as AccountStatus;

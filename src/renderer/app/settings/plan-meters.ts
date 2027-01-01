@@ -1,9 +1,10 @@
+import { dayOf } from '../../../shared/account-reasons';
 import type { AccountStatus } from '../../../shared/types';
 
 type Readable = Extract<AccountStatus, { email: string }>;
 
 export interface Meter {
-  key: 'meetingMinutes' | 'typedQuestions' | 'newPages' | 'pageUpdates' | 'projects';
+  key: 'meetingMinutes' | 'typedQuestions' | 'projects';
   label: string;
   now: number;
   max: number;
@@ -21,18 +22,10 @@ export function minutesText(total: number): string {
 
 const fillOf = (now: number, max: number): number => (max <= 0 ? 0 : Math.min(100, Math.round((now / max) * 100)));
 
-/** The five meters of an active account, or none while it has no plan. */
+/** The three meters of an active account, or none while it has no plan. */
 export function metersOf(s: Readable): Meter[] {
   const { limits, used } = s;
   if (s.status !== 'active' || limits === null) return [];
-  const count = (key: Meter['key'], label: string, now: number, max: number): Meter => ({
-    key,
-    label,
-    now,
-    max,
-    text: `${now} of ${max}`,
-    fill: fillOf(now, max),
-  });
   return [
     {
       key: 'meetingMinutes',
@@ -42,12 +35,30 @@ export function metersOf(s: Readable): Meter[] {
       text: `${minutesText(used.meetingMinutes)} of ${minutesText(limits.meetingMinutes)}`,
       fill: fillOf(used.meetingMinutes, limits.meetingMinutes),
     },
-    count('typedQuestions', 'Typed questions', used.typedQuestions, limits.typedQuestions),
-    count('newPages', 'New pages', used.newPages, limits.newPages),
-    count('pageUpdates', 'Page updates', used.pageUpdates, limits.pageUpdates),
-    count('projects', 'Projects', s.projectsConnected, limits.projects),
+    {
+      key: 'typedQuestions',
+      label: 'Typed questions',
+      now: used.typedQuestions,
+      max: limits.typedQuestions,
+      text: `${used.typedQuestions} of ${limits.typedQuestions}`,
+      fill: fillOf(used.typedQuestions, limits.typedQuestions),
+    },
+    {
+      key: 'projects',
+      label: 'Projects',
+      now: used.projects,
+      max: limits.projects,
+      text: `${used.projects} of ${limits.projects}`,
+      fill: fillOf(used.projects, limits.projects),
+    },
   ];
 }
+
+/** One line for each thing with no meter that is used up. */
+export const usedUpLines = (s: Readable): string[] => [
+  ...(s.projectWorkUsed ? ['Project preparation is used up.'] : []),
+  ...(s.answersUsedUp ? ['Answers are used up.'] : []),
+];
 
 /** When the subscription renews or ends, as a line label and a date: an end date wins, and an account with neither has no line. */
 export function billingLineOf(
@@ -66,7 +77,7 @@ export function billingLineOf(
   return { label, iso, date };
 }
 
-/** The day the counts start again, in UTC, as the server states it. */
+/** The day the next month starts, in UTC, as the server states it. */
 export function resetOf(iso: string): { iso: string; label: string } {
-  return { iso, label: new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }) };
+  return { iso, label: dayOf(iso) };
 }

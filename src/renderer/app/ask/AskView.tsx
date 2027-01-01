@@ -6,6 +6,7 @@ import { MissingBanner } from '../home/MissingBanner';
 import { AccountBanner } from '../account/AccountBanner';
 import { isBlocked, type AccountView } from '../account/account-view';
 import { chooseProject } from './choose';
+import { useTypedLine } from './useTypedLine';
 import { afterAccountBlockChange } from '../focus';
 
 /**
@@ -46,6 +47,7 @@ export function AskView({
   const missing = active ? statuses[active.id] : undefined;
   const needs = missing?.needs ?? null;
   const accountBlock = isBlocked(account) ? account : null;
+  const typed = useTypedLine(visible && account === 'ok');
   // A change in what the account allows starts a clean box (see askBoxKey), which drops focus if it was in the old one: it goes to the heading.
   const section = useRef<HTMLElement>(null);
   const seenBlock = useRef(accountBlock);
@@ -132,6 +134,8 @@ export function AskView({
               disabled={needs !== null || accountBlock !== null}
               visible={visible}
               describedBy={accountBlock !== null ? 'ask-account-block' : undefined}
+              note={typed.line}
+              onAnswerEnd={typed.ended}
               idleHint="Ask in your own words. The answer shows where it came from."
             />
           </>

@@ -10,6 +10,8 @@ export interface RecordedRequest {
   method: string;
   path: string;
   apiKey: string | undefined;
+  /** The x-howdunnit-run header: which run a model request belongs to. */
+  run: string | undefined;
   body: string;
   /** The connection it came in on: two requests with the same number shared one. */
   connection: number | undefined;
@@ -21,6 +23,9 @@ export interface FakeAccountServer {
   /** The session token it issues, and the email its account has. */
   token: string;
   email: string;
+  /** When its month starts again, and when a paid plan renews: both ahead of the time it started. */
+  resetsAt: string;
+  renewsAt: string;
   /** Every request it has received, in order. */
   requests: RecordedRequest[];
   /** What /app/account reports from now on. */
@@ -36,18 +41,8 @@ export interface FakeAccountServer {
   /** While set, both /listen routes refuse with this code. */
   setListenRefusal(code: string | null): void;
   /** What /app/account reports as used and as limits; each call changes only the fields given. */
-  setUsage(
-    partial: Partial<{ meetingMinutes: number; typedQuestions: number; newPages: number; pageUpdates: number }>,
-  ): void;
-  setLimits(
-    partial: Partial<{
-      meetingMinutes: number;
-      typedQuestions: number;
-      newPages: number;
-      pageUpdates: number;
-      projects: number;
-    }>,
-  ): void;
+  setUsage(partial: Partial<Allowance>): void;
+  setLimits(partial: Partial<Allowance>): void;
   /** While set, /v1/messages refuses with this code (a plan refusal, status 402). */
   setMessagesRefusal(code: string | null): void;
   /** A payment made on the website lands now: the account becomes active on the plan (default Pro, yearly), with a subscription behind it. */
@@ -57,24 +52,31 @@ export interface FakeAccountServer {
   close(): Promise<void>;
 }
 
+/** What a plan allows a month, and what of it is used. */
+interface Allowance {
+  meetingMinutes: number;
+  typedQuestions: number;
+  projects: number;
+}
+
 /** The plans the fake offers, with the prices of the pricing sheet in cents (a year is the whole year's amount). */
 export const FAKE_PLANS = [
   {
     id: 'starter',
     name: 'Starter',
-    limits: { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 },
+    limits: { meetingMinutes: 240, typedQuestions: 9, projects: 2 },
     prices: { month: 2400, year: 22800 },
   },
   {
     id: 'pro',
     name: 'Pro',
-    limits: { meetingMinutes: 600, typedQuestions: 1500, newPages: 90, pageUpdates: 180, projects: 5 },
+    limits: { meetingMinutes: 600, typedQuestions: 18, projects: 5 },
     prices: { month: 5900, year: 58800 },
   },
   {
     id: 'power',
     name: 'Power',
-    limits: { meetingMinutes: 1200, typedQuestions: 4000, newPages: 200, pageUpdates: 400, projects: 12 },
+    limits: { meetingMinutes: 1200, typedQuestions: 36, projects: 12 },
     prices: { month: 11900, year: 118800 },
   },
 ];
@@ -210,6 +212,9 @@ export async function startFakeAccountServer(
   fixedPort = 0, // 0: a port the system picks. A packed app has its server's address built in.
 ): Promise<FakeAccountServer> {
   let accountStatus = initialStatus;
+  const ahead = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString();
+  const resetsAt = ahead(14);
+  const renewsAt = ahead(27);
   let paused = false;
   const token = `fake-session-${randomBytes(12).toString('hex')}`;
   const codes = new Map<string, string>(); // code -> challenge
@@ -218,8 +223,8 @@ export async function startFakeAccountServer(
   const passes: string[] = [];
   let listenRefusal: string | null = null;
   let messagesRefusal: string | null = null;
-  const limits = { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 };
-  const used = { meetingMinutes: 0, typedQuestions: 0, newPages: 0, pageUpdates: 0 };
+  const limits: Allowance = { meetingMinutes: 240, typedQuestions: 9, projects: 2 };
+  const used: Allowance = { meetingMinutes: 0, typedQuestions: 0, projects: 0 };
   /** The plan and subscription of an account that paid. */
   let paid: { plan: (typeof FAKE_PLANS)[number]; period: 'month' | 'year' } | null = null;
   const pay = (planId = 'pro', period: 'month' | 'year' = 'year'): void => {
@@ -239,6 +244,7 @@ export async function startFakeAccountServer(
         method: req.method ?? '',
         path: url.pathname,
         apiKey: typeof apiKey === 'string' ? apiKey : undefined,
+        run: typeof req.headers['x-howdunnit-run'] === 'string' ? req.headers['x-howdunnit-run'] : undefined,
         body,
         connection: req.socket.remotePort,
       });
@@ -281,10 +287,10 @@ export async function startFakeAccountServer(
           plan: funded ? { id: paid?.plan.id ?? 'starter', name: paid?.plan.name ?? 'Starter' } : null,
           limits: funded ? limits : null,
           used,
-          resetsAt: '2027-01-01T00:00:00.000Z',
-          billing: paid
-            ? { period: paid.period, status: 'active', renewsAt: '2027-01-14T09:00:00.000Z', endsAt: null }
-            : null,
+          projectWorkUsed: false,
+          answersUsedUp: false,
+          resetsAt,
+          billing: paid ? { period: paid.period, status: 'active', renewsAt, endsAt: null } : null,
         });
         return;
       }
@@ -307,7 +313,13 @@ export async function startFakeAccountServer(
       if (req.method === 'POST' && (url.pathname === '/listen/token' || url.pathname === '/listen/minute')) {
         if (!authed) return send(res, 401, { type: 'error', error: { type: 'not_signed_in', message: 'no' } });
         if (listenRefusal !== null) {
-          const status = listenRefusal === 'allowance_used' ? 402 : listenRefusal === 'request_not_allowed' ? 400 : 403;
+          const status = ['allowance_used', 'answers_used'].includes(listenRefusal)
+            ? 402
+            : listenRefusal === 'request_not_allowed'
+              ? 400
+              : listenRefusal === 'meeting_elsewhere'
+                ? 409
+                : 403;
           return send(res, status, { type: 'error', error: { type: listenRefusal, message: 'refused' } });
         }
         if (url.pathname === '/listen/minute') {
@@ -322,6 +334,12 @@ export async function startFakeAccountServer(
       if (req.method === 'POST' && url.pathname === '/app/feedback') {
         if (!authed) return send(res, 401, { error: 'unauthorized' });
         if (!validFeedback(body)) return send(res, 400, { type: 'error', error: { type: 'request_not_allowed' } });
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      if (req.method === 'POST' && (url.pathname === '/app/run' || url.pathname === '/app/project/remove')) {
+        if (!authed) return send(res, 401, { error: 'unauthorized' });
         res.writeHead(204);
         res.end();
         return;
@@ -351,6 +369,8 @@ export async function startFakeAccountServer(
     url: `http://127.0.0.1:${port}`,
     token,
     email,
+    resetsAt,
+    renewsAt,
     requests,
     passes,
     setListenRefusal(code) {

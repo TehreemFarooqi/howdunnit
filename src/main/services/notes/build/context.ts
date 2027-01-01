@@ -4,8 +4,6 @@ import { runAgent, type AgentStep } from '../../llm/ai-sdk';
 import { classifyAgentError, retryAfterMs } from '../../llm/errors';
 import { getLlmProvider } from '../../llm/registry';
 import { providerFingerprint } from '../../project/consent-text';
-import { isAccountProviderId } from '../../../../shared/providers';
-import { PageKeys } from './page-key';
 import { mayWait, realClock, TemporaryTrouble } from '../../temporary';
 import type { BuildContext, ContextInit, NotesLlm, RunDeps, StageStats, StopReason } from './types';
 
@@ -60,6 +58,7 @@ export function createBuildContext(deps: RunDeps, init: ContextInit): BuildConte
     spentUsd: () => ctx.sunkUsd + ctx.stages.reduce((s, st) => s + st.costUsd, 0),
     llm: start.llm,
     run: deps.run ?? runAgent,
+    account: deps.account,
     maxRetries: deps.maxRetries,
     clock: deps.clock ?? realClock,
     signal: controller.signal,
@@ -69,7 +68,6 @@ export function createBuildContext(deps: RunDeps, init: ContextInit): BuildConte
       controller.abort();
     },
     sunkUsd: 0,
-    pageKeys: new PageKeys(isAccountProviderId(start.llm.provider)),
     dispose: () => deps.signal?.removeEventListener('abort', onOuterAbort),
   };
   return ctx;
@@ -117,8 +115,6 @@ export async function runStage(
     instructions: string;
     message: string;
     model?: string;
-    /** Headers for this run's requests (the page key of a topic-page write). */
-    headers?: Record<string, string>;
     /** See RunAgentOptions. */
     onReply?: () => void;
     /** What the call may write. */
@@ -152,6 +148,7 @@ export async function runStage(
   const t0 = Date.now();
   try {
     const done = await ctx.run({
+      ...(ctx.account ? { run: ctx.account.tag } : {}),
       model,
       provider: llm.provider,
       capabilities: getLlmProvider(llm.provider).capabilities,
@@ -165,7 +162,6 @@ export async function runStage(
       maxOutputTokens: o.maxOutputTokens,
       ...(o.stream ? { stream: true } : {}),
       ...(o.cache !== undefined ? { cache: o.cache } : {}),
-      ...(o.headers ? { headers: o.headers } : {}),
       onReply: () => {
         began = true;
         o.onReply?.();

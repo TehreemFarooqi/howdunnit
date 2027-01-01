@@ -73,6 +73,7 @@ describe('project:remove handler', () => {
   let notes: { status: ReturnType<typeof vi.fn>; forget: ReturnType<typeof vi.fn> };
   let state: { meeting: MeetingState; connect: boolean; bar: boolean };
   let svc: typeof ProjectsService;
+  let freePlace: ReturnType<typeof vi.fn<(project: string) => void>>;
 
   beforeEach(async () => {
     base = tempDir('remove-ipc-');
@@ -88,6 +89,7 @@ describe('project:remove handler', () => {
       ),
     };
     state = { meeting: 'idle', connect: false, bar: false };
+    freePlace = vi.fn();
     const handleMod = await import('../../../src/main/ipc/handle');
     handleMod.setSenderPolicy({ devOrigin: null, rendererDir });
     handleMod.setWindowIds({ main: () => MAIN, bar: () => 1 });
@@ -103,6 +105,7 @@ describe('project:remove handler', () => {
       connectBusy: () => state.connect,
       barExists: () => state.bar,
       notes: notes as never,
+      freePlace,
     });
   });
 
@@ -119,6 +122,20 @@ describe('project:remove handler', () => {
     expect(listed()).toEqual([]);
     expect(existsSync(svc.indexPathFor(id))).toBe(false);
     expect(existsSync(folder)).toBe(true);
+  });
+  it('frees the place of a project that had a number with the account, once it is gone, and says nothing of others', async () => {
+    const number = svc.accountProjectNumber(id);
+    await invoke(event(MAIN), id);
+    expect(freePlace).toHaveBeenCalledExactlyOnceWith(number);
+    const other = svc.addProject(folder).id;
+    await invoke(event(MAIN), other);
+    expect(freePlace).toHaveBeenCalledOnce();
+  });
+  it('frees no place when the removal is refused', async () => {
+    svc.accountProjectNumber(id);
+    state.connect = true;
+    await refusedAndKept(STOP_WORK_FIRST);
+    expect(freePlace).not.toHaveBeenCalled();
   });
   it('refuses the overlay window, a page outside out/renderer, and a bad id', async () => {
     await expect(invoke(event(OVERLAY, page('overlay')), id)).rejects.toThrow();

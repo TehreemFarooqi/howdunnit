@@ -15,7 +15,6 @@ import { NoteTree } from '../../../../../src/main/brain/understand/tree';
 import type { RunAgentOptions, RunAgentResult } from '../../../../../src/main/services/llm/ai-sdk';
 import { createBuildContext } from '../../../../../src/main/services/notes/build/context';
 import { buildNotes } from '../../../../../src/main/services/notes/build/orchestrator';
-import { PageKeys } from '../../../../../src/main/services/notes/build/page-key';
 import { runGuideStage, type GuideOptions } from '../../../../../src/main/services/notes/build/stage-guide';
 import type { NotesLlm, RunDeps } from '../../../../../src/main/services/notes/build/types';
 import { systemPagePending } from '../../../../../src/main/services/notes/build/stored-notes';
@@ -89,23 +88,12 @@ interface Run {
   signal?: AbortSignal;
   consent?: RunDeps['consent'];
   redact?: (texts: string[]) => Promise<string[]>;
-  /** The requests carry the account's page keys. */
-  account?: boolean;
   projectName?: string;
 }
 
 async function build<T = undefined>(
   dbPath: string,
-  {
-    run,
-    llm: used = llm,
-    options,
-    signal,
-    consent = () => ({ on: true }),
-    redact,
-    account,
-    projectName = 'p',
-  }: Run = {},
+  { run, llm: used = llm, options, signal, consent = () => ({ on: true }), redact, projectName = 'p' }: Run = {},
   look?: (store: Store) => T | Promise<T>,
 ) {
   const store = new Store(dbPath);
@@ -134,7 +122,6 @@ async function build<T = undefined>(
     projectName,
     start: { llm: used, provider: used.provider },
   });
-  if (account) ctx.pageKeys = new PageKeys(true);
   try {
     const out = await runGuideStage(ctx, options);
     const topics = Object.fromEntries(store.topics.all().map((t) => [t.id, t.status]));
@@ -628,37 +615,6 @@ describe('writing the guide', () => {
 });
 
 describe('what a whole preparation needs of the guide', () => {
-  const HEADER = 'x-howdunnit-page';
-  const keys = (o: RunAgentOptions): string[] => o.headers?.[HEADER]?.split(',') ?? [];
-
-  it('names every part a call writes to the account, each with its own key, and keeps the key on a retry', async () => {
-    const p = await project();
-    let refusedOnce = false;
-    const r = await build(p.dbPath, {
-      account: true,
-      run: async (o) => {
-        if (!refusedOnce && asked(o).titles.length === 2) {
-          refusedOnce = true;
-          throw refusal(529);
-        }
-        return writer(o);
-      },
-    });
-    const sent = r.calls.mock.calls.map(([o]) => ({ ...asked(o), keys: keys(o) }));
-    for (const c of sent) {
-      expect(c.keys).toHaveLength(c.kind === 'parts' ? c.titles.length : 0);
-      for (const k of c.keys) expect(k).toMatch(/^new:[0-9a-f]{32}$/);
-    }
-    const [first, again] = sent.filter((c) => c.titles.length === 2);
-    expect(again.keys).toEqual(first.keys);
-    expect(new Set(sent.flatMap((c) => c.keys)).size).toBe(PARTS.length);
-
-    const rewrite = await build(p.dbPath, { account: true, options: { fresh: true } });
-    const updated = rewrite.calls.mock.calls.flatMap(([o]) => keys(o));
-    expect(updated).toHaveLength(PARTS.length);
-    for (const k of updated) expect(k).toMatch(/^update:/);
-  });
-
   it('says when the opening is there and which note it stored, and marks the system page as not final', async () => {
     const p = await project();
     const events: string[] = [];
@@ -774,11 +730,6 @@ describe('what a whole preparation needs of the guide', () => {
 
 describe('the opening before any part is stored', () => {
   const ids = (s: Store) => s.notes.catalogue().map((c) => c.id);
-  const refuseParts = async (o: RunAgentOptions) => {
-    if (asked(o).kind === 'parts') throw refusal(401);
-    return writer(o);
-  };
-
   it('is no note yet, is not asked for again, and is stored with the first part', async () => {
     const p = await project();
     const first = await build(
@@ -834,23 +785,6 @@ describe('the opening before any part is stored', () => {
     const p = await project();
     const r = await build(p.dbPath, { projectName: 'parcels-hunter2' }, (s) => s.notes.get('system')!.title);
     expect(r.seen).toBe('parcels-[redacted]');
-  });
-
-  it('keeps the account’s key of a part that is due, and sends it again when the preparation goes on', async () => {
-    const p = await project();
-    const keys = (r: Awaited<ReturnType<typeof build>>) =>
-      r.calls.mock.calls.flatMap(([o]) => o.headers?.['x-howdunnit-page']?.split(',') ?? []).sort();
-    const first = await build(p.dbPath, { account: true, run: refuseParts });
-    const next = await build(p.dbPath, { account: true });
-    expect(keys(first)).toHaveLength(PARTS.length);
-    expect(keys(next)).toEqual(keys(first));
-    // Stored since: a part written again is a new write.
-    const store = new Store(p.dbPath);
-    outOfDate(store, 'sorting-parcels');
-    store.close();
-    const later = keys(await build(p.dbPath, { account: true }));
-    expect(later).toHaveLength(1);
-    expect(keys(first)).not.toContain(later[0]);
   });
 });
 
@@ -1348,30 +1282,6 @@ describe('what a new run takes over from an earlier one', () => {
     expect(await sizeOfFirst({ ...llm, model: 'claude-opus-5-6' })).toBeGreaterThan(600_000);
   });
 
-  it('keeps the page key of a part that a new opening names as before, and makes one for another', async () => {
-    const p = await project();
-    const keys = async (options?: GuideOptions, parts = PARTS) => {
-      const r = await build(p.dbPath, {
-        account: true,
-        options,
-        run: async (o) => {
-          if (asked(o).kind === 'parts') return reply('I cannot write that.');
-          return asked(o).kind === 'opening' ? reply(openingText(parts)) : writer(o);
-        },
-      });
-      const sent = r.calls.mock.calls.flatMap(([o]) => o.headers?.['x-howdunnit-page']?.split(',') ?? []);
-      return [...new Set(sent)].sort();
-    };
-    const first = await keys();
-    expect(first).toHaveLength(PARTS.length);
-    expect(await keys()).toEqual(first);
-    expect(await keys({ fresh: true })).toEqual(first);
-    const renamed = PARTS.map((part, i) => (i === 0 ? { ...part, title: 'Weighing parcels' } : part));
-    const anew = await keys({ fresh: true }, renamed);
-    expect(anew).toHaveLength(PARTS.length);
-    expect(anew.filter((k) => first.includes(k))).toHaveLength(PARTS.length - 1);
-  });
-
   it('does not count the notes as final once a new opening is there', async () => {
     const p = await project();
     await build(p.dbPath, {}, (s) => s.meta.set('overview-final', '1'));
@@ -1399,16 +1309,15 @@ describe('what a new run takes over from an earlier one', () => {
 describe('deleting the notes', () => {
   it('takes along what is kept about a guide that is not stored yet, and the next build starts anew', async () => {
     const p = await project();
-    const kept = (s: Store) => ['guide-held', 'guide-due', 'guide-keys'].filter((k) => s.meta.get(k) !== undefined);
+    const kept = (s: Store) => ['guide-held', 'guide-due'].filter((k) => s.meta.get(k) !== undefined);
     const first = await build(
       p.dbPath,
       {
-        account: true,
         run: async (o) => (asked(o).kind === 'parts' ? reply('I cannot write that.') : writer(o)),
       },
       kept,
     );
-    expect(first.seen).toEqual(['guide-held', 'guide-due', 'guide-keys']);
+    expect(first.seen).toEqual(['guide-held', 'guide-due']);
     const store = new Store(p.dbPath);
     new NoteTree(store).clear();
     expect(kept(store)).toEqual([]);

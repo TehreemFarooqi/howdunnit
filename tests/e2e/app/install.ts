@@ -23,6 +23,14 @@ function maxRetriesOf(raw: string | undefined): number | undefined {
   return raw !== undefined && /^[0-5]$/.test(raw) ? Number(raw) : undefined;
 }
 
+/** Shorter times for the pause after silence, in milliseconds. All three or none. */
+function silenceLimitsOf(env: InstallDeps['env']): ServiceOverrides['silenceLimits'] {
+  const { HOWDUNNIT_E2E_PAUSE_MS: pause, HOWDUNNIT_E2E_PAUSE_NO_MIC_MS: noMic, HOWDUNNIT_E2E_PAUSE_END_MS: end } = env;
+  return pause && noMic && end
+    ? { pauseAfterMs: Number(pause), pauseNoMicAfterMs: Number(noMic), endAfterMs: Number(end) }
+    : undefined;
+}
+
 /** What a test reaches on the main process global when the answer gate is on. */
 export interface E2EHandle {
   releaseAnswer(): void;
@@ -50,6 +58,8 @@ export function install({
     sttProviderId: FAKE_STT_ID,
     captureSource,
   };
+  const silenceLimits = silenceLimitsOf(env);
+  if (silenceLimits) overrides.silenceLimits = silenceLimits;
   const folder = env.HOWDUNNIT_E2E_PICK_FOLDER;
   if (folder) overrides.pickFolder = () => folder;
   // The loader only reaches this file when the app is unpackaged and HOWDUNNIT_E2E=1, so the variable is not a user option.

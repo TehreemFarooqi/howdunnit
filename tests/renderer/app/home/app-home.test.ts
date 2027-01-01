@@ -592,7 +592,8 @@ describe('the project card', () => {
 
     it('shows the count and the time of each row: the time taken of a finished row, the time left of the others', () => {
       expect(row(html, 'decisions')).toContain('64 of 150');
-      expect(row(html, 'decisions')).toContain('about 3 min');
+      // The history is read on after ready, so its row gives no time.
+      expect(row(html, 'decisions')).not.toContain('min');
       expect(row(html, 'map')).toContain('31');
       expect(row(html, 'map')).toContain('2 min 5 s');
     });
@@ -831,5 +832,45 @@ describe('the card view draws the state it is given', () => {
       }),
     );
     expect(home).toBe(card(p, n));
+  });
+});
+
+describe('a meeting that stops the history of a ready project', () => {
+  const notes = [
+    { id: 'f', kind: 'feature', title: 'Billing', status: 'fresh', updatedAt: NOW },
+  ] as NotesStatus['notes'];
+  const last = {
+    reason: 'finished',
+    message: '',
+    spentUsd: 0,
+    written: 0,
+    historyStop: { code: 'meeting', message: 'WHAT TO DO' },
+  };
+
+  it('describes the greyed button by the one line that says why', () => {
+    const n = status({ notes, usable: true, pendingHistory: 4, last, blocked: 'WHY NOT NOW' });
+    const html = card(project(), n, { now: NOW });
+    expect(disabled(html, 'read-rest')).toBe(true);
+    const id = /aria-describedby="([^"]+)"/.exec(buttonTag(html, 'read-rest'))?.[1];
+    expect(html).toMatch(new RegExp(`id="${id}"[^>]*>[^<]*WHAT TO DO`));
+    expect(html).not.toContain('WHY NOT NOW');
+    // With nothing to grey, nothing is described.
+    const free = card(project(), { ...n, blocked: null }, { now: NOW });
+    expect(buttonTag(free, 'read-rest')).not.toContain('aria-describedby');
+  });
+});
+
+describe('a ready project with history left unread', () => {
+  const notes = [
+    { id: 'f', kind: 'feature', title: 'Billing', status: 'fresh', updatedAt: NOW },
+  ] as NotesStatus['notes'];
+  const html = card(project(), status({ notes, usable: true, pendingHistory: 4 }), { now: NOW });
+
+  it('names the project on the button that reads the rest, beside Start meeting and Ask', () => {
+    expect(textOf(html, 'read-rest')).toBe('Read the rest');
+    expect(labelsOf(html, 'read-rest')).toEqual(['Read the rest of the history of payments-api']);
+    for (const id of ['read-rest', 'start-meeting', 'ask-project-link']) expect(disabled(html, id)).toBe(false);
+    expect(present(html, 'start-meeting')).toBe(true);
+    expect(present(html, 'ask-project-link')).toBe(true);
   });
 });

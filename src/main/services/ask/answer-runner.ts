@@ -1,3 +1,4 @@
+import type { AccountRun } from '../account/run-log';
 import type { AnswerErrorReason, LlmRequest, StreamEnd, Usage } from '../../../shared/types';
 import { LLM_ADDRESS_FIRST_WORD_MS, LLM_STALL_TIMEOUT_MS } from '../../../shared/constants';
 import {
@@ -12,10 +13,12 @@ import { makeUsage } from '../llm/prices';
 import { classifyAgentError, EmptyAnswerError } from '../llm/errors';
 import {
   ACCOUNT_SENTENCES,
+  accountSentence,
   ACCOUNT_TRY_AGAIN_SENTENCE,
   ACCOUNT_UNREACHABLE_SENTENCE,
   type AccountReason,
 } from '../../../shared/account-reasons';
+import { knownResetsAt } from '../account/reset-day';
 import { isAccountProviderId, specOf } from '../../../shared/providers';
 import { NO_MEMORY_SENTENCE } from '../llm/memory-sentence';
 import type { AnswerTrace } from '../../brain/answer/pipeline';
@@ -114,6 +117,8 @@ export interface RunDeps {
   now?: () => number;
   /** Called once per answer that finishes. Errors and cancelled answers produce no metrics. */
   onMetrics?: (m: AnswerMetrics) => void;
+  /** The account refused the call: its category, for the report of the run. */
+  onRefused?: (category: string) => void;
   /** The question belongs to a meeting: a sentence that sends the person to Settings says to do it afterwards. */
   inMeeting?: boolean;
 }
@@ -127,6 +132,17 @@ export function defaultDeps(): RunDeps {
     stallMs: LLM_STALL_TIMEOUT_MS,
     stallCheckMs: 3000,
     onMetrics: defaultMetricsSink,
+  };
+}
+
+/** What an answer adds to its deps when it belongs to an account run: the run goes with the request, a refusal to the run. */
+export function forAccountRun(
+  contextFor: RunDeps['contextFor'],
+  account: AccountRun,
+): Pick<RunDeps, 'contextFor' | 'onRefused'> {
+  return {
+    contextFor: (id) => ({ ...contextFor(id), run: account.tag }),
+    onRefused: (category) => account.refused(category),
   };
 }
 
@@ -176,7 +192,7 @@ export function classifyError(err: unknown, providerId: string): ClassifiedError
         category:
           category === 'declined'
             ? 'refused'
-            : category === 'no-tools' || category === 'aborted'
+            : category === 'no-tools' || category === 'aborted' || category === 'app error' || category === 'disk full'
               ? 'provider error'
               : (category as ErrorCategory),
       };
@@ -228,7 +244,7 @@ function sentence(providerId: string, category: ErrorCategory, inMeeting: boolea
 }
 
 function describeError(providerId: string, classified: ClassifiedError, inMeeting: boolean): string {
-  if (classified.category === 'account') return ACCOUNT_SENTENCES[classified.reason];
+  if (classified.category === 'account') return accountSentence(classified.reason, knownResetsAt());
   const { category } = classified;
   // The account has no provider name, model or status the person can act on: a connection that failed says so, a limit says that,
   // and anything else says only to try again, all in the account's own words.
@@ -349,6 +365,7 @@ export async function runAnswer(
     // A stall is the watchdog's own abort, so it is a timeout whatever the call then threw.
     const classified: ClassifiedError = stalled ? { category: 'timeout' } : classifyError(err, id);
     const inMeeting = deps.inMeeting === true;
+    if (classified.category === 'account') deps.onRefused?.(`account:${classified.reason}`);
     const message = describeError(id, classified, inMeeting);
     // Category and status only, never the provider's own text.
     const status = classified.status === undefined ? '' : ` (HTTP ${classified.status})`;

@@ -121,6 +121,12 @@ export const projectEntry = z.strictObject({
   // Either shape can be stored. Main drops the shape this system cannot open when it loads the file.
   // This schema is also loaded where process.platform may not exist, so it does not choose one.
   path: z.string().max(1024).refine(isStoredProjectPath, 'must be an absolute path'),
+  // A damaged one is dropped on its own: the project it stands on stays.
+  accountProject: z
+    .string()
+    .regex(/^[0-9a-f]{32}$/)
+    .optional()
+    .catch(undefined),
 });
 
 /** Stored settings: what a page may patch, except that the answers provider may also be the account provider, which the Store build's own default writes. */

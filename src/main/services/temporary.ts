@@ -2,6 +2,8 @@
 // the stop button can end. Every stage that calls a model uses the same rules, so a build slows down and goes on instead of stopping.
 // Nothing here reads a provider's text; the categories come from llm/errors.ts.
 
+import { workEffectOf } from './account/work-effect';
+
 /** A stage gives up on temporary trouble only after this long with no call that got an answer. */
 export const TEMPORARY_GIVE_UP_MS = 10 * 60_000;
 
@@ -48,12 +50,11 @@ export const MAX_TIMEOUT_RETRIES = 2;
 export function isTemporary(
   category: string | undefined,
 ): category is 'overloaded' | 'rate limit' | 'network' | 'account:rate_limited' {
-  // The account server's per-minute limit comes with its retry-after; its other refusals (the monthly allowance, a stopped account) do not pass.
   return (
     category === 'overloaded' ||
     category === 'rate limit' ||
     category === 'network' ||
-    category === 'account:rate_limited'
+    workEffectOf(category) === 'wait'
   );
 }
 
@@ -141,5 +142,53 @@ export class TemporaryTrouble {
   /** How long the stage must still wait before it starts a call. */
   waitMs(): number {
     return Math.max(0, this.pauseUntil - this.clock.now());
+  }
+}
+
+/**
+ * How many calls a stage has open at once. It starts at the top. A burst of temporary trouble halves it, never below one, and
+ * after as many answers in a row as it stands at, it goes up by one again, never above the top. Each halving begins a new
+ * round, and only the answers to calls started in the present round count: a call that was already open says nothing of
+ * how many the provider takes now.
+ */
+export class CallLimit {
+  private present: number;
+  private inRow = 0;
+  private halvings = 0;
+
+  constructor(private top: number) {
+    this.present = top;
+  }
+
+  get now(): number {
+    return this.present;
+  }
+
+  /** Read as a call starts, and handed back with its answer. */
+  get round(): number {
+    return this.halvings;
+  }
+
+  /** A call started in `round` got an answer. */
+  answered(round: number): void {
+    if (round !== this.halvings || this.present >= this.top || ++this.inRow < this.present) return;
+    this.present += 1;
+    this.inRow = 0;
+  }
+
+  /** A call started in `round` met temporary trouble; `first` is true for the one that began the burst. */
+  troubled(first: boolean, round: number): void {
+    this.inRow = 0;
+    // A refused call of an older round was made under the number that has been halved since: it halves no more.
+    if (!first || round !== this.halvings) return;
+    this.halvings += 1;
+    this.present = Math.max(1, Math.floor(this.present / 2));
+  }
+
+  /** A higher top while the stage runs: a number at the old top goes to it at once, one below climbs there. */
+  raise(top: number): void {
+    if (top <= this.top) return;
+    if (this.present === this.top) this.present = top;
+    this.top = top;
   }
 }

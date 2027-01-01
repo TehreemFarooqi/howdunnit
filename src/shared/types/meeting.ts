@@ -1,5 +1,7 @@
 // A meeting: what is heard, its state and its start and end.
 
+import type { SourceName } from '../audio';
+
 /** One turn event from the speech service, already normalised. `text` is everything heard so far in that turn. */
 export interface SttTurn {
   kind: 'start' | 'update' | 'eager' | 'end' | 'resumed';
@@ -42,6 +44,11 @@ export interface MeetingStatus {
   reconnecting?: boolean;
   /** The microphone's speech stream was lost and is being opened again. */
   micReconnecting?: boolean;
+  /**
+   * Only while listening: nothing was heard for `minutes` and these sources were switched off for it. Switching a source on ends
+   * the pause.
+   */
+  paused?: { sources: SourceName[]; minutes: number };
   /** Only while starting or listening: the PC's audio is switched on in this meeting (the bar's control; true until it is pressed). */
   pcOn?: boolean;
   /** Only while starting or listening: the PC's audio could not be captured, or its speech stream is not open. Pressing the control again tries once more. */
@@ -71,9 +78,9 @@ export interface MeetingDisclosure {
   blocked: string | null;
 }
 
-/** Sent to the main window when a meeting ends with a reason. */
+/** Sent to the main window at every end of a meeting. `message` is the reason to show; null for a plain end. */
 export interface MeetingEnded {
-  message: string;
+  message: string | null;
 }
 
 /** Where the overlay gets its audio. `synthetic` and `silent` exist only in end-to-end test runs. */

@@ -1,5 +1,5 @@
 // Why the Howdunnit account server refused a request. The server answers in Anthropic's error shape with its own `type`
-// (the code below) and a status the SDKs do not retry. Code decides what the app does; the sentences are only what the person reads.
+// (the code below) and a status. Code decides what the app does; the sentences are only what the person reads.
 
 export const ACCOUNT_REASONS = [
   'not_signed_in',
@@ -7,12 +7,15 @@ export const ACCOUNT_REASONS = [
   'account_stopped',
   'hosted_paused',
   'allowance_used',
+  'answers_used',
+  'typed_used',
+  'project_work_used',
+  'history_waits',
+  'projects_used',
+  'meeting_elsewhere',
   'rate_limited',
   'model_not_allowed',
   'request_not_allowed',
-  'typed_questions_used',
-  'new_pages_used',
-  'page_updates_used',
 ] as const;
 
 export type AccountReason = (typeof ACCOUNT_REASONS)[number];
@@ -90,6 +93,19 @@ export class AccountRefusal extends Error {
   }
 }
 
+/** The sentence for what of the month is used up; `day` is when the next month starts, or null when that is not known. */
+const usedUpSentence = (
+  what: 'hours' | 'answers' | 'typed questions',
+  day: string | null,
+  listening: boolean,
+): string =>
+  `The ${what} of your Howdunnit account are used up${day === null ? '' : ` until your next month starts on ${day}`}${
+    listening ? ", so Howdunnit can't listen" : ''
+  }; see your account page at howdunnit.com.`;
+
+/** The account has one live meeting: a newer one ends the older, in these words wherever it is told. */
+const ELSEWHERE_SENTENCE = 'Another meeting was started with your Howdunnit account, so this one has ended.';
+
 /**
  * One sentence per reason, for the notes build and the answer. Each names only controls that exist in the app today (Settings);
  * which one is shown is decided by the code, never by comparing a sentence.
@@ -101,14 +117,45 @@ export const ACCOUNT_SENTENCES: Record<AccountReason, string> = {
   account_pending: ACCOUNT_TRY_AGAIN_SENTENCE,
   account_stopped: 'Your Howdunnit account has been stopped.',
   hosted_paused: 'Answers are paused for now. Try again later.',
-  allowance_used: "This month's allowance is used up. It resets next month.",
+  allowance_used: usedUpSentence('hours', null, false),
+  answers_used: usedUpSentence('answers', null, false),
+  typed_used: usedUpSentence('typed questions', null, false),
+  project_work_used:
+    'Your Howdunnit account has no project preparation left for now; see your account page at howdunnit.com, and press Continue preparing once there is some.',
+  history_waits: 'Your Howdunnit account reads no more history for now; press Catch up on changes later.',
+  // For a new project with every place taken, and for an older one's place: the account can hold more projects than places.
+  projects_used:
+    'Your Howdunnit account has no project place for this project, because the projects prepared first keep the places. To make room, open the Project menu on one of their cards and choose Remove project, or free a place on your account page at howdunnit.com.',
+  meeting_elsewhere: ELSEWHERE_SENTENCE,
   rate_limited: 'Too many requests. Wait a minute, then try again.',
   model_not_allowed: 'The Howdunnit account does not serve the model this request asked for.',
   request_not_allowed: 'Howdunnit did not accept this request.',
-  typed_questions_used: 'No typed questions left this month. They reset next month.',
-  new_pages_used: 'No new pages left this month. They reset next month; the notes you have still work.',
-  page_updates_used: 'No page updates left this month. They reset next month; the notes you have still work.',
 };
+
+/** The reason of an error category `account:<code>`, or null for any other category. */
+export function accountReasonOfCategory(category: string | null | undefined): AccountReason | null {
+  const code = category?.startsWith('account:') ? category.slice('account:'.length) : undefined;
+  return ACCOUNT_REASONS.find((r) => r === code) ?? null;
+}
+
+/** The day a date falls on in UTC, as the server states it, such as "1 March". */
+export const dayOf = (iso: string): string =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+/** The sentences that name the day the account starts again, for the reasons that pass on that day. */
+const DATED_SENTENCES: Partial<Record<AccountReason, (day: string) => string>> = {
+  allowance_used: (day) => usedUpSentence('hours', day, false),
+  answers_used: (day) => usedUpSentence('answers', day, false),
+  typed_used: (day) => usedUpSentence('typed questions', day, false),
+  project_work_used: (day) =>
+    `Your Howdunnit account has no project preparation left until your next month starts on ${day}; press Continue preparing once it has started.`,
+  history_waits: (day) =>
+    `Your Howdunnit account reads no more history until your next month starts on ${day}; once it has started, press Catch up on changes.`,
+};
+
+/** The sentence for a reason; `resetsAt` is when the account starts again, or null when that is not known. */
+export const accountSentence = (reason: AccountReason, resetsAt: string | null): string =>
+  (resetsAt !== null ? DATED_SENTENCES[reason]?.(dayOf(resetsAt)) : undefined) ?? ACCOUNT_SENTENCES[reason];
 
 /** What an answer says when the account server cannot be reached at all (no refusal, no code): decided by the error's kind, not its text. */
 export const ACCOUNT_UNREACHABLE_SENTENCE = "Howdunnit can't be reached. Check your connection, then ask again.";
@@ -116,7 +163,13 @@ export const ACCOUNT_UNREACHABLE_SENTENCE = "Howdunnit can't be reached. Check y
 // Listening through the account. /listen/token and /listen/minute refuse with these codes, in the same error shape. A meeting that is refused
 // ends with the sentence for its code; the code decides, never the text.
 
-const GATEWAY_ONLY = ['model_not_allowed', 'typed_questions_used', 'new_pages_used', 'page_updates_used'] as const;
+const GATEWAY_ONLY = [
+  'model_not_allowed',
+  'typed_used',
+  'project_work_used',
+  'history_waits',
+  'projects_used',
+] as const;
 type GatewayOnly = (typeof GATEWAY_ONLY)[number];
 const isGatewayOnly = (r: AccountReason): r is GatewayOnly => (GATEWAY_ONLY as readonly string[]).includes(r);
 
@@ -148,10 +201,18 @@ export const LISTEN_SENTENCES: Record<ListenReason, string> = {
   account_stopped: "Your Howdunnit account has been stopped, so Howdunnit can't listen.",
   hosted_paused: "Howdunnit is paused for now, so it can't listen. Try again later.",
   listening_paused: 'Listening is paused for now. Try again later.',
-  allowance_used: "This month's meeting minutes are used up. They reset next month.",
+  allowance_used: usedUpSentence('hours', null, true),
+  answers_used: usedUpSentence('answers', null, true),
+  meeting_elsewhere: ELSEWHERE_SENTENCE,
   rate_limited: 'Listening was started too often. Wait a while, then start the meeting again.',
   request_not_allowed: "Howdunnit didn't accept the request to listen.",
 };
+
+/** The listening form of `accountSentence`: what is used up names the day when it is known. */
+export const listenSentence = (reason: ListenReason, resetsAt: string | null): string =>
+  resetsAt !== null && (reason === 'allowance_used' || reason === 'answers_used')
+    ? usedUpSentence(reason === 'allowance_used' ? 'hours' : 'answers', dayOf(resetsAt), true)
+    : LISTEN_SENTENCES[reason];
 
 /** A meeting in account mode whose pass or speech connection could not be had at all (no refusal, no code), at the start or later. */
 export const LISTEN_UNREACHABLE_SENTENCE =

@@ -13,7 +13,8 @@ export type MeetingStep =
   | 'set-passive'
   | 'set-meeting-active'
   | 'on-ended'
-  | 'on-end';
+  | 'on-end'
+  | 'report-run';
 
 export function attempt(step: MeetingStep, f: () => void): void {
   try {

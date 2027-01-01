@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   cardView,
+  HISTORY_UNREAD_LINE,
   liveText,
   type CardView,
   catchUpLine,
@@ -453,14 +454,12 @@ describe('cardView, rule by rule', () => {
     expect(v.fix).toMatchObject({ kind: 'continue', disabled: false });
   });
 
-  it('history left unread with no stop record: not plain Ready, Continue preparing offered, Start meeting still works', () => {
+  it('history left unread with no stop record: the line and its button, no reason, Start meeting and Ask usable', () => {
     const v = cardView(project(), status({ pendingHistory: 12 }), null);
-    expect(v.status).not.toBe('ready');
-    expect(v.fix).toMatchObject({ kind: 'continue', label: 'Continue preparing', disabled: false });
-    expect(v).toMatchObject({ start: 'start', startDisabled: false, ask: true });
-    expect(v.stoppedLine).toMatchObject({ error: false });
-    expect(v.stoppedLine?.text).toContain('12');
-    expect(cardView(project(), status({ pendingHistory: 0 }), null).status).toBe('ready');
+    expect(v).toMatchObject({ statusText: 'Ready', start: 'start', startDisabled: false, ask: true });
+    expect(v.fix).toMatchObject({ label: 'Read the rest', disabled: false });
+    expect(v.stoppedLine).toEqual({ text: HISTORY_UNREAD_LINE, error: false });
+    expect(cardView(project(), status({ pendingHistory: 0 }), null).fix?.label).not.toBe('Read the rest');
   });
 
   it('a stored stop record after a restart shows stopped, not out of date or not finished', () => {
@@ -759,6 +758,57 @@ describe('catchUpLine', () => {
     expect(line).toMatch(/\b2\b/);
     expect(line).toContain('Add an API key for Anthropic first.');
   });
+  describe('a catch-up that changed no file', () => {
+    const started = r({ started: true });
+    type Last = NonNullable<NotesStatus['last']>;
+    const ended = (over: Partial<Last> = {}, pendingHistory = 0): NotesStatus =>
+      status({ pendingHistory, last: { reason: 'finished', message: 'x', spentUsd: 1, written: 0, ...over } });
+    const stage = (name: string, steps: number) => ({
+      name,
+      ms: 1,
+      steps,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+    });
+    const refused = { code: 'account:history_waits', message: 'why' };
+
+    it('says history was read when it was, and counts no files or pages that are none', () => {
+      for (const name of ['decisions', 'history']) {
+        const line = catchUpLine(started, ended({ stages: [stage(name, 2)] }), '13 Nov')!;
+        expect(line).toMatch(/history/i);
+        expect(line).not.toMatch(/\b0\b/);
+        expect(line).not.toContain('13 Nov');
+      }
+    });
+    it('says that only some was read when some is left', () => {
+      const all = catchUpLine(started, ended({ stages: [stage('history', 1)] }), null)!;
+      const some = catchUpLine(started, ended({ stages: [stage('history', 1)], historyStop: refused }, 3), null)!;
+      expect(some).toMatch(/history/i);
+      expect(some).not.toBe(all);
+    });
+    it('gives no line, so no tick, when the history was refused and nothing else happened', () => {
+      expect(catchUpLine(started, ended({ historyStop: refused }, 3), '13 Nov')).toBeNull();
+      expect(catchUpLine(started, ended({ historyStop: refused, stages: [stage('history', 0)] }, 3), null)).toBeNull();
+    });
+    it('says nothing changed when nothing did', () => {
+      expect(catchUpLine(started, ended({ stages: [stage('map', 1)] }), '13 Nov')).toBe(
+        catchUpLine(r(), status(), '13 Nov'),
+      );
+    });
+    it('counts the pages alone when only pages were written', () => {
+      const line = catchUpLine(started, ended({ written: 2 }), null)!;
+      expect(line).toMatch(/\b2\b/);
+      expect(line).not.toMatch(/\b0\b/);
+    });
+    it('has no line while the build runs, or when it stopped with nothing done', () => {
+      expect(catchUpLine(started, status({ running: true, last: null }), '13 Nov')).toBeNull();
+      expect(catchUpLine(started, ended({ reason: 'provider' }), '13 Nov')).toBeNull();
+    });
+    it('gives a blocked catch-up its sentence alone', () => {
+      expect(catchUpLine(r({ blocked: 'Why not.' }), status(), null)).toBe('Why not.');
+    });
+  });
   describe('the tick', () => {
     const fin = (reason: string): NotesStatus => status({ last: { reason, message: 'x', spentUsd: 1, written: 2 } });
     const started = r({ changedFiles: 3, started: true });
@@ -1001,7 +1051,8 @@ describe('cardView: what is missing is said on the card', () => {
   it('adds it to the line about history left to read', () => {
     const v = prepared({ pendingHistory: 7, leftOut: { files: 1, parts: 0, outdated: 0 } });
     expect(v.status).toBe('history-left');
-    expect(v.stoppedLine!.text).toMatch(/7 pieces of history.*1 file /);
+    expect(v.stoppedLine!.text).toContain(HISTORY_UNREAD_LINE);
+    expect(v.stoppedLine!.text).toContain('1 file ');
   });
 
   it('says on an out-of-date card how many pages were declined, and offers Catch up', () => {
@@ -1120,7 +1171,7 @@ describe('cardView: code that could not be read, on a prepared project', () => {
 
   it.each(rows)('goes on from the code read before, with the button its line names: %s', (_name, over) => {
     const v = cardView(p, status({ notes, ...over }), null);
-    expect(v).toMatchObject({ fix: { kind: 'continue', label: 'Continue preparing' }, reason: 'WHY' });
+    expect(v).toMatchObject({ reason: 'WHY' });
     expect(v.fix).toEqual(cardView(project(), status({ notes, ...over }), null).fix);
   });
 
@@ -1132,5 +1183,70 @@ describe('cardView: code that could not be read, on a prepared project', () => {
 
   it('leaves the way in to a project with no agreement as it was', () => {
     expect(cardView(p, status({ notes, consent: null, usable: false }), null).fix).toMatchObject({ kind: 'prepare' });
+  });
+});
+
+describe('cardView: history left unread in a project that is ready', () => {
+  const notes = [note({ id: 'f', kind: 'feature', status: 'fresh' })];
+  const stop = (code: string): NotesStatus['last'] => ({
+    reason: 'finished',
+    message: '',
+    spentUsd: 0,
+    written: 0,
+    historyStop: { code, message: 'WHAT TO DO' },
+  });
+  const card = (over: Partial<NotesStatus>) => cardView(project(), status({ notes, ...over }), null);
+
+  it('says why it stopped, offers to read the rest, and announces it', () => {
+    const v = card({ pendingHistory: 5, last: stop('no credit') });
+    expect(v).toMatchObject({ statusText: 'Ready', start: 'start', startDisabled: false, ask: true });
+    expect(v.fix).toMatchObject({ label: 'Read the rest', disabled: false });
+    expect(v.stoppedLine).toEqual({ text: `${HISTORY_UNREAD_LINE} WHAT TO DO`, error: false });
+    expect(liveText(v, null)).toContain('WHAT TO DO');
+  });
+
+  // Only the account's history_waits turns the button into Catch up on changes.
+  it.each(['account:project_work_used', 'account:rate_limited'])('offers to read the rest after %s', (code) => {
+    expect(card({ pendingHistory: 5, last: stop(code) }).fix).toMatchObject({
+      kind: 'history',
+      label: 'Read the rest',
+    });
+  });
+
+  it('cannot be pressed while the meeting that paused it runs, and says why', () => {
+    const v = card({ pendingHistory: 5, last: stop('meeting'), blocked: 'WHY NOT NOW' });
+    expect(v.fix).toMatchObject({ label: 'Read the rest', disabled: true });
+    // The history's own line gives the meeting, so it is not said a second time, and the button is described by that line.
+    expect(v).toMatchObject({ blocked: null, fixSaysWhy: true });
+    expect(v.stoppedLine!.text).toContain('WHAT TO DO');
+    expect(v).toMatchObject({ start: 'start', ask: true });
+  });
+
+  it('counts the pieces that could not be read when none is waiting, and promises no button', () => {
+    const v = card({ historyLeftOut: 3 });
+    expect(v).toMatchObject({ status: 'ready', statusText: 'Ready', start: 'start', ask: true });
+    expect(v.stoppedLine).toMatchObject({ error: false });
+    expect(v.stoppedLine!.text).toContain('3 pieces');
+    expect(v.fix).toEqual(card({}).fix);
+    expect(card({ historyLeftOut: 1 }).stoppedLine!.text).toContain('1 piece');
+    expect(card({ historyLeftOut: 3, pendingHistory: 2 }).stoppedLine!.text).not.toContain('3 pieces');
+  });
+
+  // The reason names Read the rest, which these cards do not offer: their own button reads the history too.
+  it.each([
+    ['out of date', { notes: [note({ status: 'stale' })] }],
+    ['not finished', { missing: 2 }],
+  ])('keeps the button of a card that is %s, and mentions the history after its own line', (_name, over) => {
+    const without = card(over);
+    const v = card({ ...over, pendingHistory: 5, last: stop('no credit') });
+    expect(v.status).toBe(without.status);
+    expect(v.fix).toEqual(without.fix);
+    expect(v.stoppedLine!.text).toBe([without.stoppedLine?.text, HISTORY_UNREAD_LINE].filter(Boolean).join(' '));
+  });
+
+  it('keeps Continue preparing for a preparation that did not get to ready', () => {
+    const v = card({ pendingHistory: 5, last: { reason: 'error', message: 'E', spentUsd: 0, written: 0 } });
+    expect(v.fix).toMatchObject({ label: 'Continue preparing' });
+    expect(v.stoppedLine!.text).toBe('E');
   });
 });

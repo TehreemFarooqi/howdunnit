@@ -546,6 +546,7 @@ describe('an automatic Ask checks the destination once, after it takes the quest
         steps.push('write-out');
         return null;
       },
+      accountRun: () => null,
       noteAsked: () => {
         steps.push('noted');
         return () => undefined;

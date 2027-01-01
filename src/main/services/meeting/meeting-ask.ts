@@ -46,6 +46,7 @@ export type MeetingAskApi = Pick<
   | 'topicSettled'
   | 'writeOutAsk'
   | 'noteAsked'
+  | 'accountRun'
 >;
 
 export interface MeetingAskDeps {
@@ -188,8 +189,10 @@ export async function meetingAsk(
         ask: (args) => {
           // What the lookup found for this answer; the service counts a gap from it when the answer finishes (not when it fails or is cancelled).
           let prepared: AskPrepared | null = null;
+          const account = deps.meeting.accountRun();
           const wrapped: Parameters<typeof deps.ask>[0] = {
             ...args,
+            ...(account ? { account } : {}),
             onPrepared: (p) => {
               prepared = p;
             },

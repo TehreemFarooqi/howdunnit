@@ -57,7 +57,8 @@ describe('the history read of a preparation', () => {
     });
     expect(counted.reason).toBe('finished');
     const stage = counted.stages.find((s) => s.name === 'decisions')!;
-    expect([stage.inputTokens, stage.outputTokens]).toEqual([900, 90]);
-    expect(counted.spentUsd).toBeCloseTo(without.spentUsd + STEP_COST);
+    // A declined piece is tried twice, and both replies are paid for.
+    expect([stage.inputTokens, stage.outputTokens]).toEqual([1800, 180]);
+    expect(counted.spentUsd).toBeCloseTo(without.spentUsd + 2 * STEP_COST);
   });
 });

@@ -14,7 +14,7 @@ import {
 } from '../../../../src/main/services/notes/decision-mining';
 import { buildNotes } from '../../../../src/main/services/notes/build/orchestrator';
 import type { NotesBuildDeps } from '../../../../src/main/services/notes/build/types';
-import type { RunAgentOptions, RunAgentResult } from '../../../../src/main/services/llm/ai-sdk';
+import { runAgent, type RunAgentOptions, type RunAgentResult } from '../../../../src/main/services/llm/ai-sdk';
 import { EXTRACT_MODELS } from '../../../../src/shared/models';
 import { createFixtureProject, type Fixture } from '../../../helpers/fixture-project';
 import { guideAgent } from '../../../helpers/guide-agent';
@@ -211,7 +211,13 @@ describe('buildNotes with mining', () => {
       bodies.push(JSON.parse(await new Request(input, init).text()) as Record<string, unknown>);
       return new Response('{}', { status: 401 });
     });
+    // The guide's own requests, all refused; a build with no opening reads no history.
     await buildNotes(bdeps(store, { maxRetries: 0 }));
+    // The history's requests, beside a guide that is answered here.
+    const writer = fake({ mining: [], writer: [], order: [] });
+    await buildNotes(
+      bdeps(store, { maxRetries: 0, run: (o) => (o.instructions === MINING_INSTRUCTIONS ? runAgent(o) : writer(o)) }),
+    );
     const mining = bodies.filter((b) => b.max_tokens === MINING_MAX_OUTPUT_TOKENS);
     expect(mining).toHaveLength(1);
     expect(mining[0]).toMatchObject({ model: EXTRACT_MODELS.anthropic });
@@ -227,11 +233,19 @@ describe('buildNotes with mining', () => {
     const outer = new AbortController();
     let seen: AbortSignal | undefined;
     let startedAt = false;
+    let ready = false;
+    const abortOnceReady = (): void => {
+      if (ready && seen) outer.abort();
+    };
     const writer = fake({ mining: [], writer: [], order: [] });
     const r = await buildNotes(
       bdeps(store, {
         signal: outer.signal,
-        // The guide is answered at once; the mining call waits for the abort.
+        onProgress: (p) => {
+          ready ||= p.ready;
+          abortOnceReady();
+        },
+        // The guide is answered at once; the mining call waits for the abort, which comes once the project is ready.
         run: (o) =>
           o.instructions !== MINING_INSTRUCTIONS
             ? writer(o)
@@ -239,22 +253,23 @@ describe('buildNotes with mining', () => {
                 seen = o.signal;
                 startedAt = !!o.signal?.aborted;
                 o.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
-                setTimeout(() => outer.abort(), 10);
+                abortOnceReady();
               }),
       }),
     );
     expect(seen).toBeDefined();
     expect(startedAt).toBe(false);
     expect(seen?.aborted).toBe(true);
-    expect(r.reason).toBe('cancelled');
+    // The project was ready when the abort came: the build is finished, and says who stopped the history.
+    expect(r).toMatchObject({ reason: 'finished', historyStop: { code: 'cancelled' } });
     expect(store.decisions.all()).toHaveLength(0);
     store.close();
   });
 
   for (const reason of ['meeting', 'provider'] as const) {
     it(`stops the mining pass, not only the writer, when ${reason} changes after the first mining call`, async () => {
-      // Ten pieces: eight calls start at once, and none of the other two starts after the first one ends.
-      const store = openStore(10);
+      // More pieces than are ever open at once, so some are still waiting when the first call ends.
+      const store = openStore(24);
       const log: Log = { mining: [], writer: [], order: [] };
       let changed = false;
       let asked = 0;
@@ -274,9 +289,9 @@ describe('buildNotes with mining', () => {
         }),
       );
       expect(r.reason).toBe(reason);
-      expect(log.mining).toHaveLength(8);
+      expect(log.mining).toHaveLength(16);
       expect(log.order).toHaveLength(asked); // nothing is asked once it changed
-      expect(buildEpisodes(store)).toHaveLength(2); // the eight calls in flight were stored, the other two were not started
+      expect(buildEpisodes(store)).toHaveLength(24 - log.mining.length); // the calls in flight were stored, no other was started
       store.close();
     });
   }

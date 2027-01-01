@@ -2,9 +2,20 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as Collapse from '../../../src/renderer/overlay/hooks/useCollapse';
 import type * as Store from '../../../src/renderer/overlay/store';
 import type { MeetingStatus } from '../../../src/shared/types';
 
+const shape = vi.hoisted(() => ({ collapsed: false }));
+vi.mock('../../../src/renderer/overlay/hooks/useCollapse', async (importOriginal) => {
+  const real = await importOriginal<typeof Collapse>();
+  return {
+    useCollapse: (signals: Parameters<typeof real.useCollapse>[0]) => {
+      const out = real.useCollapse(signals);
+      return shape.collapsed ? { ...out, shape: { ...out.shape, collapsed: true } } : out;
+    },
+  };
+});
 vi.mock('../../../src/renderer/overlay/audio/meeting-capture', () => ({
   beginCapture: vi.fn(),
   endCapture: vi.fn(),
@@ -27,7 +38,7 @@ import { useOverlayStore } from '../../../src/renderer/overlay/store';
 import { barSettingsView } from '../../../src/shared/bar-settings';
 import { MIC_UNAVAILABLE_NOTICE } from '../../../src/shared/audio';
 import { DEFAULT_SETTINGS } from '../../../src/shared/constants';
-import { AUTO_PAUSED_LINE } from '../../../src/renderer/overlay/status';
+import { AUTO_PAUSED_LINE, pausedLine } from '../../../src/renderer/overlay/status';
 
 const T0 = Date.UTC(2026, 0, 1);
 const initial = useOverlayStore.getState();
@@ -54,6 +65,7 @@ beforeAll(() => {
 });
 afterAll(() => vi.useRealTimers());
 beforeEach(() => {
+  shape.collapsed = false;
   useOverlayStore.setState(initial, true);
 });
 
@@ -127,5 +139,15 @@ describe('the bar page in its states', () => {
     for (const id of ['pc-control', 'mic-control', 'pc-menu-button', 'mic-menu-button', 'ask-heard', 'ask-open'])
       expect(disabled(page, id)).toBe(true);
     expect(has(page, 'meeting-stop')).toBe(true);
+  });
+});
+
+describe('the page as the tile while the meeting is paused', () => {
+  it('announces the pause in a status of its own', () => {
+    shape.collapsed = true;
+    useOverlayStore.getState().setMeeting({ ...listening, paused: { sources: ['pc'], minutes: 30 } }, T0);
+    const page = html();
+    expect(has(page, 'bar-tile')).toBe(true);
+    expect(page).toMatch(new RegExp(`role="status"[^>]*>${pausedLine(30)}<`));
   });
 });

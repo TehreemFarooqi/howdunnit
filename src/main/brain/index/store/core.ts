@@ -12,9 +12,13 @@ export const isFtsQueryError = (err: unknown): boolean =>
   (err as { code?: unknown } | null)?.code === 'ERR_SQLITE_ERROR' &&
   ((err as { errcode?: number }).errcode ?? -1) % 256 === 1;
 
-/** Open settings. `waitForLockMs` replaces the default busy timeout once the index is open (0: fail at once on a lock). */
+/**
+ * Open settings. `waitForLockMs` replaces the default busy timeout once the index is open (0: fail at once on a lock).
+ * `cacheMb` replaces SQLite's page cache of 2 MB, for a connection that writes a whole index.
+ */
 export interface StoreOptions {
   waitForLockMs?: number;
+  cacheMb?: number;
 }
 
 /** The database handle with its statement cache and transactions. */
@@ -36,6 +40,8 @@ export class StoreCore {
       openSchema(this.db);
       if (opts.waitForLockMs !== undefined)
         this.db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(opts.waitForLockMs))}`);
+      // A negative cache_size is a size in KiB, not a number of pages.
+      if (opts.cacheMb !== undefined) this.db.exec(`PRAGMA cache_size = -${Math.floor(opts.cacheMb * 1024)}`);
     } catch (err) {
       this.db.close(); // a file that is not a database, or an index this version cannot read, must not stay locked
       throw err;

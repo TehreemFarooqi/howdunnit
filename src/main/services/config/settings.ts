@@ -28,7 +28,8 @@ function projectsFromAnotherSystem(projects: DeepPartial<Settings>['projects'], 
   for (const project of projects) {
     if (!project?.id || !project.name || !project.path) continue;
     if (!isAbsoluteProjectPath(project.path, rules)) {
-      foreign.push({ id: project.id, name: project.name, path: project.path });
+      const { id, name, path, accountProject } = project;
+      foreign.push({ id, name, path, ...(accountProject ? { accountProject } : {}) });
     }
   }
   return foreign;

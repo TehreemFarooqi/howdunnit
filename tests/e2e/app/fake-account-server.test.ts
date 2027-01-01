@@ -47,11 +47,11 @@ describe('the fake account server', () => {
       status: 'active',
       plan: { id: 'starter', name: 'Starter' },
       limits: { projects: 2 },
-      used: { typedQuestions: 0 },
+      used: { meetingMinutes: 0 },
     });
-    server.setUsage({ typedQuestions: 7 });
+    server.setUsage({ meetingMinutes: 7 });
     server.setLimits({ projects: 3 });
-    expect(await get()).toMatchObject({ limits: { projects: 3 }, used: { typedQuestions: 7 } });
+    expect(await get()).toMatchObject({ limits: { projects: 3 }, used: { meetingMinutes: 7 } });
   });
 
   it('a payment made on the website pays for the account with a subscription behind the plan, and no plan or checkout route is served', async () => {
@@ -76,15 +76,36 @@ describe('the fake account server', () => {
       expect((await fetch(`${server.url}${path}`, opts)).status).toBe(404);
   });
 
+  it('states a next month and a renewal that are still ahead', async () => {
+    server = await startFakeAccountServer();
+    server.pay();
+    const read = (await (
+      await fetch(`${server.url}/app/account`, { headers: { 'x-api-key': server.token } })
+    ).json()) as { resetsAt: string; billing: { renewsAt: string } };
+    expect(Date.parse(read.resetsAt)).toBeGreaterThan(Date.now());
+    expect(Date.parse(read.billing.renewsAt)).toBeGreaterThan(Date.now());
+  });
+
   it('answers a message request with a plan refusal when told to', async () => {
     server = await startFakeAccountServer();
-    server.setMessagesRefusal('typed_questions_used');
+    server.setMessagesRefusal('allowance_used');
     const r = await fetch(`${server.url}/v1/messages`, {
       method: 'POST',
       headers: { 'x-api-key': server.token },
       body: '{}',
     });
     expect(r.status).toBe(402);
-    expect(await r.json()).toEqual({ type: 'error', error: { type: 'typed_questions_used' } });
+    expect(await r.json()).toEqual({ type: 'error', error: { type: 'allowance_used' } });
+  });
+
+  it('refuses listening for used-up answers with the status the real server gives', async () => {
+    server = await startFakeAccountServer();
+    server.setListenRefusal('answers_used');
+    const r = await fetch(`${server.url}/listen/token`, {
+      method: 'POST',
+      headers: { 'x-api-key': server.token },
+      body: '{}',
+    });
+    expect(r.status).toBe(402);
   });
 });

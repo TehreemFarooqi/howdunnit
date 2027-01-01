@@ -55,13 +55,15 @@ export default defineConfig({
         // Rule: a module imported by both test entries would land in out/main/chunks, which ships. Keep every file
         // under tests/e2e/app and tests/built/app used by one entry only; tests/built/packaged-files.test.ts scans the
         // shipped files for test doubles.
-        // Four entries: the app, the index worker that services/project/indexer.ts starts from
-        // out/main/brain-worker.js, and the two test entries built to out/main/testing/: install.js (the end-to-end
-        // test doubles from tests/e2e/app, loaded only by src/main/test-loader.ts) and the notes smoke script that
-        // tests/built/notes-smoke.test.ts runs. package.json build.files leaves that folder out of the installer.
+        // Five entries: the app, the index worker that services/project/indexer.ts starts from
+        // out/main/brain-worker.js, the parse thread the index worker starts from out/main/session-worker.js, and the two
+        // test entries built to out/main/testing/: install.js (the end-to-end test doubles from tests/e2e/app, loaded only
+        // by src/main/test-loader.ts) and the notes smoke script that tests/built/notes-smoke.test.ts runs.
+        // package.json build.files leaves that folder out of the installer.
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
           'brain-worker': resolve(__dirname, 'src/main/brain/index-worker.ts'),
+          'session-worker': resolve(__dirname, 'src/main/brain/session-worker.ts'),
           'testing/install': resolve(__dirname, 'tests/e2e/app/install.ts'),
           'testing/notes-smoke': resolve(__dirname, 'tests/built/app/notes-smoke.ts'),
         },

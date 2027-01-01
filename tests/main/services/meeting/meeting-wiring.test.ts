@@ -269,14 +269,45 @@ describe('the real meeting wiring (getMeeting)', () => {
   it('a meeting tells a repeat with the vector the local model makes of the question', async () => {
     await load();
     const { realMeetingDeps } = await import('../../../../src/main/services/meeting/meeting-wiring');
-    const { runDeps } = await import('../../../../src/main/services/meeting/meeting-run');
+    const { runDeps, noCounts } = await import('../../../../src/main/services/meeting/meeting-run');
     const shared = {
       meeting: () => ({ activeTopic: () => ({ ids: [] as string[], titles: [] as string[] }) }),
-      notes: () => ({ llmGap: () => null }),
+      notes: () => ({ llmGap: () => null, meetingEnded: () => {} }),
     };
-    const vector = await runDeps(realMeetingDeps(shared)).questionVector?.('q?', new AbortController().signal);
+    const vector = await runDeps(realMeetingDeps(shared), null, noCounts()).questionVector?.(
+      'q?',
+      new AbortController().signal,
+    );
     expect(vector).toEqual(new Float32Array([1]));
     expect(h.questionVector).toHaveBeenCalledExactlyOnceWith('q?');
+  });
+
+  it('says an answer is being written while one is', async () => {
+    await load();
+    const { realMeetingDeps } = await import('../../../../src/main/services/meeting/meeting-wiring');
+    const { askTracker } = await import('../../../../src/main/services/ask/ask-tracker');
+    const shared = {
+      meeting: () => ({ activeTopic: () => ({ ids: [] as string[], titles: [] as string[] }) }),
+      notes: () => ({ llmGap: () => null, meetingEnded: () => {} }),
+    };
+    const deps = realMeetingDeps(shared);
+    expect(deps.answering?.()).toBe(false);
+    const token = askTracker.begin({ isDestroyed: () => false, send: () => {} }, 'x');
+    expect(deps.answering?.()).toBe(true);
+    askTracker.end(token);
+    expect(deps.answering?.()).toBe(false);
+  });
+
+  it('the notes are told when a meeting has ended', async () => {
+    await load();
+    const { realMeetingDeps } = await import('../../../../src/main/services/meeting/meeting-wiring');
+    const meetingEnded = vi.fn();
+    const shared = {
+      meeting: () => ({ activeTopic: () => ({ ids: [] as string[], titles: [] as string[] }) }),
+      notes: () => ({ llmGap: () => null, meetingEnded }),
+    };
+    realMeetingDeps(shared).onEnded();
+    expect(meetingEnded).toHaveBeenCalledOnce();
   });
 
   it('realMeetingDeps.autoAnswer follows the live setting across platforms and capture sources', async () => {
@@ -284,7 +315,7 @@ describe('the real meeting wiring (getMeeting)', () => {
     const { realMeetingDeps } = await import('../../../../src/main/services/meeting/meeting-wiring');
     const shared = {
       meeting: () => ({ activeTopic: () => ({ ids: [] as string[], titles: [] as string[] }) }),
-      notes: () => ({ llmGap: () => null }),
+      notes: () => ({ llmGap: () => null, meetingEnded: () => {} }),
     };
     const answer = (source?: 'synthetic' | 'loopback' | 'silent') => {
       const fn = realMeetingDeps(shared, source === undefined ? {} : { captureSource: source }).autoAnswer;
@@ -651,14 +682,14 @@ describe('the real meeting wiring (getMeeting)', () => {
     expect(started()).toBe(true);
   });
 
-  it('End by the user closes the bar and tells nobody', async () => {
+  it('End by the user closes the bar and tells the main window, with no message', async () => {
     const { getMeeting, registerMeetingIpc } = await load();
     registerMeetingIpc();
     await agree();
     await getMeeting().start(OVERLAY);
     getMeeting().stop();
     expect(h.closeBar).toHaveBeenCalledOnce();
-    expect(h.mainSend).not.toHaveBeenCalled();
+    expect(h.mainSend).toHaveBeenCalledExactlyOnceWith(IPC.evMeetingEnded, { message: null });
   });
 });
 

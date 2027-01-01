@@ -1,3 +1,4 @@
+import { buildEpisodes } from '../../../../../src/main/brain/understand/episodes';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NoteTree } from '../../../../../src/main/brain/understand/tree';
 import { buildNotes, ERROR_TEXT } from '../../../../../src/main/services/notes/build/orchestrator';
@@ -115,8 +116,8 @@ describe('the room for the code of the guide', () => {
     for (const p of PARTS.slice(1)) expect(tree.node(p.title.toLowerCase())).toBeDefined();
     expect(tree.node(PARTS[0].title.toLowerCase())).toBeFalsy();
     expect(tree.node('settings')).toBeDefined();
-    // The pass over the history that follows the guide ran before the run ended.
-    expect(out.stages.map((s) => s.name)).toContain('history');
+    // The history was read before the run ended.
+    expect(buildEpisodes(store)).toEqual([]);
 
     const again = guideAgent();
     expect((await buildNotes(buildDeps(store, { run: again.run }))).reason).toBe('finished');

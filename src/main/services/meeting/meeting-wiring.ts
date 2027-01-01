@@ -1,3 +1,4 @@
+import { startRun } from '../account/run-log';
 import { randomUUID } from 'node:crypto';
 import { LISTEN_UNREACHABLE_SENTENCE } from '../../../shared/account-reasons';
 import { listensThroughAccount } from '../../../shared/account-listening';
@@ -22,6 +23,7 @@ import { getLlmProvider } from '../llm/registry';
 import { openFailedMessage, type MeetingService, type MeetingDeps, type MeetingEnd } from './meeting';
 import { MSG_NOT_STARTED, createAgreementStore, type AgreementStore, type LiveInputs } from './meeting-agreement';
 import { endMeetingAnswer } from './meeting-ask';
+import type { SilenceLimits } from './meeting-silence';
 import type { NotesService } from '../notes/notes';
 import { indexPathFor, readProject, setActiveProject } from '../project/projects';
 import { askQuestionCall, defaultQuestionCallDeps } from './question-call';
@@ -41,6 +43,7 @@ function sendToOverlay(channel: string, payload: unknown): void {
 export interface MeetingOverrides {
   captureSource?: CaptureSource;
   sttProviderId?: string;
+  silenceLimits?: SilenceLimits;
 }
 
 /** Answers use the account in the Store build, so meetings listen through it: Deepgram, paid by Howdunnit, no key of the user's. */
@@ -108,13 +111,13 @@ export const realWindows = (): MeetingWindows => ({
 });
 
 /**
- * What the service reports when a meeting ends or a start fails. An end with a reason goes to the main window, which shows it; a plain
- * end (the user pressed End) sends nothing. The bar is asked to close either way, and a failure to tell the main window never keeps it open.
+ * What the service reports when a meeting ends or a start fails. Every end goes to the main window, which reads the projects again and
+ * shows the reason when there is one. The bar is asked to close either way, and a failure to tell the main window never keeps it open.
  */
 export function meetingEndHook(w: Pick<MeetingWindows, 'closeBar' | 'sendToMain'>): (end: MeetingEnd) => void {
   return (end) => {
     try {
-      if (end.message !== null) w.sendToMain(IPC.evMeetingEnded, { message: end.message } satisfies MeetingEnded);
+      w.sendToMain(IPC.evMeetingEnded, { message: end.message } satisfies MeetingEnded);
     } finally {
       w.closeBar();
     }
@@ -129,7 +132,7 @@ const callContext = new Map<string, { projectName: string }>();
  */
 export interface MeetingShared {
   meeting(): Pick<MeetingService, 'activeTopic'>;
-  notes(): Pick<NotesService, 'llmGap'>;
+  notes(): Pick<NotesService, 'llmGap' | 'meetingEnded'>;
 }
 
 /** The meeting service's real dependencies. Nothing here touches Electron until a meeting is started. */
@@ -141,10 +144,11 @@ export function realMeetingDeps(
   return {
     overlayId: overlayWebContentsId,
     // Read at each start. In account mode each meeting gets its own number, and each stream it opens asks the account server for a pass.
-    sttProvider: () => {
+    sttProvider: (meetingId = randomUUID()) => {
       const inner = sttProviderNow(o);
-      return listensNow() ? accountListening(inner, createListenClient(), { meetingId: randomUUID() }) : inner;
+      return listensNow() ? accountListening(inner, createListenClient(), { meetingId }) : inner;
     },
+    startRun: (projectId) => startRun('meeting', projectId),
     sttName: () => sttProviderNow(o).name,
     openFailedMessage: () => (listensNow() ? LISTEN_UNREACHABLE_SENTENCE : openFailedMessage(sttProviderNow(o).name)),
     hasKey: () => liveInputs(shared.notes, o).hasKey,
@@ -158,7 +162,9 @@ export function realMeetingDeps(
       meetingEndHook(windows)(end);
     },
     captureSource: () => o.captureSource ?? 'loopback',
+    ...(o.silenceLimits ? { silenceLimits: o.silenceLimits } : {}),
     windowChars: () => settings().get().transcript.windowChars,
+    answering: () => askTracker.isBusy(),
     emitState: (s) => sendToOverlay(IPC.evMeetingState, s),
     emitTranscript: (t) => sendToOverlay(IPC.evMeetingTranscript, t),
     // The main window hides when the meeting is listening (never at starting, so a failed start leaves it on screen), before the
@@ -176,17 +182,19 @@ export function realMeetingDeps(
       callContext.clear();
       endMeetingAnswer();
       lookups.endMeeting();
+      // A preparation the meeting paused goes on.
+      shared.notes().meetingEnded();
     },
     autoAnswer: () => settings().get().meeting.autoAnswer,
     // The question call goes out from main, to the answers provider, on its fast model; the service decides when. The project is
     // the meeting's own (the service passes it), never the active project as the settings have it now.
-    questionCall: ({ projectId, ...request }, signal) => {
+    questionCall: ({ projectId, ...request }, signal, account) => {
       let context = callContext.get(projectId);
       if (!context) {
         context = callContextForProject(projectId);
         callContext.set(projectId, context);
       }
-      return askQuestionCall(defaultQuestionCallDeps(), { ...context, ...request }, signal);
+      return askQuestionCall(defaultQuestionCallDeps(account), { ...context, ...request }, signal);
     },
     questionVector: (query, signal) =>
       lookups.questionVector(query, { embedder: loadedEmbedder(), ms: SEMANTIC_ASK_MS, signal }),
@@ -197,13 +205,13 @@ export function realMeetingDeps(
       void lookups.warm(indexPathFor(projectId), 'meeting');
     },
     // One request at meeting start loads the answers provider's prompt cache with the answer rules and the overview of the notes: no speech in it.
-    warmCache: (projectId, signal) => warmAnswerCache(projectId, signal, defaultWarmDeps()),
+    warmCache: (projectId, signal, account) => warmAnswerCache(projectId, signal, defaultWarmDeps(account)),
     answerDestination: () => answerDestination(settings().get().llm),
     onAutoPaused: () => sendToOverlay(IPC.evAutoPaused, undefined),
     onAutoQuestion: () => sendToOverlay(IPC.evAutoAnswer, undefined),
     // An answer started at the speech service's early end-of-turn signal runs in main and is held there; the bar hears of it only when the turn
     // is confirmed. It is never started while another answer is being written: the runner has one answer in flight, and a new one would end it.
-    startEarlyAnswer: ({ projectId, query, heard }) => {
+    startEarlyAnswer: ({ projectId, query, heard, account }) => {
       if (askTracker.isBusy()) return null;
       const workingContext = shared.meeting().activeTopic().ids;
       return startEarlyAnswer({
@@ -213,6 +221,7 @@ export function realMeetingDeps(
             question: query,
             heard,
             written: true,
+            ...(account ? { account } : {}),
             ...(workingContext.length > 0 ? { workingContext } : {}),
             ...args,
           }),

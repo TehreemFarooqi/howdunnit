@@ -1,6 +1,7 @@
 import { BrowserWindow } from 'electron';
 import { barSettingsView } from '../../shared/bar-settings';
 import { IPC } from '../../shared/ipc-contract';
+import { mainSettingsView } from '../../shared/main-settings';
 import { settings } from '../services/config/settings';
 import { audioTestWindowId } from '../windows/audio-test-window';
 import { mainWindowId } from '../windows/main-window';
@@ -19,7 +20,7 @@ export function watchSettingsBroadcast(policy: SenderPolicy): void {
         ) {
           win.webContents.send(
             IPC.evSettingsChanged,
-            win.webContents.id === mainWindowId() ? next : barSettingsView(next),
+            win.webContents.id === mainWindowId() ? mainSettingsView(next) : barSettingsView(next),
           );
         }
       } catch {

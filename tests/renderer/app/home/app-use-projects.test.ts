@@ -222,10 +222,11 @@ describe('endedJobs', () => {
 });
 
 describe('watchRefreshTriggers', () => {
-  it('reads the statuses again on a progress event and on a settings change, and stops on cleanup', () => {
+  it("reads the statuses again on a progress event, on a settings change and at a meeting's end, and stops on cleanup", () => {
     const progress: Array<(p: unknown) => void> = [];
     const settings: Array<(s: unknown) => void> = [];
-    const offs = { progress: 0, settings: 0 };
+    const ended: Array<() => void> = [];
+    const offs = { progress: 0, settings: 0, ended: 0 };
     const api = {
       onProjectProgress: (cb: (p: never) => void) => {
         progress.push(cb as (p: unknown) => void);
@@ -237,6 +238,12 @@ describe('watchRefreshTriggers', () => {
         settings.push(cb as (s: unknown) => void);
         return () => {
           offs.settings++;
+        };
+      },
+      onMeetingEnded: (cb: (e: never) => void) => {
+        ended.push(cb as () => void);
+        return () => {
+          offs.ended++;
         };
       },
     };
@@ -254,8 +261,10 @@ describe('watchRefreshTriggers', () => {
     expect(refreshes).toBe(1);
     settings[0]({});
     expect(refreshes).toBe(2);
+    ended[0]();
+    expect(refreshes).toBe(3);
     off();
-    expect(offs).toEqual({ progress: 1, settings: 1 });
+    expect(offs).toEqual({ progress: 1, settings: 1, ended: 1 });
   });
 
   it('reads the statuses again when a job starts or changes phase, not on every file', () => {
@@ -266,6 +275,7 @@ describe('watchRefreshTriggers', () => {
         return () => {};
       },
       onSettingsChanged: () => () => {},
+      onMeetingEnded: () => () => {},
     };
     const seen: unknown[] = [];
     let refreshes = 0;
@@ -295,6 +305,7 @@ describe('watchRefreshTriggers and a job that ends', () => {
         return () => {};
       },
       onSettingsChanged: () => () => {},
+      onMeetingEnded: () => () => {},
     };
     let refreshes = 0;
     const watch = watchRefreshTriggers(
@@ -315,12 +326,13 @@ describe('watchRefreshTriggers and a job that ends', () => {
 });
 
 describe('the hook uses watchRefreshTriggers', () => {
-  it('the preload bridge offers both subscriptions the function takes', async () => {
+  it('the preload bridge offers the subscriptions the function takes', async () => {
     await import('../../../../src/preload/index');
     expect(h.exposed).toHaveLength(1);
     expect(h.exposed[0]).toMatchObject({
       onProjectProgress: expect.any(Function),
       onSettingsChanged: expect.any(Function),
+      onMeetingEnded: expect.any(Function),
     });
   });
 });

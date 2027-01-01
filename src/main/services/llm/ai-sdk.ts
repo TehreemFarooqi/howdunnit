@@ -2,6 +2,7 @@
 // Rules: an explicit provider instance with the key passed in by main, an explicit base URL (so the provider never
 // reads ANTHROPIC_* from the environment), telemetry off, a model object and never a bare model-id string,
 // and no temperature.
+import { runHeaders, type RunTag } from './provider';
 import type {
   asSchema as AsSchema,
   jsonSchema as JsonSchema,
@@ -108,8 +109,8 @@ export interface RunAgentOptions {
   stream?: boolean;
   /** Called when the reply of a streamed call begins: the server has taken the request. */
   onReply?: () => void;
-  /** Extra request headers for every call of the run. Sent only to the account provider; any other provider ignores them. */
-  headers?: Record<string, string>;
+  /** The account run these calls belong to. Sent only to the account provider. */
+  run?: RunTag;
 }
 
 export interface RunAgentResult {
@@ -322,7 +323,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
     abortSignal: opts.signal,
     maxRetries: opts.maxRetries,
     maxOutputTokens: opts.maxOutputTokens,
-    ...(opts.headers && isAccountProviderId(opts.provider) ? { headers: opts.headers } : {}),
+    ...(opts.run && isAccountProviderId(opts.provider) ? { headers: runHeaders(opts.run) } : {}),
     ...(!opts.capabilities.cachedAgentSteps || opts.cache === false ? {} : { prepareStep: cachedStep }),
     // The Responses API stores requests by default; notes builds send project files, so ask OpenAI not to keep them.
     ...(opts.capabilities.storeOptOut ? { providerOptions: { openai: { store: false } } } : {}),

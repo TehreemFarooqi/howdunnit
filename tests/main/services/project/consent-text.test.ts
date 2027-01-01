@@ -349,6 +349,12 @@ describe('account mode: where the data goes and who is billed', () => {
   });
 });
 
+// A build on the account also sends the run it belongs to.
+it('the account sheet does not say that nothing else is sent', () => {
+  const account = { providerId: 'howdunnit', providerName: 'Howdunnit account', pricing: 'known' } as const;
+  expect(all(account)).not.toMatch(/nothing else is sent/i);
+});
+
 describe('the line about changing the provider is true in each build', () => {
   afterEach(() => {
     vi.resetModules();

@@ -20,6 +20,8 @@ vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false }, safe
 // The account provider exists only in the Store build.
 vi.mock('../../../../src/shared/flavour', () => ({ FLAVOUR: 'store', accountAvailable: () => true }));
 
+import type { AccountRun } from '../../../../src/main/services/account/run-log';
+import type { RunKind, RunTag } from '../../../../src/main/services/llm/provider';
 import { sendFeedback } from '../../../../src/main/services/account/feedback-client';
 import { createListenClient } from '../../../../src/main/services/account/listen-client';
 import { buildCachePrefixRequest, prepareAsk } from '../../../../src/main/brain/answer/pipeline';
@@ -43,28 +45,20 @@ const HOST = 'https://api.howdunnit.com';
 const SONNET = 'claude-sonnet-5-5';
 const HAIKU = 'claude-haiku-5-5';
 const FIXTURES = '../../../fixtures/hosted-requests';
-/** The only requests that carry the page key: those that write parts of the guide, asked for again too. */
-const PAGE_WRITES: readonly string[] = ['notes-guide-parts', 'notes-guide-refresh'];
-const carriesPageKey = (rec: Record): boolean => Object.keys(rec.headers).includes('x-howdunnit-page');
-
 afterEach(() => vi.unstubAllGlobals());
 
 type Record = { method: string; path: string; headers: { [name: string]: string }; body?: unknown };
 
 /** Headers a gateway can check by value; every other value is only noted as present. */
-const LITERAL_HEADERS = new Set(['anthropic-version', 'anthropic-beta']);
-const PAGE_HEADER = 'x-howdunnit-page';
-/** One page key or several separated by commas, each `new:` or `update:` and 32 hex digits; the digits are random. */
-const pageKeyForm = (value: string): string =>
-  value
-    .split(',')
-    .map((key) => key.replace(/^(new|update):[0-9a-f]{32}$/, '$1:<hex32>'))
-    .join(',');
-/** The record without how many keys its page header has, which follows the number of parts a call writes. */
-const anyKeyCount = (rec: Record): Record => {
-  const key = rec.headers[PAGE_HEADER]?.split(',')[0].replace(/^(new|update):/, '');
-  return key === undefined ? rec : { ...rec, headers: { ...rec.headers, [PAGE_HEADER]: key } };
-};
+const LITERAL_HEADERS = new Set(['anthropic-version', 'anthropic-beta', 'x-howdunnit-run']);
+
+/** Fixed example numbers: every model request names the run it belongs to. */
+const runOf = (kind: RunKind): RunTag => ({
+  kind,
+  id: '11111111-1111-4111-8111-111111111111',
+  project: 'ab'.repeat(16),
+});
+const accountRun = (kind: RunKind): AccountRun => ({ tag: runOf(kind), refused: () => {}, end: () => {} });
 /** The SDKs' own identification headers change with their versions and the machine; they are not part of the allowlist. */
 const SKIPPED = (name: string): boolean => name === 'user-agent' || name.startsWith('x-stainless-');
 
@@ -78,8 +72,7 @@ async function recordOf(input: RequestInfo | URL, init?: RequestInit): Promise<R
   const headers: { [name: string]: string } = {};
   for (const [name, value] of [...req.headers.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     if (name === 'x-api-key' || SKIPPED(name)) continue;
-    if (name === PAGE_HEADER) headers[name] = pageKeyForm(value);
-    else headers[name] = LITERAL_HEADERS.has(name) ? value : '<string>';
+    headers[name] = LITERAL_HEADERS.has(name) ? value : '<string>';
   }
   const text = req.method === 'GET' ? '' : await req.text();
   return {
@@ -154,7 +147,13 @@ const textReply = (): Response =>
     { status: 200, headers: { 'content-type': 'application/json' } },
   );
 
-const ctx = () => ({ apiKey: TOKEN, baseURL: HOST, maxRetries: 0, signal: new AbortController().signal });
+const ctx = (kind: RunKind) => ({
+  apiKey: TOKEN,
+  baseURL: HOST,
+  maxRetries: 0,
+  signal: new AbortController().signal,
+  run: runOf(kind),
+});
 
 async function drain(events: AsyncIterable<unknown>): Promise<void> {
   for await (const _ of events) void _;
@@ -270,7 +269,7 @@ describe('the requests the account provider sends', () => {
   it('answer: a typed question, answered at the hosted ceiling', async () => {
     const seen = stubFetch(textStream);
     const req = answerRequest();
-    await drain(howdunnitProvider.stream(req, ctx()));
+    await drain(howdunnitProvider.stream(req, ctx('typed')));
     expect(seen).toHaveLength(1);
     expect(seen[0].path).toBe('/v1/messages');
     await snapshot('answer', seen[0]);
@@ -278,13 +277,15 @@ describe('the requests the account provider sends', () => {
 
   it('answer-meeting: a heard question carries the cache lifetime and the effort', async () => {
     const seen = stubFetch(textStream);
-    await drain(howdunnitProvider.stream(answerRequest(['Others: where is the queue']), ctx()));
+    await drain(howdunnitProvider.stream(answerRequest(['Others: where is the queue']), ctx('meeting')));
     await snapshot('answer-meeting', seen[0]);
   });
 
   it('answer-meeting-haiku: Haiku chosen for answers turns thinking off and sends no effort', async () => {
     const seen = stubFetch(textStream);
-    await drain(howdunnitProvider.stream({ ...answerRequest(['Others: where is the queue']), model: HAIKU }, ctx()));
+    await drain(
+      howdunnitProvider.stream({ ...answerRequest(['Others: where is the queue']), model: HAIKU }, ctx('meeting')),
+    );
     await snapshot('answer-meeting-haiku', seen[0]);
   });
 
@@ -293,7 +294,7 @@ describe('the requests the account provider sends', () => {
     const s = syntheticNotes();
     const req = buildCachePrefixRequest(s, { projectDir: 'x', model: SONNET, nativeCitations: true });
     s.close();
-    await drain(howdunnitProvider.stream(req!, ctx()));
+    await drain(howdunnitProvider.stream(req!, ctx('meeting')));
     await snapshot('warm', seen[0]);
   });
 
@@ -334,7 +335,7 @@ describe('the requests the account provider sends', () => {
       {
         target: () => ({ providerId: 'howdunnit', model: HAIKU }),
         getProvider: () => howdunnitProvider,
-        contextFor: () => ({ apiKey: TOKEN, baseURL: HOST }),
+        contextFor: () => ({ apiKey: TOKEN, baseURL: HOST, run: runOf('meeting') }),
       },
       { kind: 'turn', projectName: 'demo', before: [], turn: 'where is the queue?' },
       new AbortController().signal,
@@ -372,18 +373,19 @@ describe('the requests the account provider sends', () => {
       const store = codeStore();
       seed(store, 1);
       try {
-        const prepare = () =>
+        const prepare = (kind: 'preparation' | 'catch_up') =>
           buildNotes(
             buildDeps(store, {
+              account: accountRun(kind),
               run: agent.run,
               redact: noRedact,
               llm: () => ({ provider: 'howdunnit', model: SONNET, apiKey: TOKEN, baseURL: HOST, pricing: 'unknown' }),
               currentProvider: () => 'howdunnit',
             }),
           );
-        expect((await prepare()).reason).toBe('finished');
+        expect((await prepare('preparation')).reason).toBe('finished');
         outOfDate(store, 'queue');
-        expect((await prepare()).reason).toBe('finished');
+        expect((await prepare('catch_up')).reason).toBe('finished');
       } finally {
         store.close();
       }
@@ -406,10 +408,9 @@ describe('the requests the account provider sends', () => {
         expect(seen).toHaveLength(1);
         expect(seen[0].path).toBe('/v1/messages');
         const name = FIXTURE_OF[kind];
-        expect(carriesPageKey(seen[0]), name).toBe(PAGE_WRITES.includes(name));
-        // The first call of a kind is recorded; every later one has its shape, whatever the number of its page keys.
+        // The first call of a kind is recorded; every later one has its shape.
         const first = recorded.get(name);
-        if (first) expect(anyKeyCount(seen[0]), name).toEqual(anyKeyCount(first));
+        if (first) expect(seen[0], name).toEqual(first);
         else {
           recorded.set(name, seen[0]);
           await snapshot(name, seen[0]);

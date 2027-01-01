@@ -103,26 +103,25 @@ afterEach(() => {
 });
 
 describe('runAgent request headers', () => {
-  const HEADER = 'x-howdunnit-page';
-  const headerSeen = (): string | null => new Headers(fetchSpy.mock.calls[0][1].headers).get(HEADER);
+  const run = { kind: 'preparation' as const, id: '00000000-0000-4000-8000-000000000001', project: 'ab'.repeat(16) };
+  const headerSeen = (): string | null => new Headers(fetchSpy.mock.calls[0][1].headers).get('x-howdunnit-run');
 
-  it('sends the given headers with the account provider and ignores them for any other provider', async () => {
+  it('names the run to the account provider and to no other', async () => {
     vi.doMock('../../../../src/shared/flavour', () => ({ FLAVOUR: 'store', accountAvailable: () => true }));
     vi.resetModules();
     const { runAgent: runStore } = await import('../../../../src/main/services/llm/ai-sdk');
     stubFetch(text('done'));
-    await runStore({
-      ...base(),
-      provider: 'howdunnit',
-      baseURL: 'https://api.howdunnit.com',
-      headers: { [HEADER]: 'new:abc' },
-    });
-    expect(headerSeen()).toBe('new:abc');
+    await runStore({ ...base(), provider: 'howdunnit', baseURL: 'https://api.howdunnit.com', run });
+    expect(headerSeen()).toBe(`preparation:${run.id}:${run.project}`);
+    // The account build handing a run to any other provider sends it nowhere.
+    stubFetch(text('done'));
+    await runStore({ ...base(), run });
+    expect(headerSeen()).toBeNull();
     vi.doUnmock('../../../../src/shared/flavour');
     vi.resetModules();
 
     stubFetch(text('done'));
-    await runAgent({ ...base(), headers: { [HEADER]: 'new:abc' } });
+    await runAgent({ ...base(), run });
     expect(headerSeen()).toBeNull();
   });
 });

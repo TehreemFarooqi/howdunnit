@@ -155,6 +155,7 @@ describe('the bar shows both audio controls on every supported host', () => {
         onSubmit: noop,
         onCloseInput: noop,
         onEnd: noop,
+        onGoOn: noop,
         devicePanel: null,
         onSource: noop,
         onDevicePanel: noop,

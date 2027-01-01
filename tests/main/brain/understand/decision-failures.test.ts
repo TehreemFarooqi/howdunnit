@@ -76,7 +76,7 @@ function deps(store: Store, call: MiningDeps['call'], over: Partial<MiningDeps> 
 }
 
 describe('a rate limit in the decision pass', () => {
-  it('halves the calls in flight for the rest of the pass and tries the piece once more', async () => {
+  it('halves the calls in flight and tries the piece once more', async () => {
     const store = fresh();
     commits(
       store,
@@ -122,7 +122,8 @@ describe('a rate limit in the decision pass', () => {
     expect(seen.filter((n) => n === seen[0])).toHaveLength(2); // the piece that was limited was asked twice
     expect(seen.slice(0, 4)).toEqual([8, 7, 6, 5]);
     expect(afterLimit.length).toBeGreaterThan(0);
-    expect(Math.max(...afterLimit)).toBeLessThanOrEqual(2);
+    // Two at once after the slowdown, and three once two calls started after it are answered.
+    expect(Math.max(...afterLimit)).toBe(3);
     expect(r.malformed).toBe(0);
     expect(store.decisions.minedEpisodes().size).toBe(8);
   });
@@ -134,7 +135,7 @@ describe('a rate limit in the decision pass', () => {
       [1, 2, 3, 4].map((n) => ({ n })),
     );
     // rate limit, malformed, malformed, then good: counted as a failure it would be three in a row and the pass would stop.
-    const answers: Array<string | Error> = [rateLimit(), 'not json', 'not json', EMPTY, EMPTY, EMPTY];
+    const answers: Array<string | Error> = [rateLimit(), 'not json', 'not json', EMPTY, EMPTY, EMPTY, EMPTY];
     let at = 0;
     const call: MiningDeps['call'] = async () => {
       const a = answers[at++];
@@ -299,38 +300,38 @@ describe('pieces of history that keep failing', () => {
     return { order, call };
   }
 
-  it('reads a piece that failed once after every untried piece, and leaves it out after two failed tries', async () => {
+  it('reads a piece that failed in an earlier pass after every untried piece, and leaves it out after two failed tries', async () => {
     const store = fresh();
     commits(
       store,
       [1, 2, 3, 4, 5, 6, 7].map((n) => ({ n })),
     );
-    // Pass 1: 7 and 6 fail, 5 is good, 4 and 3 fail, 2 and 1 are good. At most two in a row, so the whole list is read.
-    const p1 = script(new Set([7, 6, 4, 3]));
+    // Pass 1: three failures in a row, so it gives up before any second try.
+    const p1 = script(new Set([5, 4, 3]));
     const r1 = await mineDecisions(deps(store, p1.call));
-    expect(p1.order).toEqual([7, 6, 5, 4, 3, 2, 1]);
-    expect(r1.malformed).toBe(4);
+    expect(p1.order).toEqual([7, 6, 5, 4, 3]);
+    expect(r1.malformed).toBe(3);
     expect([...store.decisions.failedEpisodes().keys()].sort()).toEqual(
-      [4, 3, 6, 7].map((n) => `commit:${sha(n)}`).sort(),
+      [3, 4, 5].map((n) => `commit:${sha(n)}`).sort(),
     );
-    expect(store.decisions.minedEpisodes().size).toBe(3); // a failed piece is not marked as read
+    expect(store.decisions.minedEpisodes().size).toBe(2); // a failed piece is not marked as read
 
     // Between the passes: piece 3's text changes, and a new, older piece 0 appears.
     commits(
       store,
       [0, 1, 2, 3, 4, 5, 6, 7].map((n) => ({ n, label: n === 3 ? 'revised' : undefined })),
     );
-    const p2 = script(new Set([7, 6, 4]));
+    const p2 = script(new Set([5, 4]));
     const r2 = await mineDecisions(deps(store, p2.call));
-    // Untried first (3 changed, then 0, newest first), then the pieces that failed once, newest first.
-    expect(p2.order).toEqual([3, 0, 7, 6, 4]);
-    expect(r2.leftOut).toBe(3); // 7, 6 and 4 have now failed twice
+    // Untried first (3 changed, then 2, 1 and 0, newest first), then the pieces that failed once.
+    expect(p2.order).toEqual([3, 2, 1, 0, 5, 4]);
+    expect(r2.leftOut).toBe(2); // 5 and 4 have now failed twice
     expect(r2.remaining).toBe(0);
 
     const p3 = script(new Set());
     const r3 = await mineDecisions(deps(store, p3.call));
-    expect(p3.order).toEqual([]); // the three are left out; every other piece is read
-    expect(r3).toMatchObject({ episodes: 0, leftOut: 3, remaining: 0 });
+    expect(p3.order).toEqual([]); // the two are left out; every other piece is read
+    expect(r3).toMatchObject({ episodes: 0, leftOut: 2, remaining: 0 });
   });
 
   it('makes a piece untried again when its text or the rules version changes', async () => {
@@ -485,9 +486,10 @@ describe('pieces of history that keep failing', () => {
   it('clears the failed tries of a piece once it is read', async () => {
     const store = fresh();
     commits(store, [{ n: 1 }]);
-    await mineDecisions(deps(store, script(new Set([1])).call));
-    expect(store.decisions.failedEpisodes().size).toBe(1);
-    await mineDecisions(deps(store, script(new Set()).call));
+    // The second try of the pass is the one that reads it.
+    let tries = 0;
+    await mineDecisions(deps(store, async () => ({ text: tries++ === 0 ? 'not json' : EMPTY, costUsd: 0 })));
+    expect(tries).toBe(2);
     expect(store.decisions.failedEpisodes().size).toBe(0);
     expect(store.decisions.minedEpisodes().size).toBe(1);
   });

@@ -1,3 +1,5 @@
+import type { AccountRun } from '../account/run-log';
+import { UserFacingError } from '../../ipc/user-facing-error';
 import {
   MIC_UNAVAILABLE_NOTICE,
   PC_UNAVAILABLE_NOTICE,
@@ -5,7 +7,8 @@ import {
   type AudioSourceTag,
   type SourceName,
 } from '../../../shared/audio';
-import { LISTEN_SENTENCES } from '../../../shared/account-reasons';
+import { listenSentence, type ListenReason } from '../../../shared/account-reasons';
+import { knownResetsAt } from '../account/reset-day';
 import { isMeetingRunning } from '../../../shared/meeting-state';
 import type { MeetingStatus, MeetingTranscript, Speaker, SttTurn } from '../../../shared/types';
 import { isEcho } from '../../brain/meeting/echo';
@@ -14,7 +17,8 @@ import { noKeyMessage } from '../../../shared/stt-providers';
 import { MSG_NOT_STARTED, MSG_SPEECH_DISCONNECTED, type MeetingAgreement } from './meeting-agreement';
 import type { EarlyAnswer } from './early-answer';
 import { AudioSources } from './meeting-audio';
-import { MeetingRun, runDeps } from './meeting-run';
+import { MeetingRun, noCounts, runDeps } from './meeting-run';
+import { MSG_PAUSED_TOO_LONG, MSG_SLEPT, SilenceWatch } from './meeting-silence';
 import { attempt, attemptValue, closeQuietly } from './meeting-steps';
 import {
   ANSWER_KEY_CALL_MS,
@@ -97,7 +101,15 @@ export class MeetingService {
     }
     // From here the meeting keeps the note's project, microphone, automatic answers and answer destination for its whole life: the settings may
     // change from now on and this meeting does not follow them.
-    const run = this.makeRun(id, senderId, note);
+    let account: AccountRun | null;
+    try {
+      account = this.deps.startRun?.(note.projectId) ?? null;
+    } catch (err) {
+      const message = err instanceof UserFacingError ? err.message : MSG_NOT_STARTED;
+      this.teardown('error', message);
+      return { ok: false, message };
+    }
+    const run = this.makeRun(id, senderId, note, account);
     this.run = run;
     if (!this.deps.hasKey()) {
       const message = noKeyMessage(run.speechName);
@@ -116,19 +128,21 @@ export class MeetingService {
 
     let provider: SttProvider;
     try {
-      provider = this.deps.sttProvider();
+      provider = run.account ? this.deps.sttProvider(run.account.tag.id) : this.deps.sttProvider();
     } catch {
       this.teardown('error', run.openFailed);
       return { ok: false, message: run.openFailed };
     }
     const { pc: session, mic: micSession, refused } = await run.audio.openAtStart(provider);
-    if (!session || run !== this.run) {
+    if (!session || refused || run !== this.run) {
       if (session) closeQuietly(session); // stopped while connecting: nothing may stay open
       if (micSession) closeQuietly(micSession);
       if (run !== this.run) return { ok: false, message: this.endedMessage(run.id) };
-      const message = refused ? LISTEN_SENTENCES[refused] : run.openFailed;
-      this.teardown('error', message);
-      return { ok: false, message };
+      if (!refused) {
+        this.teardown('error', run.openFailed);
+        return { ok: false, message: run.openFailed };
+      }
+      return { ok: false, message: this.endRefused(run, refused) };
     }
     if (this.deps.overlayId() !== senderId) {
       this.teardown('error', MSG_NOT_STARTED); // the main window is told, like any other end with a reason
@@ -140,6 +154,7 @@ export class MeetingService {
     run.audio.keep(session, micSession);
     run.destinationHeld = true;
     this.state = 'listening';
+    run.silence = this.watchSilence(run);
     attempt('warm-topics', () => this.deps.warmTopics?.(run.project));
     this.warmCache(run);
     attempt('on-listening', () => this.deps.onListening?.());
@@ -155,8 +170,9 @@ export class MeetingService {
   }
 
   /** The run of a meeting that has just taken its note. Its topic updates that arrive without new speech are shown only while it is the meeting listening. */
-  private makeRun(id: number, owner: number, note: MeetingAgreement): MeetingRun {
+  private makeRun(id: number, owner: number, note: MeetingAgreement, account: AccountRun | null): MeetingRun {
     const speechName = this.deps.sttName();
+    const counts = noCounts();
     const run: MeetingRun = new MeetingRun({
       id,
       owner,
@@ -175,7 +191,10 @@ export class MeetingService {
             this.closedGen = run.id;
             this.teardown('error', MSG_SPEECH_DISCONNECTED);
           },
-          refused: (reason) => this.teardown('error', LISTEN_SENTENCES[reason]),
+          slept: () => this.teardown('error', MSG_SLEPT),
+          refused: (reason) => {
+            this.endRefused(run, reason);
+          },
           keyRefused: () => this.teardown('error', `${speechName} refused the key. Check it in Settings.`),
         },
         note.microphone,
@@ -189,9 +208,36 @@ export class MeetingService {
       },
       onProblem: () => attempt('emit-state', () => this.deps.emitState(this.status())),
       listening: () => this.listening(run),
-      deps: runDeps(this.deps),
+      account,
+      counts,
+      deps: runDeps(this.deps, account, counts),
     });
     return run;
+  }
+
+  /**
+   * Ends a meeting the account server will not listen for, with the sentence for its code. One that a newer meeting took over did not
+   * fail: its run is done.
+   */
+  private endRefused(run: MeetingRun, reason: ListenReason): string {
+    run.account?.refused(`account:${reason}`);
+    const message = listenSentence(reason, knownResetsAt());
+    this.teardown('error', message, reason === 'meeting_elsewhere' ? 'done' : 'failed');
+    return message;
+  }
+
+  /** Pauses a meeting nothing is heard in, and ends one that stays paused. */
+  private watchSilence(run: MeetingRun): SilenceWatch {
+    return new SilenceWatch(
+      {
+        listeningTo: () => run.audio.listeningTo(),
+        answering: () => this.deps.answering?.() === true,
+        pause: (minutes) => run.audio.pause(minutes),
+        slept: () => this.teardown('error', MSG_SLEPT),
+        pausedTooLong: () => this.teardown('error', MSG_PAUSED_TOO_LONG, 'done'),
+      },
+      this.deps.silenceLimits,
+    );
   }
 
   /** The run is the current meeting and it is listening: what any late reply, turn or open result must find before it changes anything. */
@@ -211,7 +257,10 @@ export class MeetingService {
     const mine = new AbortController();
     run.warmAbort = mine;
     attempt('warm-cache', () => {
-      void Promise.resolve(this.deps.warmCache?.(run.project, mine.signal)).catch(() => undefined);
+      const warmed = run.account
+        ? this.deps.warmCache?.(run.project, mine.signal, run.account)
+        : this.deps.warmCache?.(run.project, mine.signal);
+      void Promise.resolve(warmed).catch(() => undefined);
     });
   }
 
@@ -240,7 +289,17 @@ export class MeetingService {
   setSource(senderId: number, source: SourceName, on: boolean): boolean {
     const run = this.run;
     if (!run || this.state !== 'listening' || !this.fromOverlay(senderId)) return false;
+    if (on) {
+      run.silence?.askSlept(); // a computer that slept is asked about first
+      if (run !== this.run) return false;
+      run.silence?.resume();
+    } else run.silence?.activity();
     return run.audio.setOn(source, on);
+  }
+
+  /** A question typed on this meeting's bar: the person is there. */
+  typedQuestion(senderId: number): void {
+    if (this.fromOverlay(senderId)) this.run?.silence?.activity();
   }
 
   /**
@@ -270,6 +329,7 @@ export class MeetingService {
   askInput(): { query: string; heard: string[] } | null {
     const run = this.run;
     if (!run) return null;
+    run.silence?.activity(); // a press of Answer
     run.questions.dropHeld(); // a manual Ask always wins over an automatic one that has not been taken (and over the answer started for it)
     run.questions.abortCall(); // ... and over one that is still being written out
     return this.state === 'listening' ? run.tail.forAsk(this.deps.windowChars()) : null;
@@ -326,10 +386,17 @@ export class MeetingService {
     return this.run?.topic.gaps() ?? { total: 0, answers: 0, byTopic: {} };
   }
 
+  /** The account run of the meeting that is starting or listening; null when there is none. */
+  accountRun(): AccountRun | null {
+    return this.run?.account ?? null;
+  }
+
   /** The Answer key was pressed during this meeting. A press with no meeting is never the start of an Ask's clock. */
   noteHotkey(): void {
     const run = this.run;
-    if (run) run.hotkeyAt = this.deps.now();
+    if (!run) return;
+    run.hotkeyAt = this.deps.now();
+    run.silence?.activity();
   }
 
   /** Starts the clock for one Ask: at the hotkey press if it was just pressed, else now (or `startedAt`, when the caller waited before this call). */
@@ -351,6 +418,7 @@ export class MeetingService {
       noteAnswer: (a) => {
         if (gen !== this.generation) return;
         run?.clearProblems('answer');
+        if (run) run.counts[trigger === 'auto' ? 'answersAuto' : 'answersAsked'] += 1;
         this.noteAnswer(a);
       },
       failed: (p) => {
@@ -372,6 +440,7 @@ export class MeetingService {
 
   private onTurn(run: MeetingRun, t: SttTurn, speaker: Speaker): void {
     if (!this.listening(run)) return;
+    if (t.text.trim() !== '') run.silence?.activity(); // words, of a finished turn or not
     if (speaker === 'you' && run.echoed.has(t.turnIndex)) return;
     const wasFinal =
       t.kind === 'end' && run.tail.turns().some((x) => x.speaker === speaker && x.index === t.turnIndex && x.final);
@@ -454,7 +523,10 @@ export class MeetingService {
   private feedContext(run: MeetingRun, speaker: Speaker, turnIndex: number): void {
     try {
       const turn = run.tail.turns().find((x) => x.speaker === speaker && x.index === turnIndex && x.final);
-      if (turn) run.topic.onFinalTurn(turn.text);
+      if (turn) {
+        run.counts.turns += 1;
+        run.topic.onFinalTurn(turn.text);
+      }
     } catch {
       // a missed topic update is not a broken meeting
     }
@@ -481,11 +553,17 @@ export class MeetingService {
   }
 
   /** The one way a meeting ends. Dropping the run invalidates every pending step of the meeting that is ending. */
-  private teardown(next: 'idle' | 'error', message?: string): void {
+  private teardown(
+    next: 'idle' | 'error',
+    message?: string,
+    outcome: 'done' | 'failed' = next === 'error' ? 'failed' : 'done',
+  ): void {
     this.generation++;
     const run = this.run;
     this.run = null; // every late reply, turn and open result of that meeting now finds itself stale
     run?.release();
+    // The report of the run is sent and not waited for.
+    attempt('report-run', () => run?.account?.end({ outcome, sizes: { ...run.counts } }));
     this.state = next;
     this.message = message;
     // Each step on its own: one that throws must not leave the overlay locked or a stream open.

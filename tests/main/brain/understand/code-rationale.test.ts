@@ -11,19 +11,10 @@ import {
   type Decision,
   type RawDecision,
 } from '../../../../src/main/brain/understand/decisions';
-import {
-  CODE_EPISODE_COMMENTS,
-  MAX_CODE_EPISODES,
-  allEpisodes,
-  buildEpisodes,
-} from '../../../../src/main/brain/understand/episodes';
+import { CODE_EPISODE_COMMENTS, allEpisodes, buildEpisodes } from '../../../../src/main/brain/understand/episodes';
 import type { Episode } from '../../../../src/main/brain/model/episode';
 import type { Topic, TopicFile } from '../../../../src/main/brain/model/topic';
-import {
-  DEFAULT_MAX_EPISODES,
-  mineDecisions,
-  miningMessage,
-} from '../../../../src/main/services/notes/decision-mining';
+import { mineDecisions, miningMessage } from '../../../../src/main/services/notes/decision-mining';
 import { COMMENT_UNVERIFIED_NOTE } from '../../../../src/main/brain/understand/decisions/render';
 import { decisionRecord } from '../../../helpers/decision-mining';
 
@@ -344,56 +335,18 @@ describe('code-rationale episodes', () => {
     ).toEqual(['code:src/f7.ts', 'code:src/f8.ts', 'code:src/f9.ts']);
   });
 
-  it.each([
-    ['one fewer than the most', MAX_CODE_EPISODES - 1, MAX_CODE_EPISODES - 1],
-    ['exactly the most', MAX_CODE_EPISODES, MAX_CODE_EPISODES],
-    ['more than the most', MAX_CODE_EPISODES + 10, MAX_CODE_EPISODES],
-  ] as const)('builds code episodes for %s candidates, in the tier order, up to a bound', (_name, files, expected) => {
+  it('builds a code episode for every candidate file, however many, in the tier order', () => {
     const store = new Store(':memory:');
     const list: TopicFile[] = [];
-    for (let i = 0; i < files; i++) {
+    for (let i = 0; i < 200; i++) {
       const rel = `src/f${String(i).padStart(3, '0')}.ts`;
       addFile(store, rel, REREAD);
       list.push(tf('t', rel));
     }
     store.topics.replaceMap([{ ...topic('t'), importance: 5 }], list, []);
     const built = buildEpisodes(store).filter((e) => e.kind === 'code');
-    expect(built).toHaveLength(expected);
+    expect(built).toHaveLength(200);
     expect(built.every((e) => e.tier === 1)).toBe(true);
-  });
-
-  it('still reads history pieces when more code pieces than the bound are candidates', () => {
-    const store = new Store(':memory:');
-    const files: TopicFile[] = [];
-    for (let i = 0; i < MAX_CODE_EPISODES + 10; i++) {
-      const rel = `src/f${String(i).padStart(3, '0')}.ts`;
-      addFile(store, rel, REREAD);
-      files.push(tf('t', rel));
-    }
-    store.topics.replaceMap([{ ...topic('t'), importance: 5 }], files, []);
-    const message = 'Fix typo in the reader';
-    store.docs.replaceSource(
-      'git',
-      [
-        {
-          kind: 'commit',
-          source: 'git',
-          locator: SHA,
-          ts: T,
-          text: `Commit ${SHA.slice(0, 7)} (2026-04-10): ${message}`,
-        },
-      ],
-      [{ sha: SHA, path: 'docs/readme.md' }],
-    );
-    const built = buildEpisodes(store);
-    expect(built.filter((e) => e.kind === 'code')).toHaveLength(MAX_CODE_EPISODES);
-    const history = built.filter((e) => e.kind === 'commit');
-    expect(history).toHaveLength(1);
-    // The first pieces, as many as one pass reads, hold all the code pieces and the history piece.
-    const pass = built.slice(0, DEFAULT_MAX_EPISODES);
-    expect(pass.filter((e) => e.kind === 'code')).toHaveLength(MAX_CODE_EPISODES);
-    expect(pass.some((e) => e.kind === 'commit')).toBe(true);
-    expect(built.length).toBeLessThanOrEqual(DEFAULT_MAX_EPISODES);
   });
 
   it('leaves the modified day of the file out of the text that is hashed', () => {
@@ -863,10 +816,11 @@ describe('one record for a choice stated in history and in code', () => {
     expect(failed.malformed).toBe(1);
     expect(store.decisions.get('hist1')?.evidence.map((e) => e.ref)).toEqual(['commit:a1b2c3d', 'code:src/a.ts:1-2']);
     expect(store.decisions.get('hist1')?.codeQuote).toBe('return Math.max(days, 3);');
-    // The ledger still knows what the code episode added: the next pass takes it back and adds the new reading, once.
-    await run(store, rawJson({ codeQuote: 'return Math.max(days, 5);' }));
+    // The ledger still knows what the code episode added: once the code changes again, the next pass takes it back and adds the new reading, once.
+    addFile(store, 'src/a.ts', REREAD.replace('Math.max(days, 3)', 'Math.max(days, 6)'));
+    await run(store, rawJson({ codeQuote: 'return Math.max(days, 6);' }));
     expect(store.decisions.get('hist1')?.evidence.map((e) => e.ref)).toEqual(['commit:a1b2c3d', 'code:src/a.ts:1-2']);
-    expect(store.decisions.get('hist1')?.codeQuote).toBe('return Math.max(days, 5);');
+    expect(store.decisions.get('hist1')?.codeQuote).toBe('return Math.max(days, 6);');
   });
 
   it('re-reads the code episode when the record it joined is replaced by a new mining of its own episode', async () => {

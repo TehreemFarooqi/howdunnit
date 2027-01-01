@@ -10,7 +10,7 @@ export class UserFacingError extends Error {
   }
 }
 
-/** The account's plan has no room for the work, so nothing started. Decided by this class, never by the words of the message. */
+/** The account takes no such work now (no place in the plan, or no number to name it by), so nothing started. Decided by this class, never by the words of the message. */
 export class PlanRefusedError extends UserFacingError {
   constructor(message: string) {
     super(message);

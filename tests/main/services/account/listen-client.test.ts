@@ -58,6 +58,8 @@ describe('asking for a pass', () => {
   it.each([
     ['listening_paused', 403],
     ['allowance_used', 402],
+    ['answers_used', 402],
+    ['meeting_elsewhere', 409],
     ['rate_limited', 403],
     ['account_stopped', 403],
   ])('a %s refusal rejects with that code', async (code, status) => {
@@ -129,6 +131,11 @@ describe('reporting a minute', () => {
   it('a refusal stops listening with its code', async () => {
     stub(() => refusal('allowance_used', 402));
     expect(await client().minute(SESSION)).toBe('allowance_used');
+  });
+
+  it('a report on a meeting that was taken over stops listening with that code', async () => {
+    stub(() => refusal('meeting_elsewhere', 409));
+    expect(await client().minute(SESSION)).toBe('meeting_elsewhere');
   });
 
   it('a 401 without a code stops listening as not_signed_in', async () => {

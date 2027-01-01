@@ -14,13 +14,11 @@ const readable = (status: 'pending' | 'active' | 'stopped'): AccountStatus => ({
   email: 'a@b.c',
   status,
   plan: status === 'active' ? { id: 'starter', name: 'Starter' } : null,
-  limits:
-    status === 'active'
-      ? { meetingMinutes: 240, typedQuestions: 500, newPages: 30, pageUpdates: 60, projects: 2 }
-      : null,
-  used: { meetingMinutes: 0, typedQuestions: 0, newPages: 0, pageUpdates: 0 },
+  limits: status === 'active' ? { meetingMinutes: 240, typedQuestions: 0, projects: 2 } : null,
+  used: { meetingMinutes: 0, typedQuestions: 0, projects: 1 },
+  projectWorkUsed: false,
+  answersUsedUp: false,
   resetsAt: '2027-01-01T00:00:00.000Z',
-  projectsConnected: 1,
 });
 const active: AccountStatus = readable('active');
 const view = (status: AccountStatus | null, over: Partial<{ available: boolean; provider: string }> = {}) =>

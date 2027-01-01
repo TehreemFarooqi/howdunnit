@@ -72,6 +72,7 @@ const barHtml = (inputOver: Partial<BarInput> = {}, props: Partial<BarProps> = {
       onSubmit: noop,
       onCloseInput: noop,
       onEnd: noop,
+      onGoOn: noop,
       devicePanel: null,
       onSource: noop,
       onDevicePanel: noop,

@@ -29,7 +29,12 @@ export const meetingActive = (): boolean => isMeetingActive(getMeeting().status(
 /** What a typed question reads about the meeting: the bar's window, the meeting's state and its project. */
 const meetingForAsk = (): AskMeetingContext => {
   const m = getMeeting();
-  return { overlayId: overlayWebContentsId(), state: m.status().state, projectId: m.projectId() };
+  return {
+    overlayId: overlayWebContentsId(),
+    state: m.status().state,
+    projectId: m.projectId(),
+    typedQuestion: (senderId) => m.typedQuestion(senderId),
+  };
 };
 
 /** `account` and `updates`: the Store build's own services, or null (the GitHub build has neither, and registers none of their channels). */

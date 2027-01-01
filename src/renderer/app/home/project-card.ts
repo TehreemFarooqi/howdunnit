@@ -22,17 +22,18 @@ export type CardStatus =
   | 'not-read'
   | 'unavailable';
 
-export type FixKind = 'catch-up' | 'continue' | 'prepare' | 'read';
+export type FixKind = 'catch-up' | 'continue' | 'history' | 'prepare' | 'read';
 
 /**
  * What a fix does. The ones that need consent that has not been given open the prepare sheet; the card never writes consent itself.
- * `continue` only carries on a build under consent that was already given, and `catch-up` is the one catch-up action (read again, then rewrite
+ * `continue` and `history` only carry on a build under consent that was already given (`history` in a project that is ready), and `catch-up` is the one catch-up action (read again, then rewrite
  * what went out of date under the consent already given).
  */
 export const FIX_ACTION: Readonly<Record<FixKind, 'sheet' | 'build' | 'catch-up'>> = {
   prepare: 'sheet',
   read: 'sheet',
   continue: 'build',
+  history: 'build',
   'catch-up': 'catch-up',
 };
 
@@ -52,6 +53,8 @@ export interface CardView {
   background: string | null;
   /** NotesStatus.blocked when it matters for the action shown. */
   blocked: string | null;
+  /** The line under the facts says why the fix is greyed, so `blocked` is left out and the button is described by that line. */
+  fixSaysWhy?: true;
   /** Why the last prepare did not start (main stored it with reason 'not-started'); shown in a prepare state until the next action. Null otherwise. */
   reason: string | null;
   /** How the last run of a stopped card ended: the sentence main wrote, drawn under the facts line. `error` is decided from the reason code. Null on every card that is not stopped. */
@@ -59,7 +62,8 @@ export interface CardView {
   /** Start meeting, for every project that has a finished index (active or not), or nothing. A project being read or prepared for the first time has none yet. */
   start: 'start' | 'none';
   startDisabled: boolean;
-  fix: null | { kind: FixKind; label: string; disabled: boolean };
+  /** `ariaLabel` is set where the label alone does not say which project. */
+  fix: null | { kind: FixKind; label: string; ariaLabel?: string; disabled: boolean };
   /** The "Ask a question" link. */
   ask: boolean;
   askDisabled: boolean;
@@ -119,10 +123,15 @@ const statusIsNew = (n: NotesStatus | null, click: CatchUpClick | undefined): bo
 const finishedWell = (n: NotesStatus): boolean =>
   n.last !== null && (n.last.reason === 'finished' || n.last.reason === 'nothing-to-do');
 
+/** Whether the build read history: a model call over it ended, before or after the project was ready. */
+const historyWasRead = (last: NonNullable<NotesStatus['last']>): boolean =>
+  last.stages?.some((s) => (s.name === 'decisions' || s.name === 'history') && s.steps > 0) === true;
+
 /**
  * The one result line of a catch-up, from the result main built and the notes status now. Null before any catch-up. After a build was
  * started the line says only what was read until a status newer than the click (`click`) has arrived, so the previous build's page count
- * is never shown; the progress line shows while the build runs. The page count is what the build reports it stored.
+ * is never shown; the progress line shows while the build runs. The page count is what the build reports it stored. A count of none is
+ * not said, and there is no line (so no tick) where history was only refused: the card says why.
  */
 export function catchUpLine(
   r: CatchUpResult | null,
@@ -133,13 +142,20 @@ export function catchUpLine(
   // Code that was not read has its reason on the card already (the project's summary).
   if (r === null || r.cancelled === true || r.codeUnread === true) return null;
   const nothing = builtDate ? `Nothing changed since ${builtDate}.` : 'Nothing changed.';
-  if (r.blocked !== null) return `Read ${changedFiles(r.changedFiles)}. ${r.blocked}`;
-  if (r.off) return r.changedFiles === 0 ? nothing : `Read ${changedFiles(r.changedFiles)}. No pages were rewritten.`;
-  if (!r.started) return r.changedFiles === 0 ? nothing : `Read ${changedFiles(r.changedFiles)}.`;
-  const read = `Read ${changedFiles(r.changedFiles)}.`;
+  const read = r.changedFiles === 0 ? null : `Read ${changedFiles(r.changedFiles)}.`;
+  if (r.blocked !== null) return read === null ? r.blocked : `${read} ${r.blocked}`;
+  if (r.off) return read === null ? nothing : `${read} No pages were rewritten.`;
+  if (!r.started) return read ?? nothing;
   if (n === null || n.running || n.last === null || !statusIsNew(n, click)) return read;
-  const pages = `Updated ${plural(n.last.written, 'page')}`;
-  return `${read} ${pages}${finishedWell(n) ? '' : ' before it stopped'}.`;
+  const done = [
+    read,
+    historyWasRead(n.last) ? `Read ${n.pendingHistory > 0 ? 'some of the history' : 'the new history'}.` : null,
+    n.last.written > 0
+      ? `Updated ${plural(n.last.written, 'page')}${finishedWell(n) ? '' : ' before it stopped'}.`
+      : null,
+  ].filter((part) => part !== null);
+  if (done.length > 0) return done.join(' ');
+  return finishedWell(n) && !n.last.historyStop ? nothing : null;
 }
 
 /** The finished tick: only for a started catch-up whose new status is not running and whose build finished or had nothing to do. */
@@ -182,7 +198,7 @@ function withCodeProblem(v: CardView, p: ProjectInfo, n: NotesStatus | null): Ca
   if (!problem || n === null || ['reading', 'preparing', 'folder-missing'].includes(v.status)) return v;
   // Continue preparing goes on from the code an earlier read stored. With none there, only reading again (Catch up, under
   // the same agreement) can help, and the line that names Continue preparing goes.
-  const empty = p.summary?.nothingRead && v.fix?.kind === 'continue';
+  const empty = p.summary?.nothingRead && (v.fix?.kind === 'continue' || v.fix?.kind === 'history');
   const read =
     empty && ['stopped', 'not-finished', 'history-left'].includes(v.status)
       ? { ...v, stoppedLine: null, fix: { ...v.fix!, kind: 'catch-up' as const, label: 'Catch up on changes' } }
@@ -279,9 +295,11 @@ export function stoppedLine(last: NonNullable<NotesStatus['last']>): CardView['s
   return { text: last.message, error: ERROR_STOP_REASONS.has(last.reason) };
 }
 
-/** The line under a card whose notes are ready but whose history is partly unread. Names only the control the card offers. */
-export const historyLeftLine = (pieces: number): string =>
-  `${plural(pieces, 'piece')} of history left to read. Press Continue preparing to read more.`;
+export const HISTORY_UNREAD_LINE = 'The history was not read to the end.';
+
+/** Pieces that were tried twice and are left out until they change. Offers nothing: no button reads them again. */
+const historyLeftOutLine = (pieces: number): string | null =>
+  pieces > 0 ? `${plural(pieces, 'piece')} of history could not be read after two tries.` : null;
 
 /** The line for what the notes are known to lack, or null when they lack nothing. */
 export function leftOutLine(leftOut: NotesStatus['leftOut']): string | null {
@@ -474,12 +492,14 @@ function cardViewBase(
     };
   }
   const leftOut = leftOutLine(n.leftOut);
+  // On a card with a button of its own that reads the history too, main's reason is left out: it names Read the rest.
+  const unread = n.pendingHistory > 0 ? HISTORY_UNREAD_LINE : null;
   if (n.notes.some((x) => x.status === 'stale')) {
     return {
       ...common,
       status: 'out-of-date',
       statusText: 'Out of date',
-      stoppedLine: plainLine(leftOut),
+      stoppedLine: plainLine(leftOut, unread),
       fix: fix('catch-up', 'Catch up on changes'),
     };
   }
@@ -490,23 +510,32 @@ function cardViewBase(
       ...common,
       status: 'not-finished',
       statusText: 'Not finished',
-      stoppedLine: plainLine(n.last?.incomplete ? n.last.message : null, NOTES_INCOMPLETE_LINE, leftOut),
+      stoppedLine: plainLine(n.last?.incomplete ? n.last.message : null, NOTES_INCOMPLETE_LINE, leftOut, unread),
       fix: fix('continue', 'Continue preparing'),
     };
-  // History left unread (a build cut off in it, or one that reached its bound): not out of date, and Start meeting still works. Continue preparing reads the next pieces.
-  if (n.pendingHistory > 0)
+  // History left unread, in a project that can be used. Main says why where it knows; a closed app left no reason.
+  if (unread) {
+    // The meeting's own sentence on the card says what `blocked` would say again.
+    const meeting = n.last?.historyStop?.code === 'meeting' && blocked !== null;
+    // While the account holds the history back, the one thing to do is to catch up on the code, which asks for the
+    // history too.
+    const waits = n.last?.historyStop?.code === 'account:history_waits';
     return {
       ...common,
+      ...(meeting ? { blocked: null, fixSaysWhy: true as const } : {}),
       status: 'history-left',
-      statusText: 'Ready, history left',
-      stoppedLine: plainLine(historyLeftLine(n.pendingHistory), leftOut),
-      fix: fix('continue', 'Continue preparing'),
+      statusText: 'Ready',
+      stoppedLine: plainLine(unread, n.last?.historyStop?.message ?? null, leftOut),
+      fix: waits
+        ? fix('catch-up', 'Catch up on changes')
+        : { ...fix('history', 'Read the rest'), ariaLabel: `Read the rest of the history of ${p.name}` },
     };
+  }
   return {
     ...common,
     status: 'ready',
     statusText: 'Ready',
-    stoppedLine: plainLine(leftOut),
+    stoppedLine: plainLine(leftOut, historyLeftOutLine(n.historyLeftOut ?? 0)),
     fix: fix('catch-up', 'Catch up on changes'),
   };
 }

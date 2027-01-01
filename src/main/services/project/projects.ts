@@ -1,4 +1,5 @@
 import { app, dialog, type BrowserWindow } from 'electron';
+import { randomBytes } from 'node:crypto';
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import type { ProjectEntry, ProjectInfo } from '../../../shared/types';
@@ -68,7 +69,7 @@ const isFolder = (path: string): boolean => {
 
 export function listProjects(): ProjectInfo[] {
   const s = settings().get();
-  return s.projects.map((p) => {
+  return s.projects.map(({ accountProject: _, ...p }) => {
     const db = indexPathFor(p.id);
     const summary = storedCoverageSummary(db);
     const index = indexIn(db);
@@ -102,6 +103,31 @@ export function addProject(path: string): ProjectEntry {
   if (!projectEntry.safeParse(entry).success) throw new UserFacingError('That folder cannot be used.');
   settings().set({ projects: [...known.filter((p) => p.id !== id), entry], activeProjectId: id });
   return entry;
+}
+
+/** The project's number with the account, if one has been made. It stays with the list entry, not in the index. */
+export function accountProjectOf(id: string): string | null {
+  return getProject(id)?.accountProject ?? null;
+}
+
+/** That number, made now if the project has none; null for a project that is not on the list. */
+export function accountProjectNumber(id: string): string | null {
+  const projects = settings().get().projects;
+  const project = projects.find((p) => p.id === id);
+  if (!project) return null;
+  if (project.accountProject) return project.accountProject;
+  const accountProject = randomBytes(16).toString('hex');
+  settings().set({ projects: projects.map((p) => (p.id === id ? { ...p, accountProject } : p)) });
+  return accountProject;
+}
+
+/** The account holds no place for this project: its number is dropped, and made anew by its next run. */
+export function forgetAccountProject(id: string): void {
+  const projects = settings().get().projects;
+  if (!projects.some((p) => p.id === id && p.accountProject)) return;
+  settings().set({
+    projects: projects.map(({ accountProject, ...p }) => (p.id === id ? p : { ...p, accountProject })),
+  });
 }
 
 export function setActiveProject(id: string): void {

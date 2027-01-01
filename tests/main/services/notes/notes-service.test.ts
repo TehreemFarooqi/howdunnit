@@ -339,41 +339,6 @@ describe('build', () => {
   });
 });
 
-describe('build and the plan check', () => {
-  const room = (newPages: number) => ({
-    kind: 'room' as const,
-    room: { newPages, pageUpdates: 0 },
-    projects: { limit: 2 },
-  });
-
-  it('hands the build the room the account check found: less than the parts need, so they wait', async () => {
-    markHistoryMined();
-    const log: string[] = [];
-    // Room enough to start, and by the time the parts are known another project has used most of it.
-    let asked = 0;
-    const { svc } = setup({ run: fixtureRun(log), plan: async () => room(asked++ === 0 ? 8 : 1) });
-    svc.grantConsent('p1');
-    await svc.build('p1');
-    await settled(svc);
-    expect(svc.status('p1').last).toMatchObject({ reason: 'plan-pages', pages: { written: 0, planned: 3 } });
-    expect(log.filter((e) => e.startsWith('page:'))).toHaveLength(0);
-  });
-
-  it.each([
-    ['no check at all', undefined],
-    ['a check that found nothing to apply', async () => ({ kind: 'none' as const })],
-  ])('cuts nothing with %s', async (_name, plan) => {
-    markHistoryMined();
-    const log: string[] = [];
-    const { svc } = setup({ run: fixtureRun(log), ...(plan ? { plan } : {}) });
-    svc.grantConsent('p1');
-    await svc.build('p1');
-    await settled(svc);
-    expect(svc.status('p1').last).toMatchObject({ reason: 'finished' });
-    expect(log.filter((e) => e.startsWith('page:'))).toHaveLength(3);
-  });
-});
-
 describe('delete', () => {
   it('removes every note and the last result; consent stays', async () => {
     const { svc } = setup();

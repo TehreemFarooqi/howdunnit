@@ -18,6 +18,8 @@ export interface AudioHost {
   changed(): void;
   /** The PC stream was lost and could not be opened again, or was lost while the meeting was starting: the speech service is gone. */
   disconnected(): void;
+  /** A stream was lost because the computer slept: the meeting is not taken up again. */
+  slept(): void;
   /** The speech service refuses the stored key. */
   keyRefused(): void;
   /** The account server refused to let a stream listen: the meeting ends with the sentence for this code. */
@@ -65,6 +67,8 @@ export class AudioSources {
   /** The source cannot be heard: its capture failed, or its stream dropped or could not be opened. Pressing the source on again tries once more. */
   private pcUnavailable = false;
   private micUnavailable = false;
+  /** What was switched off because nothing was heard, and after how long; null while the meeting is not paused. */
+  private paused: MeetingStatus['paused'] | null = null;
   /**
    * Names the stream a source has now. A stream we close on purpose (a switch, a capture failure) bumps it, so a late close, turn or
    * open result from that stream is stale and is never taken for the speech service failing.
@@ -106,7 +110,11 @@ export class AudioSources {
         ? provider.open(this.handlersFor('mic', ++this.epoch.mic), 'mic')
         : Promise.reject(new Error('microphone off')),
     ]);
-    const refused = pc.status === 'rejected' && pc.reason instanceof ListenRefusal ? pc.reason.reason : null;
+    const refusalOf = (r: PromiseSettledResult<SttSession>): ListenReason | null =>
+      r.status === 'rejected' && r.reason instanceof ListenRefusal ? r.reason.reason : null;
+    // A refusal of the microphone's pass is the meeting's too, except one for too many passes: the microphone is optional.
+    const ofMic = refusalOf(mic);
+    const refused = refusalOf(pc) ?? (ofMic === 'rate_limited' ? null : ofMic);
     return {
       pc: pc.status === 'fulfilled' ? pc.value : null,
       mic: mic.status === 'fulfilled' ? mic.value : null,
@@ -137,6 +145,7 @@ export class AudioSources {
     this.woke = -Infinity; // the page's sound arrives before its switch: that gap was not a sleep
     if (source === 'pc') this.pcOn = on;
     else this.micOn = on;
+    if (on) this.paused = null; // a source switched on ends the pause
     // Off and on both start from "not unavailable": a source that is off has nothing to fail, and one pressed on gets a clean try.
     if (source === 'pc') this.pcUnavailable = false;
     else this.micUnavailable = false;
@@ -145,6 +154,30 @@ export class AudioSources {
     else this.closeSource(source);
     this.host.changed();
     return true;
+  }
+
+  /** The sources that are switched on and can be heard. */
+  listeningTo(): SourceName[] {
+    const out: SourceName[] = [];
+    if (this.pcOn && !this.pcUnavailable) out.push('pc');
+    if (this.micOn && !this.micUnavailable) out.push('mic');
+    return out;
+  }
+
+  /**
+   * Nothing was heard for `minutes`: every source that is listening is switched off and named as paused. One that is off or
+   * unavailable is left as it is.
+   */
+  pause(minutes: number): void {
+    const sources = this.listeningTo();
+    this.paused = { sources, minutes };
+    for (const source of sources) {
+      if (source === 'pc') this.pcOn = false;
+      else this.micOn = false;
+      this.endRecovery(source);
+      this.closeSource(source);
+    }
+    this.host.changed();
   }
 
   /** The page could not capture the PC's audio. */
@@ -179,9 +212,10 @@ export class AudioSources {
     starting: boolean,
   ): Pick<
     MeetingStatus,
-    'microphone' | 'pcOn' | 'pcUnavailable' | 'micOn' | 'micUnavailable' | 'reconnecting' | 'micReconnecting'
+    'microphone' | 'pcOn' | 'pcUnavailable' | 'micOn' | 'micUnavailable' | 'reconnecting' | 'micReconnecting' | 'paused'
   > {
     return {
+      ...(this.paused ? { paused: { ...this.paused, sources: [...this.paused.sources] } } : {}),
       ...(this.recovery.pc.lost ? { reconnecting: true } : {}),
       ...(this.recovery.mic.lost ? { micReconnecting: true } : {}),
       microphone: starting ? this.startMic : this.micSession !== null,
@@ -300,7 +334,7 @@ export class AudioSources {
 
   /** A stream of a listening meeting is gone without our closing it: it is closed, and opened again while the meeting goes on. */
   private lost(source: SourceName): void {
-    if (this.slept()) return this.host.disconnected();
+    if (this.slept()) return this.host.slept();
     this.closeSource(source);
     const r = this.recovery[source];
     clearTimeout(r.steady);
@@ -333,7 +367,7 @@ export class AudioSources {
     r.tries++;
     const wait = delays[Math.min(step, delays.length - 1)]!;
     const open = (): void => {
-      if (this.slept()) return this.host.disconnected();
+      if (this.slept()) return this.host.slept();
       this.openSource(source);
     };
     if (wait === 0) open();

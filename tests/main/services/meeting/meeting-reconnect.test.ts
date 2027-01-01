@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MSG_SLEPT } from '../../../../src/main/services/meeting/meeting-silence';
 import { MSG_SPEECH_DISCONNECTED } from '../../../../src/main/services/meeting/meeting-agreement';
 import { RECONNECT_LIMIT_MS } from '../../../../src/main/services/meeting/meeting-audio';
 import type { SttHandlers, SttSession } from '../../../../src/main/services/stt/provider';
@@ -214,7 +215,7 @@ describe('a press while the speech service is away', () => {
 describe('a computer that slept', () => {
   const HOUR = 3_600_000;
   const slept = () => vi.setSystemTime(Date.now() + HOUR);
-  const ended = { state: 'error', message: MSG_SPEECH_DISCONNECTED };
+  const ended = { state: 'error', message: MSG_SLEPT };
 
   it('does not go on listening when the loss is noticed after it', async () => {
     const t = await rig({ mic: true });

@@ -59,9 +59,26 @@ export function mainWindowId(): number | null {
   return getMainWindow()?.webContents.id ?? null;
 }
 
+const quittingListeners: Array<() => void> = [];
+
+/** Calls `listener` whenever the app is marked as quitting, before any window goes for it. */
+export function onQuitting(listener: () => void): void {
+  quittingListeners.push(listener);
+}
+
+// Windows asks before it ends a session (shutdown, restart, log-off), and another program or the person may still say no.
+const sessionAskedListeners: Array<{ asked: () => void; stays: () => void }> = [];
+const WM_ENDSESSION = 0x0016;
+
+/** Calls `asked` when Windows asks whether the session may end, and `stays` when the answer was no. */
+export function onSessionEndAsked(asked: () => void, stays: () => void): void {
+  sessionAskedListeners.push({ asked, stays });
+}
+
 /** The app is quitting: closing the main window really closes it, and the overlay's closing does not bring it back. */
 export function markQuitting(): void {
   quitting = true;
+  for (const listener of quittingListeners) listener();
 }
 
 export function isQuitting(): boolean {
@@ -135,13 +152,21 @@ function createMainWindow(onFirstLoad?: () => void): BrowserWindow {
     // Closing: a hidden overlay is still an open window, so Electron would never report that all windows are closed. End it
     // with the main window (its closed handlers stop a meeting); quitting stops the main window being shown again for it.
     if (overlay && !overlay.isDestroyed()) {
-      quitting = true;
+      markQuitting();
       overlay.destroy();
     }
   });
   // Windows shutdown, restart and log-off do not emit the app's before-quit: without this the close handler would refuse them.
-  w.on('query-session-end', markQuitting);
+  // Asked is not yet quitting: only `session-end` says the session ends.
+  w.on('query-session-end', () => {
+    quitting = true;
+    for (const { asked } of sessionAskedListeners) asked();
+  });
   w.on('session-end', markQuitting);
+  // Electron has no event for a "no": the message itself says it, with zero. Only Windows has the method.
+  w.hookWindowMessage?.(WM_ENDSESSION, (wParam: Buffer) => {
+    if (wParam.every((byte) => byte === 0)) for (const { stays } of sessionAskedListeners) stays();
+  });
   const report = (): void => setMainWindowVisible(!w.isDestroyed() && w.isVisible() && !w.isMinimized());
   w.on('show', report);
   w.on('hide', report);

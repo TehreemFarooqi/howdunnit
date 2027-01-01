@@ -552,3 +552,26 @@ describe('removing a project whose index is of another version', () => {
     new Store(indexPathFor(id)).close();
   });
 });
+
+describe('a project’s number with the account', () => {
+  it('is 32 hex digits, made once, kept through deleting the index, and not shown to pages', async () => {
+    const { addProject, accountProjectNumber, accountProjectOf, deleteIndex, forgetAccountProject, listProjects } =
+      await load();
+    const folder = join(base, 'numbered');
+    mkdirSync(folder);
+    const { id } = addProject(folder);
+    expect(accountProjectOf(id)).toBeNull();
+    const number = accountProjectNumber(id);
+    expect(number).toMatch(/^[0-9a-f]{32}$/);
+    deleteIndex(id);
+    addProject(folder);
+    expect(accountProjectNumber(id)).toBe(number);
+    expect(accountProjectOf(id)).toBe(number);
+    expect(JSON.stringify(listProjects())).not.toContain(number);
+    expect(accountProjectNumber('0123456789abcdef')).toBeNull();
+
+    forgetAccountProject(id);
+    expect(accountProjectOf(id)).toBeNull();
+    expect(listProjects().map((p) => p.id)).toContain(id);
+  });
+});

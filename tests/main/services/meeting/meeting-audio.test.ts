@@ -14,6 +14,7 @@ function rig(wantMic = false) {
     heard: (t, speaker) => void heard.push([t.turnIndex, speaker, t.text]),
     cut: vi.fn(),
     changed: vi.fn(),
+    slept: vi.fn(),
     disconnected: vi.fn(),
     keyRefused: vi.fn(),
     refused: vi.fn(),

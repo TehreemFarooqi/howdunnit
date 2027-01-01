@@ -42,6 +42,7 @@ describe('ask:start and the meeting project', () => {
   let state: 'idle' | 'starting' | 'listening' | 'error';
   let meetingProject: string | null;
   let stream: Mock<(...a: unknown[]) => unknown>;
+  let typed: Mock<(senderId: number) => void>;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -54,7 +55,8 @@ describe('ask:start and the meeting project', () => {
     handleMod.setSenderPolicy({ devOrigin: null, rendererDir });
     handleMod.setWindowIds({ main: () => MAIN, bar: () => BAR });
     const mod = await import('../../../src/main/ipc/ask');
-    mod.registerAskIpc(() => ({ overlayId: BAR, state, projectId: meetingProject }));
+    typed = vi.fn();
+    mod.registerAskIpc(() => ({ overlayId: BAR, state, projectId: meetingProject, typedQuestion: typed }));
   });
 
   const A = 'aaaaaaaaaaaaaaaa';
@@ -89,6 +91,11 @@ describe('ask:start and the meeting project', () => {
     state = 'idle';
     await ask(event(MAIN, 'app'), B);
     expect(flag()).toBe(false);
+  });
+
+  it('tells the meeting which window a question was typed in', async () => {
+    await ask(event(BAR, 'overlay'), A);
+    expect(typed).toHaveBeenCalledExactlyOnceWith(BAR);
   });
 
   it('leaves a typed question from the bar as sent when no meeting is on', async () => {

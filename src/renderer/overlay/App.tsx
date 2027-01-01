@@ -15,12 +15,13 @@ import {
 } from './bar-view';
 import { formatElapsed } from './elapsed';
 import { AnswerCard } from './components/AnswerCard';
-import { Bar, BarNotes } from './components/Bar';
+import { Bar, BarNotes, PauseAnnouncer } from './components/Bar';
 import { BarMenu } from './components/BarMenu';
 import { DeviceMenu } from './components/DeviceMenu';
 import { Tile } from './components/Tile';
 import {
   chooseMicrophone,
+  goOnListening,
   hushBarSettingErrors,
   openMainWindow,
   pressSource,
@@ -81,7 +82,8 @@ export function App(): React.JSX.Element {
   const now = useNow(listening);
   const elapsed = formatElapsed(listeningSince === null ? 0 : now - listeningSince);
   const answerFailed = ask.state.status === 'error';
-  const notice = view.notices.length > 0 ? view.notices.join(' ') : null;
+  const lines = view.pausedLine ? [view.pausedLine, ...view.notices] : view.notices;
+  const notice = lines.length > 0 ? lines.join(' ') : null;
   const { shape, setCollapsed } = useCollapse({ answering, answerFailed, autoPaused, notice, noticeSeq });
   const collapsed = shape.collapsed;
   const aboveCard = useContentHeight(rootRef, topRef, !mayReportHeight(shape));
@@ -114,13 +116,20 @@ export function App(): React.JSX.Element {
   if (collapsed) {
     return (
       <div className="bar-root" ref={rootRef} style={style}>
-        <Tile level={view.level} capturing={view.capturing} onExpand={() => setCollapsed(false)} />
+        <PauseAnnouncer line={view.pausedLine} />
+        <Tile
+          level={view.level}
+          capturing={view.capturing}
+          paused={view.pausedLine !== null}
+          onExpand={() => setCollapsed(false)}
+        />
       </div>
     );
   }
 
   return (
     <div className="bar-root" ref={rootRef} style={style}>
+      <PauseAnnouncer line={view.pausedLine} />
       <div className="bar-top" ref={topRef}>
         <Bar
           view={view}
@@ -141,6 +150,7 @@ export function App(): React.JSX.Element {
           onSubmit={submit}
           onCloseInput={() => field.close()}
           onEnd={() => void stopMeeting()}
+          onGoOn={() => void goOnListening()}
           devicePanel={panel === 'mic' ? 'mic' : panel === 'pc' ? 'pc' : null}
           onSource={(name) => void pressSource(name)}
           onDevicePanel={(name) => toggle(name)}

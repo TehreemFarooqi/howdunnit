@@ -18,6 +18,8 @@ describe('listening refusals', () => {
       'hosted_paused',
       'listening_paused',
       'allowance_used',
+      'answers_used',
+      'meeting_elsewhere',
       'rate_limited',
       'request_not_allowed',
     ]);

@@ -41,6 +41,8 @@ import {
   isQuitting,
   mainWindowId,
   markQuitting,
+  onQuitting,
+  onSessionEndAsked,
   openMainWindow,
   showMainWindow,
   syncMainWindowTheme,
@@ -117,6 +119,13 @@ if (!switchRefused && !sandboxOff && x11.relaunch) {
 // One copy only (the lock is per user-data folder). A second launch quits at once and starts nothing; the first comes forward.
 // A link found on a second launch's arguments goes to the account service once it exists (Store build only; otherwise there is none).
 setBarQuitting(isQuitting);
+// A preparation a meeting paused does not go on when the app, or the Windows session, is ending. While Windows only asks,
+// it waits: a meeting can end before the answer is known.
+onQuitting(() => getNotes().quitting());
+onSessionEndAsked(
+  () => getNotes().sessionEndAsked(),
+  () => getNotes().sessionStays(),
+);
 setDarwinHideApp({
   on: (_event, listener) => {
     // Electron 45's App types omit the macOS `hide` event. `app.hide()` still emits it.

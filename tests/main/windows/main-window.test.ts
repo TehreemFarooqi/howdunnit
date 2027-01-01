@@ -36,6 +36,7 @@ const h = vi.hoisted(() => {
       focus: vi.fn(),
       setBackgroundColor: vi.fn(),
       setTitleBarOverlay: vi.fn(),
+      hookWindowMessage: (message: number, f: Handler) => void handlers.set(`message:${message}`, f),
       setContentProtection: vi.fn((b: boolean) => void state.calls.push(`protect:${b}`)),
       webContents: {
         id: 2,
@@ -294,6 +295,57 @@ describe('closing the main window', () => {
       expect(win().hide).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('what is told when the app starts quitting', () => {
+  it.each(['markQuitting', 'session-end', 'closing with a hidden overlay'])('hears of it: %s', (how) => {
+    const heard = vi.fn(() => (h.state.overlay as null | { destroyed: boolean })?.destroyed);
+    m.onQuitting(heard);
+    m.openMainWindow();
+    const o = {
+      destroyed: false,
+      isDestroyed: () => o.destroyed,
+      isVisible: () => false,
+      isMinimized: () => false,
+      destroy: () => void (o.destroyed = true),
+    };
+    h.state.overlay = o;
+    if (how === 'markQuitting') m.markQuitting();
+    else if (how === 'closing with a hidden overlay') win().fire('close', { preventDefault: vi.fn() });
+    else win().fire(how);
+    expect(heard).toHaveBeenCalled();
+    // Before the overlay goes: its going ends a meeting, which must find the app quitting.
+    expect(heard.mock.results[0]?.value).toBe(false);
+  });
+});
+
+describe('Windows asking whether the session may end', () => {
+  const WM_ENDSESSION = 0x0016;
+  const answer = (ends: boolean): Buffer => Buffer.from([ends ? 1 : 0, 0, 0, 0, 0, 0, 0, 0]);
+
+  function listen() {
+    const heard = { quitting: vi.fn(), asked: vi.fn(), stays: vi.fn() };
+    m.onQuitting(heard.quitting);
+    m.onSessionEndAsked(heard.asked, heard.stays);
+    m.openMainWindow();
+    return heard;
+  }
+
+  it('says it was asked, and not that the app is quitting', () => {
+    const heard = listen();
+    win().fire('query-session-end');
+    expect(heard.asked).toHaveBeenCalledOnce();
+    expect(heard.quitting).not.toHaveBeenCalled();
+  });
+
+  it('says the session stays when the answer was no, and nothing of it when the session ends', () => {
+    const heard = listen();
+    win().fire('query-session-end');
+    win().fire(`message:${WM_ENDSESSION}`, answer(true), answer(false));
+    expect(heard.stays).not.toHaveBeenCalled();
+    win().fire(`message:${WM_ENDSESSION}`, answer(false), answer(false));
+    expect(heard.stays).toHaveBeenCalledOnce();
+  });
 });
 
 describe('telling the overlay whether the main window is visible', () => {

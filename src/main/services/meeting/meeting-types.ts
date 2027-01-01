@@ -1,9 +1,11 @@
+import type { AccountRun } from '../account/run-log';
 import type { TopicHit } from '../../brain/meeting/context';
 import type { Coverage } from '../../brain/retrieve/select';
 import type { CaptureSource, MeetingStatus, MeetingTranscript, Speaker } from '../../../shared/types';
 import type { Problem } from '../ask/answer-runner';
 import type { MeetingAgreement } from './meeting-agreement';
 import type { EarlyAnswer } from './early-answer';
+import type { SilenceLimits } from './meeting-silence';
 import type { QuestionCallOutcome } from './question-call';
 import type { SttProvider } from '../stt/provider';
 
@@ -41,7 +43,10 @@ export interface MeetingEnd {
 export interface MeetingDeps {
   /** webContents id of the overlay window, null when it is gone. */
   overlayId(): number | null;
-  sttProvider(): SttProvider;
+  /** The speech provider for a start. `meetingId` is the number of the meeting's account run, when it has one. */
+  sttProvider(meetingId?: string): SttProvider;
+  /** The account run of a meeting about this project, made when it starts; null in the GitHub build. */
+  startRun?(projectId: string): AccountRun | null;
   /** The speech provider's name for sentences. */
   sttName(): string;
   /** The sentence for a speech service that cannot be reached. Absent: `openFailedMessage(sttName())`. The account path names no key. */
@@ -57,6 +62,10 @@ export interface MeetingDeps {
   activeProject(): string | null;
   captureSource(): CaptureSource;
   windowChars(): number;
+  /** An answer is being written: a paused meeting does not end under it. Absent means none ever is. */
+  answering?(): boolean;
+  /** Shorter times for the pause after silence. Set only by the end-to-end test build; absent means the app's own. */
+  silenceLimits?: SilenceLimits;
   emitState(s: MeetingStatus): void;
   emitTranscript(t: MeetingTranscript): void;
   /**
@@ -84,7 +93,11 @@ export interface MeetingDeps {
    * or writes out what was just asked for the Answer key ('answer-key'). It never judges whether the project could answer it. It sends the turns to the answering provider, so the service calls it only where the agreement says so
    * (automatic answers on, the destination held) or the Answer key was pressed. Absent means no such call. It must never reject.
    */
-  questionCall?(call: QuestionCallRequest, signal: AbortSignal): Promise<QuestionCallOutcome>;
+  questionCall?(
+    call: QuestionCallRequest,
+    signal: AbortSignal,
+    account?: AccountRun | null,
+  ): Promise<QuestionCallOutcome>;
   /**
    * The vector of a question the question call wrote, made on this computer, for telling that it repeats one just asked; null when
    * there is none. Absent means only the same words are a repeat.
@@ -96,7 +109,12 @@ export interface MeetingDeps {
    * the answer then starts when the turn ends, as for any automatic answer. It sends to the answers provider, so the service calls it only
    * where the agreement says so, and cancels what it returns when the speaker carries on or the turn ends with other words.
    */
-  startEarlyAnswer?(input: { projectId: string; query: string; heard: string[] }): EarlyAnswer | null;
+  startEarlyAnswer?(input: {
+    projectId: string;
+    query: string;
+    heard: string[];
+    account?: AccountRun;
+  }): EarlyAnswer | null;
   /** A detected question is waiting: tell the overlay, which then asks for it with takeAutoInput() through the same pipeline as the hotkey. */
   onAutoQuestion?(): void;
   /** Where an answer would go right now: the answers provider's id, base URL and model. Auto-answer holds only while it equals what the agreement named. */
@@ -110,7 +128,7 @@ export interface MeetingDeps {
    * part of an answer that does not change (the answer rules and the project's system page; nothing heard). Called once per meeting; the signal
    * is aborted when the meeting ends. It must never reject; a failure changes nothing.
    */
-  warmCache?(projectId: string, signal: AbortSignal): Promise<void> | void;
+  warmCache?(projectId: string, signal: AbortSignal, account?: AccountRun): Promise<void> | void;
   /** The meeting is now listening (consent given): start loading the local model and building the vectors of the notes. Never waits. */
   warmTopics?(projectId: string): void;
 }

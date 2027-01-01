@@ -1,12 +1,11 @@
+import type { AccountRun } from '../../account/run-log';
 import type { Store } from '../../../brain/index/store';
 import type { MiningResult, KindCounts } from '../decision-mining';
 import type { NoteTree } from '../../../brain/understand/tree';
 import type { Embedder } from '../../../brain/embed/embedder';
-import type { BuildStageName, BuildStageRow } from '../../../../shared/types';
+import type { BuildStageName, BuildStageRow, HistoryStop } from '../../../../shared/types';
 import type { AgentProvider, runAgent } from '../../llm/ai-sdk';
 import type { Pricing } from '../../llm/prices';
-import type { PlanRoom } from '../../../../shared/plan-room';
-import type { PageKeys } from './page-key';
 import type { Clock } from '../../temporary';
 
 /** The stages, in the order they run. The names are what the project card and the build result use. */
@@ -24,10 +23,6 @@ export type StopReason =
   | 'not-indexed'
   | 'no-tools'
   | 'no-model'
-  /** The pages are done but the provider stayed too busy for TEMPORARY_GIVE_UP_MS while the history was read: Continue preparing reads what is left. */
-  | 'history-busy'
-  /** Some pages did not fit the plan's room this month: Continue preparing writes the rest. */
-  | 'plan-pages'
   | 'error';
 
 export interface Consent {
@@ -68,6 +63,7 @@ export interface BuildContext {
   // Beyond the shared seam: what runStage needs to make a call, and a way to record a stop.
   llm: NotesLlm;
   run: typeof runAgent;
+  account?: AccountRun;
   maxRetries?: number;
   /** Aborted when the build stops for any reason. */
   signal: AbortSignal;
@@ -87,8 +83,6 @@ export interface BuildContext {
   errorReplyBegan?: boolean;
   /** Time, waiting and jitter for the wait after a provider's temporary trouble. */
   clock: Clock;
-  /** The random key of each topic page written in this build, for the account server's page count. */
-  pageKeys: PageKeys;
 }
 
 /** What the context reads to decide whether the build may go on. */
@@ -101,6 +95,8 @@ export interface RunDeps {
   meetingActive(): boolean;
   /** Test seam; the real agent loop by default. */
   run?: typeof runAgent;
+  /** The account run every call of this build belongs to; absent without an account. */
+  account?: AccountRun;
   /** Test seam; the full redaction by default. */
   redact?: (texts: string[]) => Promise<string[]>;
   signal?: AbortSignal;
@@ -133,6 +129,12 @@ export interface BuildResult {
   message: string;
   /** Set on a finished build that left something its message names, such as pages that could not be written. */
   incomplete?: true;
+  /** Set on a build that was ready and then left history unread: why. Its `reason` does not change for it. */
+  historyStop?: HistoryStop;
+  /** The guide that was there was written anew, opening and all, or there was none. */
+  wholeGuide?: true;
+  /** Set with reason `error` when a provider's or the app's own failure ended the build: its category. */
+  errorCategory?: string;
   /** Every note stored by this build: functionality pages, the settings page and the system page. */
   written: string[];
   /** Topics whose page the model could not hand in. */
@@ -145,19 +147,19 @@ export interface BuildResult {
   coverage: { claimed: number; total: number } | null;
   /** One entry per stage that ran: wall-clock time, steps, tokens and estimated cost. */
   stages: StageStats[];
-  /** Pieces of history the two passes left unread because of their bounds; the next build reads them. 0 when neither ran. */
+  /** Pieces of history the pass left unread (it was stopped, gave up or was refused); the next build reads them. 0 when it did not run. */
   historyRemaining: number;
-  /** Pieces of history left out of the passes because they keep failing (two failed tries under the same text and rules). 0 when neither ran. */
+  /** Pieces of history left out of the pass because they keep failing (two failed tries under the same text and rules). 0 when it did not run. */
   historyLeftOut: number;
-  /** The two passes' results added together (the decisions stage and the history stage); absent when neither ran. For the check scripts. */
+  /** The history pass's result, over the decisions and history stages; absent when it did not run. For the check scripts. */
   historyPass?: MiningResult;
   /** Milliseconds from the start of the build to the moment the project is ready: the guide and the files have ended. The rest of the history comes after it. A build that stopped earlier gives its own length. */
   msUntilReady: number;
-  /** Milliseconds of the whole build, the history stage included. */
+  /** Milliseconds of the whole build, the history read after ready included. */
   msTotal: number;
-  /** What the history read held when the project became ready: records by status and pieces read by kind (the decisions stage's). Absent when the build ended before that or when no pass ran. */
+  /** What the history read held when the project became ready: records by status and pieces read by kind, by then. Absent when the build ended before that or when no pass ran. */
   atReady?: { decisions: { total: number; byStatus: Record<string, number> }; piecesReadByKind: KindCounts };
-  /** Topic pages written side by side: the value at the start of the build and at its end (lower when a rate limit halved it). */
+  /** Topic pages written side by side: the value at the start of the build and at its end (lower when a rate limit halved it and it had not climbed back). */
   pageConcurrencyUsed: { start: number; end: number };
 }
 
@@ -189,8 +191,8 @@ export interface BuildProgress {
 }
 
 export interface NotesBuildDeps extends RunDeps {
-  /** What the plan still has room for this month, or null when it is not known (no cut is made then). Only the account provider has one. */
-  pageRoom?(): Promise<PlanRoom | null>;
+  /** Read only the history of a project that is ready: no page, chapter or file call. */
+  historyOnly?: true;
   /** Opened by the caller, who closes it. */
   store: Store;
   projectName: string;

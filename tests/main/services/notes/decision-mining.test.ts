@@ -70,12 +70,15 @@ describe('mineDecisions', () => {
     const { call, calls } = scriptedCall([
       'this is not json',
       reply(record('Use SQLite for the queue', QUOTE1, ref(SHA1))),
+      'this is still not json',
     ]);
     const r = await mineDecisions(deps(store, call));
-    expect(calls).toHaveLength(2);
-    expect(r).toMatchObject({ episodes: 2, kept: 1, malformed: 1, stopped: false });
+    // The third call is the second try of the first piece.
+    expect(calls).toHaveLength(3);
+    expect(r).toMatchObject({ episodes: 2, kept: 1, malformed: 2, stopped: false });
     expect(store.decisions.minedEpisodes().size).toBe(1);
-    expect(buildEpisodes(store)).toHaveLength(1);
+    // Two failed tries: left out, so no build asks it again.
+    expect(buildEpisodes(store)).toHaveLength(0);
   });
 
   it('ends the pass for too little memory, and counts no failure against a piece', async () => {
@@ -176,7 +179,8 @@ describe('mineDecisions', () => {
     };
     const r = await mineDecisions(deps(store, call, { clock, providerId: 'howdunnit', concurrency: 4 }));
     expect(r).toMatchObject({ episodes: 8, malformed: 0 });
-    expect(peakAfter).toBe(2);
+    // Two at once after the slowdown, and three once two calls started after it are answered.
+    expect(peakAfter).toBe(3);
   });
 
   it.each([
@@ -201,6 +205,20 @@ describe('mineDecisions', () => {
       expect(failure).not.toHaveBeenCalled();
     },
   );
+
+  it('stops the history at once on history_waits, as something to wait for and not as a refusal', async () => {
+    const store = new Store(':memory:');
+    seed(store, 3);
+    const failure = vi.spyOn(store.decisions, 'recordEpisodeFailure');
+    const { call, calls } = scriptedCall([accountRefusal('history_waits', 402)]);
+    const r = await mineDecisions(deps(store, call, { providerId: 'howdunnit', concurrency: 1 }));
+    expect(calls).toHaveLength(1);
+    expect(r.why).toBe('account:history_waits');
+    expect(r.refused).toBeUndefined();
+    expect(r.gaveUp).toBeUndefined();
+    expect(r.remaining).toBeGreaterThan(0);
+    expect(failure).not.toHaveBeenCalled();
+  });
 
   it('retries a timed-out piece twice, then counts it as a failure', async () => {
     const store = new Store(':memory:');
@@ -233,9 +251,10 @@ describe('mineDecisions', () => {
   it('does not stop when the failures are not in a row', async () => {
     const store = new Store(':memory:');
     seed(store, 3);
-    const { call, calls } = scriptedCall(['nope', reply(), 'nope']);
+    const { call, calls } = scriptedCall(['nope', reply(), 'nope', reply()]);
     const r = await mineDecisions(deps(store, call));
-    expect(calls).toHaveLength(3);
+    // The two that failed are tried again at the end.
+    expect(calls).toHaveLength(5);
     expect(r).toMatchObject({ malformed: 2, stopped: false });
   });
 
@@ -292,13 +311,13 @@ describe('mineDecisions', () => {
     expect(store.decisions.minedEpisodes().size).toBe(1);
   });
 
-  it('stops at maxEpisodes', async () => {
+  it('reads every piece there is in one pass', async () => {
     const store = new Store(':memory:');
     seed(store, 3);
     const { call, calls } = scriptedCall([reply()]);
-    const r = await mineDecisions(deps(store, call, { maxEpisodes: 2 }));
-    expect(calls).toHaveLength(2);
-    expect(r.episodes).toBe(2);
+    const r = await mineDecisions(deps(store, call));
+    expect(calls).toHaveLength(3);
+    expect(r).toMatchObject({ episodes: 3, remaining: 0 });
   });
 
   it('redacts a fake key in a stored reason', async () => {
@@ -412,5 +431,166 @@ describe('extract models', () => {
     expect(extractModelFor('anthropic', 'whatever')).toBe(EXTRACT_MODELS.anthropic);
     expect(extractModelFor('ollama', 'llama-x')).toBe('llama-x');
     expect(extractModelFor('ollama', ' ')).toBeNull();
+  });
+});
+
+describe('a piece that fails once', () => {
+  /** Replies by the piece asked about: `bad` picks what is said of a piece, or null for a reply that is fine. */
+  function byPiece(store: Store, bad: (at: number, tries: number) => string | Error | null) {
+    const order = buildEpisodes(store).map((e) => miningMessage(e));
+    const calls: number[] = [];
+    const call: MiningDeps['call'] = async (_instructions, message) => {
+      const at = order.indexOf(message);
+      calls.push(at);
+      const said = bad(at, calls.filter((c) => c === at).length);
+      if (said instanceof Error) throw said;
+      return { text: said ?? reply(), costUsd: 0 };
+    };
+    return { call, calls };
+  }
+  const clock = () => {
+    let t = 0;
+    return {
+      now: () => t,
+      sleep: async (ms: number) => {
+        t += ms;
+      },
+      random: () => 1,
+    };
+  };
+
+  it('is tried again in the same pass, after all the others', async () => {
+    const store = new Store(':memory:');
+    seedMany(store, 6);
+    const { call, calls } = byPiece(store, (at, tries) => (at === 0 && tries === 1 ? 'not json' : null));
+    const r = await mineDecisions(deps(store, call, { concurrency: 1 }));
+    expect(calls).toEqual([0, 1, 2, 3, 4, 5, 0]);
+    expect(r).toMatchObject({ episodes: 6, malformed: 1, remaining: 0, stopped: false, leftOut: 0 });
+    expect(r.why).toBeUndefined();
+    expect(buildEpisodes(store)).toHaveLength(0);
+  });
+
+  it('is left out when the second try fails too', async () => {
+    const store = new Store(':memory:');
+    seedMany(store, 6);
+    const { call, calls } = byPiece(store, (at) => (at === 0 || at === 2 ? 'not json' : null));
+    const r = await mineDecisions(deps(store, call, { concurrency: 1 }));
+    expect(calls.slice(6)).toEqual([0, 2]);
+    expect(r).toMatchObject({ remaining: 0, leftOut: 2, stopped: false });
+    expect(r.why).toBeUndefined();
+  });
+
+  it('counts a failed second try towards giving up', async () => {
+    const store = new Store(':memory:');
+    seedMany(store, 10);
+    // Every other piece, so that the first tries are never three failures in a row. The second tries are four.
+    const { call, calls } = byPiece(store, (at) => (at % 2 === 0 && at < 8 ? 'not json' : null));
+    const r = await mineDecisions(deps(store, call, { concurrency: 1 }));
+    expect(calls.slice(10)).toEqual([0, 2, 4]);
+    expect(r).toMatchObject({ remaining: 1, leftOut: 3, stopped: true, why: 'unreadable' });
+  });
+
+  it('does not report a piece as done while its second try is still to come', async () => {
+    const store = new Store(':memory:');
+    seedMany(store, 4);
+    const { call, calls } = byPiece(store, (at, tries) => (at === 0 && tries === 1 ? 'not json' : null));
+    const seen: Array<[number, number]> = [];
+    const r = await mineDecisions(
+      deps(store, call, { concurrency: 1, onProgress: (p) => void seen.push([calls.length, p.done]) }),
+    );
+    // Four pieces and five calls: the total is reached only with the last call.
+    expect(seen.filter(([, done]) => done === 4).map(([asked]) => asked)).toEqual([5]);
+    expect(r.episodes).toBe(4);
+  });
+
+  it.each<[string, () => Error]>([
+    ['provider error', () => Object.assign(new Error('x'), { statusCode: 520 })],
+    ['request refused', () => Object.assign(new Error('x'), { statusCode: 400 })],
+    ['app error', () => new TypeError('x is not a function')],
+  ])('counts one try per pass for %s, so that one pass leaves no piece out', async (why, fault) => {
+    const store = new Store(':memory:');
+    seedMany(store, 2);
+    let down = true;
+    let asked = 0;
+    const call: MiningDeps['call'] = async () => {
+      asked += 1;
+      if (down) throw fault();
+      return { text: reply(), costUsd: 0 };
+    };
+    const first = await mineDecisions(deps(store, call, { concurrency: 1 }));
+    expect(asked).toBe(2);
+    expect(first).toMatchObject({ remaining: 2, leftOut: 0, why });
+    down = false;
+    const next = await mineDecisions(deps(store, call, { concurrency: 1 }));
+    expect(next).toMatchObject({ remaining: 0, leftOut: 0 });
+    expect(buildEpisodes(store)).toHaveLength(0);
+  });
+
+  it('records no second failure when a second try meets a fault of the provider', async () => {
+    const store = new Store(':memory:');
+    seedMany(store, 2);
+    const down = Object.assign(new Error('x'), { statusCode: 520 });
+    const { call } = byPiece(store, (at, tries) => (at === 0 ? (tries === 1 ? 'not json' : down) : null));
+    const r = await mineDecisions(deps(store, call, { concurrency: 1 }));
+    expect(r).toMatchObject({ remaining: 1, leftOut: 0, why: 'provider error' });
+  });
+
+  it('is not tried again by a pass that gave up', async () => {
+    const store = new Store(':memory:');
+    seedMany(store, 6);
+    const { call, calls } = byPiece(store, () => 'not json');
+    const r = await mineDecisions(deps(store, call, { concurrency: 1 }));
+    expect(calls).toEqual([0, 1, 2]);
+    expect(r).toMatchObject({ remaining: 6, stopped: true, why: 'unreadable' });
+  });
+
+  it('counts a fault of the app as a failed try, so that broken pieces at the head do not block the rest', async () => {
+    const store = new Store(':memory:');
+    seedMany(store, 6);
+    const broken = new Set(
+      buildEpisodes(store)
+        .slice(0, 3)
+        .map((e) => miningMessage(e)),
+    );
+    const call: MiningDeps['call'] = async (_instructions, message) => {
+      if (broken.has(message)) throw new TypeError('x is not a function');
+      return { text: reply(), costUsd: 0 };
+    };
+    for (let pass = 0; pass < 3; pass++) await mineDecisions(deps(store, call, { concurrency: 1 }));
+    expect(buildEpisodes(store)).toHaveLength(0);
+  });
+
+  const slow = Object.assign(new Error('x'), { name: 'TimeoutError' });
+  const noTools = Object.assign(new Error('this model does not support tools'), { statusCode: 400 });
+
+  it.each<[string, Error]>([
+    ['timeout', slow],
+    ['no-tools', noTools],
+  ])('gives the code all the pieces left share after a complete pass: %s', async (why, fault) => {
+    const store = new Store(':memory:');
+    seedMany(store, 5);
+    const { call } = byPiece(store, (at) => (at === 0 || at === 3 ? fault : null));
+    const r = await mineDecisions(deps(store, call, { concurrency: 1, clock: clock() }));
+    expect(r).toMatchObject({ remaining: 2, stopped: false, leftOut: 0, why });
+  });
+
+  it('says only that some pieces could not be read when those left met different faults', async () => {
+    const store = new Store(':memory:');
+    seedMany(store, 4);
+    const { call } = byPiece(store, (at) => (at === 0 ? slow : at === 2 ? noTools : null));
+    const r = await mineDecisions(deps(store, call, { concurrency: 1, clock: clock() }));
+    expect(r).toMatchObject({ remaining: 2, stopped: false, why: 'pieces' });
+  });
+
+  it('ends the pass for a full disk, and counts no failure against a piece', async () => {
+    const store = new Store(':memory:');
+    seedMany(store, 4);
+    const full = Object.assign(new Error('database or disk is full'), { code: 'ERR_SQLITE_ERROR', errcode: 13 });
+    const { call, calls } = scriptedCall([full]);
+    const failure = vi.spyOn(store.decisions, 'recordEpisodeFailure');
+    const r = await mineDecisions(deps(store, call, { concurrency: 1 }));
+    expect(calls).toHaveLength(1);
+    expect(r.refused).toBe('disk full');
+    expect(failure).not.toHaveBeenCalled();
   });
 });

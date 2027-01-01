@@ -30,7 +30,7 @@ export interface ConnectDeps {
   clearProblem(id: string): void;
   /** Whether the account has no plan yet, so a plan is to be chosen before anything is read. Absent outside the account provider. */
   planNeeded?(): Promise<boolean>;
-  /** A sentence that refuses the prepare because the account's plan has no room for it, or null. Absent outside the account provider. */
+  /** A sentence that refuses the prepare because the account takes no such work now, or null. Absent outside the account provider. */
   planGate?(id: string): Promise<string | null>;
 }
 

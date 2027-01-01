@@ -1,3 +1,4 @@
+import type { AccountRun } from '../account/run-log';
 import { questionModelFor } from '../../../shared/models';
 import type { LlmRequest, Settings } from '../../../shared/types';
 import {
@@ -31,6 +32,8 @@ export interface QuestionCallDeps {
   target(): { providerId: string; model: string } | null;
   getProvider(id: string): LlmProvider;
   contextFor(id: string): Omit<ProviderContext, 'signal'>;
+  /** The account refused the call: its category, for the report of the meeting. */
+  onRefused?(category: string): void;
 }
 
 /** The answers provider, on its fast model (fixed per provider in the code, else its answer model). */
@@ -41,11 +44,12 @@ export function questionCallTarget(s: {
   return model === null ? null : { providerId: s.llm.provider, model };
 }
 
-export function defaultQuestionCallDeps(): QuestionCallDeps {
+export function defaultQuestionCallDeps(account?: AccountRun | null): QuestionCallDeps {
   return {
     target: () => questionCallTarget(settings().get()),
     getProvider: getLlmProvider,
-    contextFor: (id) => providerContext(id, settings().get()),
+    contextFor: (id) => ({ ...providerContext(id, settings().get()), ...(account ? { run: account.tag } : {}) }),
+    onRefused: (category) => account?.refused(category),
   };
 }
 
@@ -84,7 +88,9 @@ export async function askQuestionCall(
   } catch (err) {
     // Nothing of the error is kept: its text can hold the request. An abort is told apart from a failure by the signal alone.
     if (signal.aborted) return { ok: false, reason: 'aborted' };
-    const problem = problemOf(classifyError(err, providerId), providerId, true);
+    const classified = classifyError(err, providerId);
+    if (classified.category === 'account') deps.onRefused?.(`account:${classified.reason}`);
+    const problem = problemOf(classified, providerId, true);
     return { ok: false, reason: 'failed', ...(problem ? { problem } : {}) };
   }
 }

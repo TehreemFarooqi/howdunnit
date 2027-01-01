@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { AiNotice, AnswerView, StatusLive } from './AnswerView';
 import { STATUS_WORKING } from './ask-state';
 import { useAsk } from './useAsk';
+import { answerEnd } from './answer-end';
 
 /** The typed question box of the main window's Ask view. The meeting bar has its own row of buttons and drives `useAsk` itself. */
 export function AskBox({
@@ -10,6 +11,8 @@ export function AskBox({
   disabled = false,
   describedBy,
   visible = true,
+  note,
+  onAnswerEnd,
 }: {
   projectId: string | null;
   /** One plain sentence shown while there is no answer yet (the main window's Ask view). */
@@ -20,6 +23,10 @@ export function AskBox({
   describedBy?: string;
   /** Whether the view holding this box is on screen. Coming back to it, a refusal left over from before is gone. */
   visible?: boolean;
+  /** A quiet line under the field. */
+  note?: string | null;
+  /** An answer stopped being written. `done` is false when it was refused or failed, was cancelled, or its box went. */
+  onAnswerEnd?: (done: boolean) => void;
 }): React.JSX.Element {
   const { state, ask, blocked, cancel, dismiss, asked } = useAsk();
   const wasVisible = useRef(visible);
@@ -29,8 +36,18 @@ export function AskBox({
   }, [visible, state.status, dismiss]);
   const [question, setQuestion] = useState('');
   const inputId = useId();
+  const noteId = useId();
+  const fieldDescribedBy = [describedBy, note ? noteId : undefined].filter(Boolean).join(' ') || undefined;
   const input = useRef<HTMLInputElement>(null);
   const working = state.status === 'working';
+  const end = useRef(answerEnd());
+  const onEnd = useRef(onAnswerEnd);
+  onEnd.current = onAnswerEnd;
+  useEffect(() => end.current.status(state.status, onEnd.current), [state.status]);
+  useEffect(() => {
+    const answer = end.current;
+    return () => answer.gone(onEnd.current);
+  }, []);
   // Cancel goes away when the answer ends by itself too. Focus it held falls to the page, so the question field takes it.
   const cancelFocused = useRef(false);
   useEffect(() => {
@@ -57,7 +74,7 @@ export function AskBox({
           value={question}
           maxLength={2000}
           disabled={!projectId || disabled}
-          aria-describedby={describedBy}
+          aria-describedby={fieldDescribedBy}
           placeholder={projectId ? 'So… how does auth actually work?' : 'Connect a project first'}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
@@ -75,6 +92,11 @@ export function AskBox({
           {blocked ? STATUS_WORKING : 'Ask'}
         </button>
       </div>
+      {note && (
+        <p id={noteId} className="hd-label" data-testid="ask-note">
+          {note}
+        </p>
+      )}
       {working && (
         <div className="ask-row ask-actions">
           <button
