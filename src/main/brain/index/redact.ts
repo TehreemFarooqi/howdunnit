@@ -102,6 +102,13 @@ function isSetting(value: string, label: string, least = 8): boolean {
 export const REDACTION_MARK = /\[REDACTED:[a-z0-9-]+\]/;
 const WHOLE_MARK = new RegExp(`^${REDACTION_MARK.source}$`);
 
+/** Whether letters look drawn at random: both cases, and on average few letters before the next word would begin. */
+function looksDrawn(value: string): boolean {
+  if (!/[a-z]/.test(value) || !/[A-Z]/.test(value)) return false;
+  const words = value.split(/[._~+/=-]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).filter(Boolean);
+  return words.join('').length / words.length < 3.5;
+}
+
 // Patterns secretlint's recommended rules miss or that we want to catch by shape.
 const PATTERNS: Rule[] = [
   // A key cut off before its END line (a half paste, a clipped output) is redacted to the end of the text.
@@ -125,6 +132,18 @@ const PATTERNS: Rule[] = [
   { name: 'api-key', re: /\bsk-[A-Za-z0-9_-]{20,}/g },
   // Google API keys: neither our labels nor secretlint's rules catch one written without a label.
   { name: 'api-key', re: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g },
+  // "hf_" and a long run without a further underscore, which the names of functions and variables have.
+  { name: 'huggingface-token', re: /(?<![A-Za-z0-9])hf_[A-Za-z0-9]{30,}/g },
+  { name: 'slack-token', re: /xapp-\d-[A-Za-z0-9-]{20,}/g },
+  { name: 'webhook-secret', re: /whsec_[A-Za-z0-9+/=]{24,}/g },
+  { name: 'discord-webhook', re: /discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[A-Za-z0-9_-]+/g },
+  { name: 'client-secret', re: /GOCSPX-[A-Za-z0-9_-]{20,}/g },
+  // The key in a Sentry DSN, alone or with its older secret half, in front of the host and the project's number.
+  {
+    name: 'sentry-dsn',
+    re: /(:\/\/)[0-9a-f]{32}(?::[0-9a-f]{32})?(?=@[\w.-]+(?::\d+)?(?:\/[\w-]+){0,4}\/\d+)/g,
+    keepLabel: true,
+  },
   { name: 'github-token', re: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})/g },
   // Starts only where a run of token characters starts: "eyJ-eyJ-..." would otherwise backtrack quadratically.
   { name: 'jwt', re: /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
@@ -133,9 +152,16 @@ const PATTERNS: Rule[] = [
     re: /(\b(?:Bearer|Token|Basic)\s+)(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{16,}/g,
     keepLabel: true,
   },
+  // A Bearer token without a digit: long, in both cases, and not words written together, as a name in code is.
+  {
+    name: 'auth-header',
+    re: /(\bBearer\s+)[A-Za-z._~+/=-]{24,}(?![A-Za-z0-9._~+/=-])/g,
+    keepLabel: true,
+    test: (m) => looksDrawn(m.replace(/^Bearer\s+/, '')),
+  },
   // Anchored on "://" (any scheme, however long). The password runs to the last '@' before the host, so a raw
   // '@' inside it is covered too.
-  { name: 'url-credentials', re: /(:\/\/[^/\s:@]+:)[^\s/]+(?=@)/g, keepLabel: true },
+  { name: 'url-credentials', re: /(:\/\/[^/\s:@]*:)[^\s/]+(?=@)/g, keepLabel: true },
   {
     name: 'connection-string',
     re: /(\b(?:AccountKey|SharedAccessKey|Password|Pwd)\s*=\s*)[^;"'\s]{4,}/gi,
@@ -146,6 +172,30 @@ const PATTERNS: Rule[] = [
   // Azure SAS: the signature in a shared-access URL or a SharedAccessSignature connection setting.
   { name: 'sas-signature', re: /([?&]sig=|\bSharedAccessSignature\s*=\s*)[^&;"'\s]{16,}/gi, keepLabel: true },
 ];
+
+/** curl's options that take `name:password`: a server's or a proxy's, short ones also behind other flags. */
+const CURL_USER = String.raw`-[A-Za-z]{0,8}[uU]|--(?:proxy-)?user`;
+/** A user's name: written out, or a variable. */
+const CURL_NAME = String.raw`(?:\$\{?\w{1,64}\}?|[^\s"':$<{]{1,128})`;
+/** Not a password: a variable, a template or a placeholder stands for none. */
+const isCurlPassword = (v: string): boolean =>
+  !/^(?:[$<{%*[]|(?:password|passwd|pass|pwd|secret|token|changeme|x+)[.,;)`]*$)/i.test(v);
+
+/**
+ * curl's password in quotes, blanks and all: the quotes around the name and the password, or around the password alone,
+ * on a command line and in a list of words (`["curl", "-u", "name:password"]`).
+ */
+const CURL_QUOTED: LabelRule[] = [`"`, `'`].flatMap((q) => {
+  const value = new RegExp(String.raw`(?:\\.|[^${q}\\\r\n]){1,512}(?=${q})`, 'y');
+  const line = String.raw`\bcurl\b(?:[^\r\n]|\\\r?\n){0,300}?(?<=\s)(?:${CURL_USER})(?:[ \t]*|=)(?:${q}${CURL_NAME}:|${CURL_NAME}:${q})`;
+  const words = String.raw`\bcurl["'][^\]]{0,300}?(?<=["'])(?:(?:${CURL_USER})${q}\s{0,40},\s{0,40}${q}|-[A-Za-z]{0,8}[uU]|--(?:proxy-)?user=)${CURL_NAME}:`;
+  return [line, words].map((source) => ({
+    name: 'cli-credential',
+    label: new RegExp(source, 'g'),
+    value,
+    test: isCurlPassword,
+  }));
+});
 
 const LABELLED: LabelRule[] = [
   {
@@ -208,11 +258,24 @@ const LABELLED: LabelRule[] = [
     rest: /[^\s"']*/y,
     test: (v) => [/[A-Z]/, /[a-z]/, /\d/, /[^A-Za-z0-9]/].filter((re) => re.test(v)).length >= 3,
   },
+  ...CURL_QUOTED,
+  {
+    // curl -u name:password without quotes around the password. The name stays.
+    name: 'cli-credential',
+    label: new RegExp(
+      String.raw`\bcurl\b(?:[^\r\n]|\\\r?\n){0,300}?(?<=\s)(?:(?:${CURL_USER})(?:[ \t]*|=))["']?${CURL_NAME}:`,
+      'g',
+    ),
+    value: /[^\s"']{1,512}/y,
+    rest: /[^\s"']*/y,
+    test: isCurlPassword,
+  },
   {
     // Any label containing "key" whose value looks random: 32+ characters mixing upper case, lower case and digits.
     // IDs such as GUIDs (no upper case) and long names stay searchable.
     name: 'key-assignment',
-    label: /[Kk][Ee][Yy][A-Za-z0-9_]{0,32}["']?\s*[:=]\s*["']?/g,
+    // "-data" is how a kubeconfig names a key it holds itself: client-key-data.
+    label: /[Kk][Ee][Yy](?:-[Dd][Aa][Tt][Aa])?[A-Za-z0-9_]{0,32}["']?\s*[:=]\s*["']?/g,
     value: /[A-Za-z0-9+/=_-]{32,512}/y,
     rest: /[A-Za-z0-9+/=_-]*/y,
     test: (v) => /[A-Z]/.test(v) && /[a-z]/.test(v) && /\d/.test(v),

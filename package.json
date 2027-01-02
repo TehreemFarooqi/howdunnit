@@ -44,8 +44,11 @@
       "!node_modules/onnxruntime-node/bin/napi-v6/win32/${arch}/dxcompiler.dll",
       "!node_modules/onnxruntime-node/bin/napi-v6/win32/${arch}/dxil.dll"
     ],
+    "asar": {
+      "smartUnpack": false
+    },
     "asarUnpack": [
-      "node_modules/onnxruntime-node/**"
+      "node_modules/onnxruntime-node/bin/**"
     ],
     "extraResources": [
       {

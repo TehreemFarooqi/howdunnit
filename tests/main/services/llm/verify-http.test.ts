@@ -156,3 +156,17 @@ describe('OpenAI-style verify', () => {
     });
   });
 });
+
+describe('the Gemini key', () => {
+  it('goes in a header of the request, never in its address', async () => {
+    const fetched = vi.fn(async () => new Response('{"models":[]}', { status: 200 }));
+    vi.stubGlobal('fetch', fetched);
+    await geminiProvider.listModels({ apiKey: 'dummy-value' });
+    await geminiProvider.verify({ apiKey: 'dummy-value' });
+    expect(fetched.mock.calls).toHaveLength(2);
+    for (const [url, init] of fetched.mock.calls as unknown as [string, RequestInit][]) {
+      expect(url).not.toContain('dummy-value');
+      expect(init.headers).toEqual({ 'x-goog-api-key': 'dummy-value' });
+    }
+  });
+});

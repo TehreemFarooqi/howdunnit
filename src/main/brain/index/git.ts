@@ -3,26 +3,15 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { commitHeadLine, validBranchName } from './commit-branch';
-import { linksAway, reachesAway, ON_ANOTHER_COMPUTER } from './git-reach';
+import { linksAway, reachesAway, reachesOut, ON_ANOTHER_COMPUTER } from './git-reach';
+import { LOCAL_ONLY, SAFE_GIT } from './git-settings';
 import { pathKey } from './paths';
 import { chunkText } from './text';
 import type { NewDoc } from '../types';
 
 const execFileAsync = promisify(execFile);
 
-// The project is untrusted input, and its own git config can name commands git runs
-// (core.fsmonitor on ls-files; gpg.program for signed commits when log.showSignature is on) and files anywhere on this
-// computer that git reads (mailmap.file, diff.orderFile). An empty order file is a name git cannot open.
-export const SAFE_GIT = [
-  '-c',
-  'core.fsmonitor=false',
-  '-c',
-  'log.showSignature=false',
-  '-c',
-  'mailmap.file=',
-  '-c',
-  'diff.orderFile=/dev/null',
-];
+export { SAFE_GIT };
 
 /**
  * How every git call under a sync is made: the one place git is started. `input` is written to git's stdin. A sync takes it as
@@ -39,22 +28,20 @@ interface GitOptions {
   timeout?: number;
 }
 
-/**
- * Git reads only what is on the disk, in every call: nothing a repository lacks is fetched. No lazy fetch, and no protocol
- * allowed for a git too old to know that.
- */
-const LOCAL_ONLY = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' };
-
 /** The runner production uses: starts git. A failure carries git's `stderr` and exit `code`. */
 export const runGit: GitRunner = async (file, args, { maxBuffer, input, env, signal, timeout }) => {
   // Such a folder is one without a git repository: git is not started in it.
   const root = args.indexOf('-C') + 1;
-  if (process.platform === 'win32' && root > 0) {
-    const refusal = await reachesAway(args[root], args.includes('--others'));
+  if (root > 0) {
+    // Another computer first: on Windows the second question reads what the repository names.
+    const refusal =
+      (process.platform === 'win32' && (await reachesAway(args[root], args.includes('--others')))) ||
+      (await reachesOut(args[root]));
     if (refusal) {
       const why =
         refusal === 'away' ? 'the repository names a folder on another computer' : 'the repository is not followed';
-      throw Object.assign(new Error(why), { stderr: why, code: 128, reachesAway: true, here: refusal === 'here' });
+      const about = { here: refusal !== 'away', notOwn: refusal === 'not-own' };
+      throw Object.assign(new Error(why), { stderr: why, code: 128, reachesAway: true, ...about });
     }
   }
   const call = execFileAsync(file, args, {
@@ -524,7 +511,11 @@ export async function gitWorktrees(root: string, runner: GitRunner = runGit): Pr
       if (!line.startsWith('worktree ')) continue;
       const top = line.slice('worktree '.length).trim();
       const folder = join(top, prefix);
-      if (pathKey(folder) !== pathKey(root) && (await ownWorktree(top, common, root))) found.push(folder);
+      if (pathKey(folder) === pathKey(root) || !(await ownWorktree(top, common, root))) continue;
+      // Sessions are found under where a folder leads too: one that is a link there would bring another folder's.
+      const own = join(await realpath(top), prefix);
+      const real = await realpath(folder).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? own : ''));
+      if (pathKey(real) === pathKey(own)) found.push(folder);
     }
     return found;
   } catch {

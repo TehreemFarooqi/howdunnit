@@ -18,6 +18,12 @@ All notable changes to Howdunnit are listed here. The format follows [Keep a Cha
 - **Commits of update bots and releases are no longer read for decisions.** They stay in the search.
 - **The card says why history is left.** A project you can use is shown as **Ready**, with the reason and a **Read the rest** button, where it said **Stopped** or **Ready, history left**. A fault of Howdunnit's own is no longer blamed on the AI provider.
 - **A meeting only pauses the reading of the history.** Once the project is ready, the reading goes on by itself when the meeting ends. Quitting the app or pressing **Stop** ends it until you press **Read the rest**.
+- **More kinds of keys and passwords are left out of what is read.** More key formats, passwords in addresses and `curl` commands, and more files that hold credentials, such as kubeconfig and `wp-config.php`. A project prepared before reads its files and conversations again on your computer.
+- **On Windows, programs such as Git are started only from your PATH,** never from the folder the app happens to be in.
+- **No Reload or Developer Tools in the installed Mac app's menu,** and the installed app's windows have no developer tools on any system.
+- **A Gemini key is sent in a request header,** no longer as part of the address, and a damaged settings file is logged by the kind of error only.
+- **The app's windows have no network.** They load only the app's own files. Connections to your providers are made by the app itself, as before.
+- **Only a project's own Git data is read.** A folder whose Git data lies elsewhere is read only when it belongs to the folder, as with a worktree or a submodule. A folder that borrows Git data from another folder, as a clone made with `--shared` or `--reference` does, one whose settings keep its branches in another place, or one made with `--separate-git-dir`, is not read, and the app says so. A link in another worktree does not bring in another folder's chats.
 - **Long conversations are read faster on your computer.** Claude Code sessions are read up to four at a time. This uses more memory while it runs, and is left out on a computer that is short of it.
 
 ### Fixed

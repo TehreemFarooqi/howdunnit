@@ -1,11 +1,11 @@
 import type * as ChildProcess from 'node:child_process';
 import type { createReadStream as CreateReadStream } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { gitCommits, gitWorktrees, runGit } from '../../../../src/main/brain/index/git';
-import { linksAway } from '../../../../src/main/brain/index/git-reach';
+import { linksAway, reachesAway } from '../../../../src/main/brain/index/git-reach';
 import { listRepoFiles } from '../../../../src/main/brain/index/repo';
 import { REAL_GIT_LIMIT } from '../../../helpers/real-git-limit';
 import { tempDir } from '../../../helpers/temp';
@@ -21,7 +21,11 @@ vi.mock('node:child_process', async (importOriginal) => {
   const execFile = Object.assign(() => {}, {
     // Only what is started in a project counts: reading a settings file opens no repository.
     [promisify.custom]: (...args: unknown[]) => {
-      if ((args[1] as string[]).includes('-C')) started.calls++;
+      const words = args[1] as string[];
+      // The three questions about which repository git uses are asked beside the call a test makes.
+      const asks =
+        words.includes('rev-parse') && /^--(?:absolute-git-dir|git-common-dir|show-toplevel)$/.test(words.at(-1)!);
+      if (words.includes('-C')) started.calls += asks ? 0 : 1;
       else if (started.fail) return Promise.reject(Object.assign(new Error('config'), started.fail));
       return start(...args);
     },
@@ -134,19 +138,6 @@ onWindows('a repository that names another computer', { timeout: REAL_GIT_LIMIT 
           '.git/config': `[core]\n\trepositoryformatversion = 1\n[extensions]\n\trefStorage = files://${AWAY}/refs\n`,
         }),
     ],
-    ['alternates', () => holding({ '.git/objects/info/alternates': `# a comment\n${AWAY}/objects\n` })],
-    [
-      'alternates written as numbers',
-      () => holding({ '.git/objects/info/alternates': '"\\057\\057localhost/none-share"\n' }),
-    ],
-    [
-      'the alternates of an alternate',
-      () =>
-        holding({
-          '.git/objects/info/alternates': '../../near/objects\n',
-          'near/objects/info/alternates': `${AWAY}/objects\n`,
-        }),
-    ],
     ['an include', () => holding({ '.git/config': `[include]\n\tpath = ${AWAY}/config\n` })],
     [
       'an include written with backslashes',
@@ -194,6 +185,15 @@ onWindows('a repository that names another computer', { timeout: REAL_GIT_LIMIT 
       () => {
         const outer = holding({ '.git/commondir': `${AWAY}/common\n`, 'inner/.git/keep': '' });
         return join(outer, 'inner');
+      },
+    ],
+    [
+      'the repository above the folder a junction leads to',
+      () => {
+        const outer = holding({ '.git/commondir': `${AWAY}/common\n`, 'inner/a.ts': 'x' });
+        const link = join(tempDir('git-reach-'), 'link');
+        symlinkSync(join(outer, 'inner'), link, 'junction');
+        return link;
       },
     ],
     ['the place of a worktree', () => holding({ '.git/worktrees/w/gitdir': `${AWAY}/tree/.git\n` })],
@@ -253,6 +253,19 @@ onWindows('a repository that names another computer', { timeout: REAL_GIT_LIMIT 
     expect(started.calls).toBe(0);
   });
 
+  // No line of alternates is followed, so none has to be read for where it leads.
+  it.each([`${AWAY}/objects\n`, '"\\057\\057localhost/none-share"\n', '../../near/objects\n'])(
+    'is not given to git when a line of alternates reads %s',
+    async (line) => {
+      const root = holding({ '.git/objects/info/alternates': line });
+      started.calls = 0;
+      await expect(ask(root)).rejects.toMatchObject({ code: 128, reachesAway: true, notOwn: true });
+      expect(await gitCommits(root)).toEqual([]);
+      expect(await gitWorktrees(root)).toEqual([]);
+      expect(started.calls).toBe(0);
+    },
+  );
+
   it.each<[string, Record<string, string>, string]>([
     ['another computer', { '.git/config': `[include]\n\tpath = ${AWAY}/config\n` }, 'remote'],
     ['a settings file git cannot read', { '.git/config': '[broken\n' }, 'other'],
@@ -280,6 +293,14 @@ onWindows('a repository that names another computer', { timeout: REAL_GIT_LIMIT 
     started.fail = fail;
     await ask(root).catch(() => {});
     expect(started.calls).toBe(calls);
+  });
+
+  // Seen before anything asks where that folder leads, which alone would call the computer.
+  it('is seen as leading to another computer above the folder a junction leads to', async () => {
+    const outer = holding({ '.git/commondir': `${AWAY}/common\n`, 'inner/a.ts': 'x' });
+    const link = join(tempDir('git-reach-'), 'link');
+    symlinkSync(join(outer, 'inner'), link, 'junction');
+    expect(await reachesAway(link, false)).toBe('away');
   });
 
   it('is given to git when the project itself lies on such a path', async () => {
@@ -323,7 +344,7 @@ describe('a repository that stays on this computer', { timeout: REAL_GIT_LIMIT }
       'one whose include is there',
       () => holding({ '.git/config': '[include]\n\tpath = ../more.cfg\n', 'more.cfg': '[core]\n\tabbrev = 12\n' }),
     ],
-    ['one with alternates on this computer', () => holding({ '.git/objects/info/alternates': '../../near\n' })],
+    ['one whose alternates is a comment', () => holding({ '.git/objects/info/alternates': `# ${AWAY}\n` })],
     [
       'one with two slashes where git opens nothing',
       () =>
@@ -342,17 +363,6 @@ describe('a repository that stays on this computer', { timeout: REAL_GIT_LIMIT }
         const dir = tempDir('git-reach-');
         git(dir, 'init', '-q', '--ref-format=reftable');
         git(dir, 'commit', '-q', '--allow-empty', '-m', 'one');
-        return dir;
-      },
-    ],
-    [
-      'one whose refs lie in another folder of this computer',
-      () => {
-        const dir = repository();
-        const refs = join(tempDir('git-reach-'), 'refs');
-        cpSync(join(dir, '.git'), refs, { recursive: true });
-        git(dir, 'config', 'core.repositoryFormatVersion', '1');
-        git(dir, 'config', 'extensions.refStorage', `files://${refs.replaceAll('\\', '/')}`);
         return dir;
       },
     ],

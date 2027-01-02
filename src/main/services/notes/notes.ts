@@ -626,9 +626,9 @@ export class NotesService {
       const why = await this.planRefusal();
       if (why) throw new PlanRefusedError(why);
       // Stop was pressed during the check: nothing starts. A preparation that was going on by itself says who stopped it.
-      if (o.resumed && (this.quit || this.asked)) {
+      if (o.resumed && !state.controller.signal.aborted && (this.quit || this.asked)) {
         // Only asked: it stays paused, for `sessionStays`.
-        if (!this.quit && !state.controller.signal.aborted) this.paused.add(id);
+        if (!this.quit) this.paused.add(id);
         return;
       }
       if (state.controller.signal.aborted) {

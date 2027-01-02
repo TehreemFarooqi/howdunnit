@@ -6,10 +6,16 @@ interface Item {
   submenu?: Item[];
 }
 
-const h = vi.hoisted(() => ({ paid: false, os: 'darwin', menus: [] as unknown[] }));
+const h = vi.hoisted(() => ({ paid: false, packaged: true, os: 'darwin', menus: [] as unknown[] }));
 
 vi.mock('electron', () => ({
-  app: { isPackaged: true, setAppUserModelId: () => {}, whenReady: () => Promise.resolve() },
+  app: {
+    get isPackaged() {
+      return h.packaged;
+    },
+    setAppUserModelId: () => {},
+    whenReady: () => Promise.resolve(),
+  },
   Menu: {
     buildFromTemplate: (template: unknown) => template,
     setApplicationMenu: (menu: unknown) => h.menus.push(menu),
@@ -29,6 +35,7 @@ describe('the app menu', () => {
   beforeEach(() => {
     h.menus.length = 0;
     h.paid = false;
+    h.packaged = true;
     h.os = 'darwin';
   });
 
@@ -47,15 +54,39 @@ describe('the app menu', () => {
       'unhide',
       'quit',
     ]);
-    expect(others.map((i) => i.role)).toEqual(['fileMenu', 'editMenu', 'viewMenu', 'windowMenu']);
+    expect(others.map((i) => i.role ?? i.label)).toEqual(['fileMenu', 'editMenu', 'View', 'windowMenu']);
+  });
+
+  const viewRoles = (menu: Item[]): (string | undefined)[] =>
+    menu
+      .find((i) => i.label === 'View')!
+      .submenu!.map((i) => i.role)
+      .filter(Boolean);
+
+  it.each([
+    ['free', false],
+    ['paid', true],
+  ])('offers no reload and no developer tools in the packed %s Mac app', async (_what, paid) => {
+    h.paid = paid;
+    const [menu] = await menusAfterStart();
+    expect(viewRoles(menu!)).toEqual(['resetZoom', 'zoomIn', 'zoomOut', 'togglefullscreen']);
+    expect(menu!.map((i) => i.role ?? i.label).slice(1)).toEqual(['fileMenu', 'editMenu', 'View', 'windowMenu']);
+  });
+
+  it('keeps Electron’s view menu in the paid Mac app run from the repository', async () => {
+    h.paid = true;
+    h.packaged = false;
+    const [menu] = await menusAfterStart();
+    expect(menu!.map((i) => i.role)).toContain('viewMenu');
   });
 
   it.each([
-    ['the free app on a Mac', false, 'darwin'],
-    ['the paid app on Windows', true, 'win32'],
-    ['the paid app on Linux', true, 'linux'],
-  ])("leaves Electron's menu alone in %s", async (_what, paid, os) => {
+    ['the free app run from the repository on a Mac', false, false, 'darwin'],
+    ['the paid app on Windows', true, true, 'win32'],
+    ['the paid app on Linux', true, true, 'linux'],
+  ])("leaves Electron's menu alone in %s", async (_what, paid, packaged, os) => {
     h.paid = paid;
+    h.packaged = packaged;
     h.os = os;
     expect(await menusAfterStart()).toEqual([]);
   });

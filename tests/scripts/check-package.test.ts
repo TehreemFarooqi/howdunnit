@@ -146,6 +146,16 @@ describe('checkPackage', () => {
     expect(checkPackage(dir).join('\n')).toMatch(/app\.asar contains src\//);
   });
 
+  it('refuses anything of the ONNX package outside the archive but its binaries', () => {
+    const dir = goodApp();
+    const dist = join(dir, 'resources', 'app.asar.unpacked', 'node_modules', 'onnxruntime-node', 'dist');
+    mkdirSync(dist, { recursive: true });
+    writeFileSync(join(dist, 'index.js'), 'x');
+    const problems = checkPackage(dir);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/onnxruntime-node\/dist /);
+  });
+
   it('names a missing model folder, licence and runtime', () => {
     const dir = tempDir('check-package-empty-');
     mkdirSync(join(dir, 'resources'), { recursive: true });

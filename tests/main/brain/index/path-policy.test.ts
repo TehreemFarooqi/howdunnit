@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pathVerdicts } from '../../../../src/main/brain/index/path-policy';
+import { namesSecretFile, pathVerdicts } from '../../../../src/main/brain/index/path-policy';
 import { userExcluder } from '../../../../src/main/brain/index/repo';
 import { SECRET_SHAPES } from '../../../helpers/secret-shapes';
 
@@ -24,5 +24,60 @@ describe('pathVerdicts', () => {
   });
   it('keeps the order and length of its input, duplicates included', async () => {
     expect(await pathVerdicts(['a.ts', 'a.ts', '.env'], none)).toEqual(['ok', 'ok', 'secret-file']);
+  });
+});
+
+describe('more credential files', () => {
+  it.each([
+    'kubeconfig',
+    'deploy/kubeconfig',
+    'kubeconfig.yaml',
+    'staging.kubeconfig',
+    'service-account.json',
+    'keys/service-account-prod.json',
+    'serviceAccountKey.json',
+    'client_secret_1234.apps.json',
+    'gcp-key.json',
+    'service_account.json',
+    'keys/service_account_prod.json',
+    'firebase-adminsdk-a1b2c.json',
+    'config/my-app-firebase-adminsdk-a1b2c-0123456789.json',
+    '.ssh/hosts.schema.json',
+    '.dev.vars',
+    'worker/.dev.vars.production',
+    '.vault-token',
+    '_netrc',
+    '.my.cnf',
+    'AuthKey_ABC123.p8',
+    'passwords.kdbx',
+    'vpn/office.ovpn',
+    'public/wp-config.php',
+  ])('refuses %s', async (rel) => {
+    expect(await pathVerdicts([rel], () => false)).toEqual(['secret-file']);
+  });
+
+  it.each([
+    'src/kubeconfig.ts',
+    'docs/service-accounts.md',
+    'src/serviceAccount.ts',
+    'wp-config-sample.md',
+    'dev.vars.md',
+    'schema.p8s',
+    'service-account.schema.json',
+    'service_account.schema.json',
+    'credentials.schema.json',
+    'secrets.schema.json',
+    'config/client_secret.schema.json',
+  ])('keeps %s', async (rel) => {
+    expect(await pathVerdicts([rel], () => false)).toEqual(['ok']);
+  });
+
+  it('takes a schema for no secret where a word out of a command names it', () => {
+    expect(namesSecretFile('config/secrets.schema.json')).toBe(false);
+  });
+
+  it('takes the word kubeconfig in a sentence or a command for a word', () => {
+    expect(namesSecretFile('kubeconfig')).toBe(false);
+    expect(namesSecretFile('~/clusters/kubeconfig')).toBe(true);
   });
 });

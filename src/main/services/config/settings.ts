@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import { join, dirname } from 'path';
 import { readFileSync, writeFileSync, renameSync, copyFileSync, existsSync, mkdirSync, rmSync } from 'fs';
+import { errorTag } from '../../brain/model/errors';
 import type { DeepPartial, ProjectEntry, Settings } from '../../../shared/types';
 import { DEFAULT_SETTINGS } from '../../../shared/constants';
 import { deepMerge } from '../../../shared/merge';
@@ -105,7 +106,8 @@ class SettingsStore {
         this.held = HELD_CODES.has(code);
         // Only what was read and is no settings file: a file that could not be opened has nothing to copy.
         this.damaged = err instanceof SyntaxError;
-        if (!wasHeld) console.error('[settings] settings.json could not be read, using defaults:', err);
+        // Never the error's text: a parser quotes the file in it.
+        if (!wasHeld) console.error(`[settings] settings.json could not be read, using defaults: ${errorTag(err)}`);
       }
     }
     // Merging the sanitized file over the defaults fills the keys the file lacks;

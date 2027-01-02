@@ -835,3 +835,36 @@ describe('ClaudeCodeSource: what a session shows of a file of settings', () => {
     );
   });
 });
+
+describe('tool output that quotes a credential file', () => {
+  it.each([
+    'deploy/kubeconfig',
+    'staging.kubeconfig',
+    'service-account-prod.json',
+    'serviceAccountKey.json',
+    'client_secret_42.json',
+    'gcp-key.json',
+    '.dev.vars',
+    '.vault-token',
+    '_netrc',
+    '.my.cnf',
+    'AuthKey_1.p8',
+    'team.kdbx',
+    'office.ovpn',
+    'wp-config.php',
+  ])('is left out: %s', async (name) => {
+    const { docs } = await parse(
+      file([
+        rec({
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 'q1', name: 'Bash', input: { command: 'grep -r hidden .' } }] },
+        }),
+        rec({
+          type: 'user',
+          message: { content: [{ type: 'tool_result', tool_use_id: 'q1', content: `${name}:3: hidden-line` }] },
+        }),
+      ]),
+    );
+    expect(docs.map((d) => d.text).join('\n')).not.toContain('hidden-line');
+  });
+});

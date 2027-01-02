@@ -35,6 +35,9 @@ export function geminiThinkingLevel(model: string): 'LOW' | undefined {
   return /^gemini-4-/.test(model) ? 'LOW' : undefined;
 }
 
+// A header, not the address: addresses are what proxies and logs write down.
+const keyHeader = (apiKey: string): Record<string, string> => ({ 'x-goog-api-key': apiKey });
+
 /** Finish reasons that mean Gemini declined or filtered the answer: its safety, copyright, blocklist, personal-data, language and unspecified-cause stops. */
 export const GEMINI_REFUSED = new Set([
   'SAFETY',
@@ -76,7 +79,7 @@ export const geminiProvider: LlmProvider<typeof geminiSpec.id> = {
   async listModels(ctx) {
     if (!ctx.apiKey) return STATIC_MODELS;
     try {
-      const res = await fetch(apiUrl('gemini', `/models?pageSize=50&key=${encodeURIComponent(ctx.apiKey)}`));
+      const res = await fetch(apiUrl('gemini', '/models?pageSize=50'), { headers: keyHeader(ctx.apiKey) });
       if (!res.ok) {
         logListStatus(geminiSpec.id, res.status);
         return STATIC_MODELS;
@@ -96,8 +99,8 @@ export const geminiProvider: LlmProvider<typeof geminiSpec.id> = {
 
   async verify(ctx): Promise<VerifyResult> {
     return verifyByGet({
-      url: apiUrl('gemini', `/models?pageSize=1&key=${encodeURIComponent(ctx.apiKey ?? '')}`),
-      headers: {},
+      url: apiUrl('gemini', '/models?pageSize=1'),
+      headers: keyHeader(ctx.apiKey ?? ''),
       hasKey: !!ctx.apiKey,
       // Google answers a bad key with 400 as well as 403.
       statusMessage: (status) => classifyVerifyError({ status: status === 400 ? 403 : status }),

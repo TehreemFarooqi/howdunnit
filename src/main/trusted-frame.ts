@@ -1,4 +1,4 @@
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isAbsolute, relative } from 'node:path';
 
 // The pure rule for "one of our own pages", shared by the IPC layer and the window permission handlers. No Electron here.
@@ -36,6 +36,8 @@ export function isTrustedFrame(frame: FrameLike | null | undefined, policy: Send
     return false;
   }
   if (url.protocol === 'file:') {
+    // The host says which computer: none, or the one of the network path the app lies on.
+    if (url.host !== pathToFileURL(policy.rendererDir).host) return false;
     let path: string;
     try {
       path = fileURLToPath(url); // URL parsing has already collapsed ".." segments

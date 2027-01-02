@@ -20,10 +20,19 @@ const SECRET_FILES = [
   // before it, as a file name has it, so that a line of code is not taken for a file.
   /^[^\s()'"=]+\.env\.[a-z0-9_-]+$/,
   /^auth\.json$/i,
+  /\.(p8|kdbx|ovpn)$/i,
+  /^kubeconfig\.(ya?ml|conf)$|\.kubeconfig$/i,
+  /^(service[-_]account.*|serviceAccountKey|client_secret.*|gcp-key)\.json$/i,
+  /(^|-)firebase-adminsdk-.*\.json$/i,
+  /^\.dev\.vars(\..+)?$/i, // Cloudflare Workers local secrets
+  /^(\.vault-token|_netrc|\.my\.cnf|wp-config\.php)$/i,
   /^[^\s()'"=]+\.(truststore|ppk|gpg|secrets?|token)$/i,
 ];
 // Folders that hold only credentials: nothing inside them is indexed.
 const SECRET_DIRS = /(^|\/)\.(ssh|aws|gnupg|kube|docker|gcp|azure|gpg|secrets)\//i;
+
+/** A schema says what such a file looks like and holds none of it. Inside a folder of credentials it is left out all the same. */
+const SCHEMA = /\.schema\.json$/i;
 
 // A file that holds no code and whose name begins or ends with one of these words holds what the word says; "secrets"
 // counts only alone or with one other word, because longer names speak about secrets. Code that handles them (credentials.go, passwords.service.ts) stays, as does a manifest named secret.yaml.
@@ -39,14 +48,20 @@ const HOLDS = new RegExp(`^\\.?${WORD}(?=$|[-_. ])|(?<=[-_. ])${WORD}$|${SECRETS
  */
 function holdsPasswords(name: string, bare: boolean): boolean {
   const ending = win32.extname(name);
-  if (ending === '' ? !bare && !name.startsWith('.') : !NO_CODE.test(name)) return false;
+  if (SCHEMA.test(name) || (ending === '' ? !bare && !name.startsWith('.') : !NO_CODE.test(name))) return false;
   return HOLDS.test(name.slice(0, name.length - ending.length));
 }
 
-const credentialName = (rel: string): boolean =>
-  SECRET_DIRS.test(rel.replace(/\\/g, '/')) || SECRET_FILES.some((re) => re.test(win32.basename(rel)));
+// Alone the word is a command's or a sentence's; behind a folder it is the file.
+const KUBECONFIG = /[\\/]kubeconfig$/i;
 
-export const isSecretFile = (rel: string): boolean => credentialName(rel) || holdsPasswords(win32.basename(rel), true);
+const credentialName = (rel: string): boolean =>
+  SECRET_DIRS.test(rel.replace(/\\/g, '/')) ||
+  KUBECONFIG.test(rel) ||
+  (!SCHEMA.test(rel) && SECRET_FILES.some((re) => re.test(win32.basename(rel))));
+
+export const isSecretFile = (rel: string): boolean =>
+  credentialName(rel) || /^kubeconfig$/i.test(win32.basename(rel)) || holdsPasswords(win32.basename(rel), true);
 
 /** How a program names its environment, which ends like an environment file and is none. */
 const ENVIRONMENT = /(?:^|[^\w\-/\\:])(?:process|import\.meta|Deno|Bun|this|self)\.env(?:\.\w+)?$/;
