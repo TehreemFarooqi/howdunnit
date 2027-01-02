@@ -20,6 +20,8 @@ vi.mock('electron', () => ({
     },
     getAppPath: () => h.appPath,
     setAppUserModelId: (id: string) => void h.modelIds.push(id),
+    // Never ready: what macOS does then is tested in platform/identity.test.ts.
+    whenReady: () => new Promise<void>(() => undefined),
   },
   BrowserWindow: class {
     webContents = { on: vi.fn(), setWebRTCIPHandlingPolicy: () => undefined, setWindowOpenHandler: vi.fn() };
